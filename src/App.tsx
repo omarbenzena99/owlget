@@ -4715,11 +4715,11 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const [tourOpen, setTourOpen] = useState(false);
 
-  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "deals" },
-    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff] text-[#171321]", icon: <TrendingUp className="h-7 w-7" aria-hidden />, tab: "wishlist" },
-    { title: t("feat.negotiate.t"), copy: t("feat.negotiate.c"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "deals" },
-    { title: t("feat.protect.t"), copy: t("feat.protect.c"), bg: "bg-[#d3ecff] text-[#171321]", icon: <ShieldCheck className="h-7 w-7" aria-hidden />, tab: "library" },
+  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; img: string; altKey: string }[] = [
+    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "deals", img: headphonesImg, altKey: "prod.headphonesAlt" },
+    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff] text-[#171321]", icon: <TrendingUp className="h-7 w-7" aria-hidden />, tab: "wishlist", img: espressoImg, altKey: "prod.espressoAlt" },
+    { title: t("feat.negotiate.t"), copy: t("feat.negotiate.c"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "deals", img: sneakersImg, altKey: "prod.sneakersAlt" },
+    { title: t("feat.protect.t"), copy: t("feat.protect.c"), bg: "bg-[#d3ecff] text-[#171321]", icon: <ShieldCheck className="h-7 w-7" aria-hidden />, tab: "library", img: laptopImg, altKey: "prod.laptopAlt" },
   ];
 
   return (
@@ -4792,14 +4792,17 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <div className="mt-5 grid gap-3 sm:mt-6 sm:grid-cols-2">
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={f.wide ? "sm:col-span-2" : ""}>
-              <article className={`lift h-full rounded-[28px] p-5 shadow-[0_16px_36px_rgba(23,18,33,0.14)] ring-1 ring-black/5 sm:p-6 lg:p-8 ${f.bg}`}>
-                {f.icon}
-                <h3 className="font-display mt-4 text-[20px] font-extrabold tracking-tight sm:mt-5 sm:text-[22px] lg:text-2xl">{f.title}</h3>
-                <p className="mt-1 max-w-sm text-[15px] leading-relaxed opacity-80">{f.copy}</p>
-                <button type="button" onClick={() => go(f.tab)} aria-label={t("common.open", { name: f.title })} className="mt-5 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black shadow transition-transform active:scale-95">
-                  <ArrowRight className="h-5 w-5" aria-hidden />
-                </button>
-              </article>
+              <button type="button" onClick={() => go(f.tab)} className={`lift block h-full w-full rounded-[28px] p-4 text-left shadow-[0_16px_36px_rgba(23,18,33,0.14)] ring-1 ring-black/5 sm:p-5 ${f.bg}`}>
+                <img src={f.img} alt={t(f.altKey)} className="aspect-[16/8] w-full rounded-[20px] object-cover" loading="lazy" />
+                <span className="block px-1 pb-1 pt-4 sm:px-2 sm:pt-5">
+                  {f.icon}
+                  <span className="font-display mt-3 block text-[20px] font-extrabold leading-tight tracking-tight sm:text-[22px] lg:text-2xl">{f.title}</span>
+                  <span className="mt-1 block max-w-sm text-[15px] leading-relaxed opacity-80">{f.copy}</span>
+                  <span className="mt-4 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black shadow">
+                    <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+                  </span>
+                </span>
+              </button>
             </Reveal>
           ))}
         </div>
