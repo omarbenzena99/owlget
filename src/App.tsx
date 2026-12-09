@@ -89,7 +89,7 @@ import facebookLogo from "./assets/logos/facebook.svg";
 import appStoreBadge from "./assets/app-store-badge.svg";
 import googlePlayBadge from "./assets/google-play-badge.png";
 import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
-import { actionFields } from "./lib/fields";
+import { actionFields } from "./lib/fields" with { type: "macro" };
 import { api, type ApiResponse } from "./api";
 import { LANGS, displayMajorToEurCents, eurCentsToDisplayMajor, fmtDateLoc, fmtEurOriginal, fmtMoney, getCurrency, getLang, initLang, isRtl, langFromLocale, localeOf, setCurrency, setFxRates, setLang, t, useLang, type Lang } from "./i18n";
 import type { Actions } from "../server/src/actions-types";
@@ -6764,6 +6764,129 @@ function OAuthSetupSection() {
 
 // The separate AI connections page: every API key, usage meter and
 // sign-in setup lives here — Profile stays clean.
+
+// ------------------------------------------------------- Backend readiness
+// Owner-only checklist: which production env vars / keys a live
+// deployment has, booleans only (getProductionConfig never returns
+// values). Keys saved in AI connections count as set, exactly like
+// env vars — the two sources are merged here for one honest picture.
+function ProductionReadiness() {
+  useLang();
+  const cfgQ = useQuery({ queryKey: ["production-config"], queryFn: () => api.getProductionConfig({}) });
+  const aiQ = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
+  const connected = (id: string) => aiQ.data?.providers.find((p) => p.id === id)?.connected === true;
+  const cfg = cfgQ.data;
+  const rows: { label: string; set: boolean }[] = cfg
+    ? [
+        { label: t("ready.database"), set: cfg.databaseUrlSet },
+        { label: t("ready.authSecret"), set: cfg.authSecretSet },
+        { label: t("ready.gemini"), set: cfg.envKeys.gemini || connected("gemini") },
+        { label: t("ready.tavily"), set: cfg.envKeys.tavily || connected("tavily") },
+        { label: t("ready.groq"), set: cfg.envKeys.groq || connected("groq") },
+        { label: t("ready.cartesia"), set: cfg.envKeys.cartesia || connected("cartesia") },
+        { label: t("ready.elevenlabs"), set: cfg.envKeys.elevenlabs || connected("elevenlabs") },
+        { label: t("ready.oauthGoogle"), set: cfg.oauth.google },
+        { label: t("ready.oauthFacebook"), set: cfg.oauth.facebook },
+        { label: t("ready.oauthApple"), set: cfg.oauth.apple },
+      ]
+    : [];
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5" aria-hidden /> {t("ready.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("ready.intro")}</p>
+      {cfgQ.isPending ? (
+        <p className="mt-3 text-sm text-[var(--dim)]" role="status">…</p>
+      ) : cfgQ.isError || !cfg ? (
+        <p className="mt-3 text-sm font-medium text-[var(--danger)]" role="alert">{t("common.error")}</p>
+      ) : (
+        <ul className="mt-3 grid gap-1.5">
+          {rows.map((r) => (
+            <li key={r.label} className="flex min-h-11 items-center gap-3 rounded-2xl bg-[var(--surface-2)] px-4 py-2">
+              <span className="min-w-0 flex-1 text-sm font-semibold text-[var(--text)]">{r.label}</span>
+              {r.set ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("ready.set")}</span>
+              ) : (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]"><X className="h-3.5 w-3.5" aria-hidden /> {t("ready.missing")}</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{t("ready.coreNote")}</p>
+    </section>
+  );
+}
+
+// ------------------------------------------------------- Legal details form
+// Owner-only: the operator's real business details for the Imprint.
+// Saved via saveLegalDetails (server owner-gated, global setting);
+// the Imprint page renders them and keeps honest placeholders for
+// anything still empty.
+type LegalForm = { operatorName: string; street: string; cityLine: string; country: string; email: string; phone: string; responsible: string; vatId: string; disputeNote: string };
+const LEGAL_FIELDS: { key: keyof LegalForm; labelKey: string }[] = [
+  { key: "operatorName", labelKey: "legal.operatorName" },
+  { key: "street", labelKey: "legal.street" },
+  { key: "cityLine", labelKey: "legal.cityLine" },
+  { key: "country", labelKey: "legal.country" },
+  { key: "email", labelKey: "legal.email" },
+  { key: "phone", labelKey: "legal.phone" },
+  { key: "responsible", labelKey: "legal.responsible" },
+  { key: "vatId", labelKey: "legal.vatId" },
+  { key: "disputeNote", labelKey: "legal.disputeNote" },
+];
+function LegalDetailsForm() {
+  useLang();
+  const queryClient = useQueryClient();
+  const legalQ = useQuery({ queryKey: ["legal-details"], queryFn: () => api.getLegalDetails({}) });
+  const [form, setForm] = useState<LegalForm>({ operatorName: "", street: "", cityLine: "", country: "", email: "", phone: "", responsible: "", vatId: "", disputeNote: "" });
+  const [msg, setMsg] = useState<string | null>(null);
+  const loadedFor = useRef<string>("");
+  useEffect(() => {
+    const d = legalQ.data;
+    if (!d) return;
+    const sig = JSON.stringify(d);
+    if (loadedFor.current === sig) return;
+    loadedFor.current = sig;
+    setForm({ operatorName: d.operatorName, street: d.street, cityLine: d.cityLine, country: d.country, email: d.email, phone: d.phone, responsible: d.responsible, vatId: d.vatId, disputeNote: d.disputeNote });
+  }, [legalQ.data]);
+  const save = useMutation({
+    mutationFn: async () => api.saveLegalDetails({ ...form }),
+    onSuccess: () => { setMsg(t("legal.saved")); queryClient.invalidateQueries({ queryKey: ["legal-details"] }); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Mail className="h-5 w-5" aria-hidden /> {t("legal.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("legal.intro")}</p>
+      {legalQ.data && (
+        <p className="mt-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-extrabold ${legalQ.data.complete ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
+            {legalQ.data.complete ? <Check className="h-3.5 w-3.5" aria-hidden /> : <CircleAlert className="h-3.5 w-3.5" aria-hidden />} {legalQ.data.complete ? t("legal.complete") : t("legal.incomplete")}
+          </span>
+        </p>
+      )}
+      <form
+        className="mt-3 grid gap-3"
+        onSubmit={(e) => { e.preventDefault(); setMsg(null); save.mutate(); }}
+      >
+        {LEGAL_FIELDS.map((f) => (
+          <Field key={f.key} label={t(f.labelKey)}>
+            <input
+              {...FIELDS.saveLegalDetails[f.key]}
+              className={inputCls}
+              value={form[f.key]}
+              onChange={(e) => setForm((c) => ({ ...c, [f.key]: e.target.value }))}
+              aria-label={t(f.labelKey)}
+            />
+          </Field>
+        ))}
+        {msg && <p role="status" className="text-sm font-medium text-[var(--text)]">{msg}</p>}
+        <div><button type="submit" className={btnPrimary} disabled={save.isPending || legalQ.isPending}>{save.isPending ? t("profile.saving") : t("legal.save")}</button></div>
+      </form>
+    </section>
+  );
+}
+
 // ------------------------------------------------------------- Owner admin
 // Everything operational lives here and ONLY here: the owner's API
 // keys, the autopilot controls, the business roadmap, data export /
@@ -6844,6 +6967,8 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
 
       <AiConnections />
       <OAuthSetupSection />
+      <ProductionReadiness />
+      <LegalDetailsForm />
 
       <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auto.title")}</h3>
@@ -6875,6 +7000,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
         {exportMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{exportMsg}</p>}
         <div className="mt-5 border-t border-[var(--border)] pt-4">
           <p className="text-sm leading-relaxed text-[var(--dim)]">{t("data.purgeBody")}</p>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("data.purgeAuto")}</p>
           <button type="button" className={`${btnGhost} mt-3`} onClick={() => purge.mutate()} disabled={purge.isPending}>
             <Sparkles className="h-4 w-4" aria-hidden /> {purge.isPending ? t("data.purging") : t("data.purge")}
           </button>
@@ -7537,7 +7663,30 @@ const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; icon: R
 function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
   const title = t(`info.${page}.title`);
-  const body = t(`info.${page}.body`).split("\n");
+  // Imprint: when the owner has saved real legal details (Admin →
+  // Legal details), render those; every field still empty keeps the
+  // honest placeholder body from the dictionary — never invented.
+  const legalQ = useQuery({ queryKey: ["legal-details"], queryFn: () => api.getLegalDetails({}), enabled: page === "imprint" });
+  const legal = page === "imprint" ? legalQ.data : undefined;
+  const legalFilled = legal && (legal.operatorName || legal.street || legal.cityLine || legal.country || legal.email || legal.phone || legal.responsible || legal.vatId || legal.disputeNote);
+  const legalBody: string[] | null = legal && legalFilled
+    ? [
+        `## ${t("imp.operator")}`,
+        legal.operatorName || "[—]",
+        ...(legal.street ? [legal.street] : []),
+        ...(legal.cityLine ? [legal.cityLine] : []),
+        ...(legal.country ? [legal.country] : []),
+        `## ${t("imp.contact")}`,
+        ...(legal.email ? [`${t("imp.email")}: ${legal.email}`] : []),
+        ...(legal.phone ? [`${t("imp.phone")}: ${legal.phone}`] : []),
+        `## ${t("imp.responsible")}`,
+        legal.responsible || "[—]",
+        ...(legal.vatId ? [`## ${t("imp.vat")}`, `VAT ID: ${legal.vatId}`] : []),
+        `## ${t("imp.disputes")}`,
+        legal.disputeNote || t("legal.disputePh"),
+      ]
+    : null;
+  const body = legalBody ?? t(`info.${page}.body`).split("\n");
   const art = INFO_ART[page];
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-4">
@@ -9186,6 +9335,13 @@ export function App() {
     void api
       .autopilotRefresh({})
       .then((r) => { if (r.ran && (r.wishlistChecked > 0 || r.protectionChecked > 0)) queryClient.invalidateQueries(); })
+      .catch(() => {});
+    // Misprice cleanup is automatic: the server also purges on every
+    // deals/wishlist read, and this silent on-open pass rewrites any
+    // stored misprices for good — no manual "clean up" tap needed.
+    void api
+      .purgeImplausiblePrices({})
+      .then((r) => { if (r.offersRemoved > 0 || r.wishlistCleared > 0) queryClient.invalidateQueries(); })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
