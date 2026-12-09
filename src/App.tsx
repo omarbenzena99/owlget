@@ -1606,7 +1606,7 @@ function WishCard({
 }
 
 // ------------------------------------------------------------------- Library
-function LibraryView() {
+function LibraryView({ ask }: { ask: (text: string) => void }) {
   useLang();
   const queryClient = useQueryClient();
   const items = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
@@ -1685,8 +1685,27 @@ function LibraryView() {
 
   return (
     <div className="grid gap-4">
+      <SectionHero
+        badge={t("sec.own")}
+        title={t("feat.products.t")}
+        sub={t("feat.products.c")}
+        gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffd9e8] to-[#fdeeda]"
+        darkText
+        icon={<LibraryBig className="h-6 w-6" aria-hidden />}
+        photos={[
+          { src: laptopImg, alt: t("prod.laptopAlt") },
+          { src: espressoImg, alt: t("prod.espressoAlt") },
+          { src: headphonesImg, alt: t("prod.headphonesAlt") },
+        ]}
+        ask={ask}
+        chips={[
+          { label: t("lib.add"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => setShowForm(true) },
+          { label: t("chat.chip3"), icon: <ShieldCheck className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip3")) },
+          { label: t("chat.chip6"), icon: <LibraryBig className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip6")) },
+        ]}
+      />
       <section className="rounded-[24px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-        <p className="flex items-center gap-2 font-display text-base font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5" aria-hidden /> {t("own.insuranceTitle")}</p>
+        <p className="flex items-center gap-2 font-display text-base font-extrabold text-[var(--text)]"><span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#cdf463] text-black"><ShieldCheck className="h-5 w-5" aria-hidden /></span> {t("own.insuranceTitle")}</p>
         <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("own.insuranceBody")}</p>
       </section>
       <div className="flex items-center justify-between gap-3">
@@ -2848,10 +2867,10 @@ function MoneyView({ dashboard }: { dashboard?: ApiResponse<typeof api, "getDash
               { label: t("money.negSaved"), value: fmt(dashboard.negotiatedSavingsCents) },
               { label: t("money.resaleReceived"), value: fmt(dashboard.resaleReceivedCents) },
               { label: t("money.activeStuff"), value: t("money.activeStuffVal", { negs: String(dashboard.activeNegotiations), groups: String(dashboard.activeGroupBuys) }) },
-            ].map((s) => (
-              <div key={s.label} className="rounded-2xl bg-[var(--surface-2)] px-3 py-2.5">
-                <dd className="font-display text-lg font-extrabold text-[var(--text)]">{s.value}</dd>
-                <dt className="text-xs font-medium text-[var(--dim)]">{s.label}</dt>
+            ].map((s, i) => (
+              <div key={s.label} className={`rounded-2xl px-3 py-2.5 text-[#171321] shadow-sm ${["bg-[#e3d7ff]", "bg-[#fdeeda]", "bg-[#ffd9e8]", "bg-[#d3ecff]", "bg-[#cdf463]", "bg-[#ffe3d3]"][i % 6]}`}>
+                <dd className="font-display text-lg font-extrabold">{s.value}</dd>
+                <dt className="text-xs font-semibold text-[#171321]/60">{s.label}</dt>
               </div>
             ))}
           </dl>
@@ -3617,7 +3636,10 @@ function PlanView() {
   }));
   return (
     <div className="grid gap-4">
-      <section className="rounded-[36px] bg-[var(--plan-bg)] p-7 text-[var(--plan-text)] shadow-[0_24px_60px_rgba(23,18,33,0.25)] sm:p-8">
+      <section className="relative overflow-hidden rounded-[36px] bg-[var(--plan-bg)] p-7 text-[var(--plan-text)] shadow-[0_24px_60px_rgba(23,18,33,0.25)] sm:p-8">
+        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+        <div className="relative">
         <p className="inline-flex rounded-full bg-[#FFB3C7] px-3.5 py-1.5 text-xs font-bold tracking-wide text-black">
           {t("plan.badge")}
         </p>
@@ -3627,13 +3649,15 @@ function PlanView() {
         <p className="mt-3 max-w-2xl text-sm leading-relaxed opacity-80">
           {t("plan.intro")}
         </p>
+        </div>
       </section>
-      {phases.map((phase) => (
+      {phases.map((phase, i) => (
         <section
           key={phase.title}
           className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5"
         >
-          <h3 className="font-display text-[17px] font-bold tracking-tight text-[var(--text)]">
+          <h3 className="font-display flex items-center gap-3 text-[17px] font-bold tracking-tight text-[var(--text)]">
+            <span className="font-display flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-black text-black shadow-sm" style={{ backgroundColor: HERO_PASTELS[i % HERO_PASTELS.length] }}>{i + 1}</span>
             {phase.title}
           </h3>
           <ul className="mt-2 grid gap-1.5">
@@ -4968,10 +4992,6 @@ export class ChatBoundary extends Component<{ children: ReactNode }, { hasError:
   }
 }
 
-function chatChips(): string[] {
-  return [t("chat.chip1"), t("chat.chip2"), t("chat.chip3"), t("chat.chip4"), t("chat.chip5"), t("chat.chip6")];
-}
-
 type SpeechRecognitionLike = {
   lang: string;
   interimResults: boolean;
@@ -5429,6 +5449,32 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
       </div>
 
       <div ref={listRef} onScroll={(e) => { try { window.sessionStorage.setItem("modo-chat-scroll", String(e.currentTarget.scrollTop)); } catch { /* ignore */ } }} className="mx-auto w-full max-w-3xl flex-1 space-y-3 overflow-y-auto px-4 py-5" aria-live="polite">
+        {messages.length <= 1 && (
+          <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)]">
+            <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/20" />
+            <div aria-hidden className="pointer-events-none absolute -bottom-14 right-24 h-32 w-32 rounded-full bg-[#ff9d87]/20" />
+            <div className="relative">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><OwlMark size={26} beak="#3d2320" /></span>
+              <p className="font-display mt-3 text-2xl font-black leading-tight">{t("chat.title")}</p>
+              <p className="mt-1 text-sm font-medium text-white/80">{t("chat.sub")}</p>
+              <div className="mt-4 grid grid-cols-2 gap-2" aria-label={t("chat.suggestAria")}>
+                {[
+                  { text: t("chat.chip1"), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
+                  { text: t("chat.chip2"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
+                  { text: t("chat.chip3"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#ffd9e8]" },
+                  { text: t("chat.chip4"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
+                  { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
+                  { text: t("chat.chip6"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]" },
+                ].map((c) => (
+                  <button key={c.text} type="button" disabled={busy} onClick={() => void send(c.text)} className={`flex flex-col gap-2.5 rounded-[20px] p-3.5 text-left text-[#171321] shadow-md transition-transform active:scale-[0.97] disabled:opacity-50 ${c.bg}`}>
+                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{c.icon}</span>
+                    <span className="text-[13px] font-bold leading-snug">{c.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         {messages.map((m) => (
           <div key={m.id} className={`flex items-end gap-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
             <div className={`msg-in max-w-[88%] rounded-[24px] px-4 py-3 text-[15px] leading-relaxed sm:max-w-[80%] ${m.role === "user" ? "rounded-br-md bg-[var(--chat-user-bg)] text-[var(--chat-user-text)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)]"}`}>
@@ -5486,15 +5532,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
 
       <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-safe pt-3">
         <div className="mx-auto w-full max-w-3xl">
-        {messages.length <= 1 && (
-        <div className="flex flex-wrap gap-2" aria-label={t("chat.suggestAria")}>
-          {chatChips().map((chip) => (
-            <button key={chip} type="button" disabled={busy} onClick={() => void send(chip)} className="rounded-full bg-[var(--surface-2)] px-3.5 py-2 text-[13px] font-semibold text-[var(--text)] transition-transform active:scale-[0.97] disabled:opacity-50">
-              {chip}
-            </button>
-          ))}
-        </div>
-        )}
         {listening && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[#ff9d87]" role="status"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#ff9d87]" aria-hidden /> {t("chat.listening")}</p>}
         {transcribing && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--dim)]" role="status"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> {t("chat.transcribing")}</p>}
         {preparingVoice && speaking && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--dim)]" role="status"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> {t("chat.preparingVoice")}</p>}
@@ -6410,10 +6447,17 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
+      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#171321] via-[#3d2320] to-[#5a342e] p-6 text-white shadow-[0_24px_60px_rgba(0,0,0,0.25)]">
+        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+        <div className="relative">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Crown className="h-6 w-6" aria-hidden /></span>
+          <h2 className="font-display mt-3 text-3xl font-black tracking-tight">{t("premium.title")}</h2>
+          <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-white/85">{t("premium.intro")}</p>
+        </div>
+      </section>
       <section className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
-        <h2 className="font-display text-3xl font-black tracking-tight text-[var(--text)]">{t("premium.title")}</h2>
-        <p className="mt-2 text-[15px] leading-relaxed text-[var(--dim)]">{t("premium.intro")}</p>
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-[24px] bg-[var(--surface-2)] p-5">
             <p className="font-display text-lg font-extrabold text-[var(--text)]">{t("premium.free")}</p>
             <p className="font-display mt-1 text-3xl font-black text-[var(--text)]">{t("premium.freePrice")}</p>
@@ -6518,7 +6562,14 @@ function AiConnectionsPage({ go }: { go: (t: Tab) => void }) {
       <button type="button" onClick={() => go("profile")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("conn.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("conn.back")}
       </button>
-      <h2 className="font-display text-3xl font-black tracking-tight text-[var(--text)]">{t("nav.connections")}</h2>
+      <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-6 text-white shadow-[0_24px_60px_rgba(0,0,0,0.22)]">
+        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+        <div className="relative flex items-center gap-3.5">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Plug className="h-6 w-6" aria-hidden /></span>
+          <h2 className="font-display text-3xl font-black tracking-tight">{t("nav.connections")}</h2>
+        </div>
+      </div>
       <AiConnections />
       <OAuthSetupSection />
     </div>
@@ -6955,16 +7006,16 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       ...(ownedQ.data?.items ?? []).map((o): Act => ({ icon: <PackageCheck className="h-4 w-4" aria-hidden />, title: o.name, sub: fmtDate(o.purchaseDate), at: new Date(o.createdAt).getTime(), action: () => go("library") })),
       ...(wishQ.data?.items ?? []).map((w): Act => ({ icon: <Heart className="h-4 w-4" aria-hidden />, title: w.name, sub: fmtDate(new Date(w.createdAt).toISOString().slice(0, 10)), at: new Date(w.createdAt).getTime(), action: () => go("wishlist") })),
     ].sort((a, b) => b.at - a.at).slice(0, 6);
-    const rows: { label: string; icon: ReactNode; action: () => void }[] = [
-      { label: t("prof.edit"), icon: <Pencil className="h-5 w-5" aria-hidden />, action: () => setScreen("edit") },
-      { label: t("prof.loyalty"), icon: <Plane className="h-5 w-5" aria-hidden />, action: () => go("loyalty") },
-      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("loyalty") },
-      { label: t("prof.card"), icon: <CreditCard className="h-5 w-5" aria-hidden />, action: () => go("loyalty") },
+    const rows: { label: string; icon: ReactNode; action: () => void; bg: string }[] = [
+      { label: t("prof.edit"), icon: <Pencil className="h-5 w-5" aria-hidden />, action: () => setScreen("edit"), bg: "bg-[#e3d7ff]" },
+      { label: t("prof.loyalty"), icon: <Plane className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#d3ecff]" },
+      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#fdeeda]" },
+      { label: t("prof.card"), icon: <CreditCard className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#cdf463]" },
       // The roadmap is the owner's private business tool: it is only
       // offered to the owner (anonymous owner session or owner account).
-      ...(accessQ.data && accessQ.data.signedIn && !accessQ.data.isOwner ? [] : [{ label: t("prof.roadmap"), icon: <MapIcon className="h-5 w-5" aria-hidden />, action: () => setScreen("roadmap") }]),
-      { label: t("prof.connectionsRow"), icon: <Plug className="h-5 w-5" aria-hidden />, action: () => go("connections") },
-      { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium") },
+      ...(accessQ.data && accessQ.data.signedIn && !accessQ.data.isOwner ? [] : [{ label: t("prof.roadmap"), icon: <MapIcon className="h-5 w-5" aria-hidden />, action: () => setScreen("roadmap"), bg: "bg-[#ffd9e8]" }]),
+      { label: t("prof.connectionsRow"), icon: <Plug className="h-5 w-5" aria-hidden />, action: () => go("connections"), bg: "bg-[#ffb59d]" },
+      { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[#ffe9a8]" },
     ];
     return (
       <div className="mx-auto grid w-full max-w-3xl gap-4">
@@ -7072,7 +7123,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         <section className="overflow-hidden rounded-[28px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
           {rows.map((r) => (
             <button key={r.label} type="button" onClick={r.action} className="flex min-h-[56px] w-full items-center gap-3 border-b border-[var(--border)] px-4 text-left last:border-0 transition-transform active:scale-[0.99]">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]">{r.icon}</span>
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-black shadow-sm ${r.bg}`}>{r.icon}</span>
               <span className="flex-1 text-[15px] font-bold text-[var(--text)]">{r.label}</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
             </button>
@@ -7223,17 +7274,40 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 // Info-page copy lives in the i18n dictionary (info.<page>.title /
 // info.<page>.body, paragraphs separated by newlines) so every page is
 // translated in all 9 languages with no AI quota.
+const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; icon: ReactNode }> = {
+  features: { gradient: "bg-gradient-to-br from-[#ffd9e8] to-[#e3d7ff]", darkText: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  about: { gradient: "bg-gradient-to-br from-[#3d2320] to-[#5a342e]", icon: <OwlMark size={26} beak="#cdf463" /> },
+  careers: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#d3ecff]", darkText: true, icon: <Users className="h-6 w-6" aria-hidden /> },
+  contact: { gradient: "bg-gradient-to-br from-[#ff9d87] to-[#ffb3c7]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
+  help: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <LifeBuoy className="h-6 w-6" aria-hidden /> },
+  trust: { gradient: "bg-gradient-to-br from-[#d3ecff] to-[#e3d7ff]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
+  privacy: { gradient: "bg-gradient-to-br from-[#d3ecff] to-[#cdf463]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
+  terms: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#ffd9e8]", darkText: true, icon: <ListChecks className="h-6 w-6" aria-hidden /> },
+  app: { gradient: "bg-gradient-to-br from-[#171321] to-[#3d2320]", icon: <Download className="h-6 w-6" aria-hidden /> },
+  affiliate: { gradient: "bg-gradient-to-br from-[#f5b04c] to-[#ff9d87]", darkText: true, icon: <HandCoins className="h-6 w-6" aria-hidden /> },
+  imprint: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#e3d7ff]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
+  deploy: { gradient: "bg-gradient-to-br from-[#171321] to-[#2a1620]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+};
+
 function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
   const title = t(`info.${page}.title`);
   const body = t(`info.${page}.body`).split("\n");
+  const art = INFO_ART[page];
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-4">
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
+      <div className={`relative overflow-hidden rounded-[28px] ${art.gradient} ${art.darkText ? "text-[#171321]" : "text-white"} p-6 shadow-[0_24px_60px_rgba(0,0,0,0.22)]`}>
+        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/15" />
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+        <div className="relative flex items-center gap-3.5">
+          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${art.darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{art.icon}</span>
+          <h2 className="font-display text-3xl font-black tracking-tight">{title}</h2>
+        </div>
+      </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
-        <h2 className="font-display text-3xl font-black tracking-tight text-[var(--text)]">{title}</h2>
         <div className="mt-4 grid gap-3">
           {body.map((p, i) => p.startsWith("## ")
             ? (<h3 key={`${i}-${p.slice(3, 24)}`} className="font-display mt-2 text-lg font-extrabold tracking-tight text-[var(--text)]">{p.slice(3)}</h3>)
@@ -7273,11 +7347,107 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
 }
 
 // ---------------------------------------------------------- Section helpers
-export function SubTabs({ tabs, value, onChange }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void }) {
+// Each top section owns one brand colour: it tints the active header
+// nav pill, the section's sub-tab pill and its hero accents, so moving
+// between sections feels like walking through one colourful app.
+export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
+  deals: "bg-[#cdf463] text-black",
+  library: "bg-[#e3d7ff] text-black",
+  money: "bg-[#7cb518] text-white",
+  loyalty: "bg-[#ff9d87] text-black",
+  lists: "bg-[#ffb3c7] text-black",
+};
+
+// Every top section opens with the same kind of banner: a vivid
+// brand-palette gradient, a big display headline, real product
+// photography where the section has it, tappable action chips and —
+// on the personal sections — a live "Ask Owlget" text box that hands
+// the typed request straight to the chat. Fixed brand colours (like
+// the home hero), so it looks identical in dark and light mode, and
+// the entrance reuses the site's one .hero-in fade-rise sequence.
+export const HERO_PASTELS = ["#cdf463", "#e3d7ff", "#ffd9e8", "#fdeeda", "#d3ecff", "#ffb59d"];
+
+function SectionHero({
+  badge, title, sub, gradient, darkText = false, icon, photos, ask, chips, children,
+}: {
+  badge: string;
+  title: string;
+  sub: string;
+  gradient: string;
+  darkText?: boolean;
+  icon: ReactNode;
+  photos?: { src: string; alt: string }[];
+  ask?: (text: string) => void;
+  chips?: { label: string; icon?: ReactNode; onClick: () => void }[];
+  children?: ReactNode;
+}) {
+  useLang();
+  const [text, setText] = useState("");
+  const askId = `hero-ask-${badge.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
+  const ink = darkText ? "text-[#171321]" : "text-white";
+  const subInk = darkText ? "text-[#171321]/70" : "text-white/85";
+  const tilts = ["-rotate-2", "rotate-1", "-rotate-1", "rotate-2"];
+  return (
+    <section className={`relative overflow-hidden rounded-[32px] ${gradient} ${ink} shadow-[0_24px_60px_rgba(0,0,0,0.22)]`}>
+      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/15" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full bg-black/10" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-10 right-3 opacity-[0.09]"><OwlMark size={108} beak="#cdf463" /></span>
+      <div className="relative p-5 sm:p-7">
+        <div className="flex items-start gap-3.5">
+          <span className={`hero-in flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
+          <div className="min-w-0">
+            <p className={`hero-in inline-flex rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest ${darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
+            <h2 className="hero-in font-display mt-2 text-[30px] font-black leading-[1.02] tracking-tight sm:text-4xl" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
+            <p className={`hero-in mt-1.5 line-clamp-3 max-w-lg text-[15px] font-medium leading-relaxed ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
+          </div>
+        </div>
+        {photos && photos.length > 0 && (
+          <div className="hero-in mt-5 flex gap-2.5" style={{ "--hero-delay": "280ms" } as CSSProperties}>
+            {photos.map((p, i) => (
+              <img key={p.alt} src={p.src} alt={p.alt} loading="lazy" className={`h-20 min-w-0 flex-1 rounded-2xl object-cover shadow-lg ring-1 ring-white/40 transition-transform duration-500 hover:rotate-0 sm:h-24 ${tilts[i % tilts.length]}`} />
+            ))}
+          </div>
+        )}
+        {children}
+        {ask && (
+          <form
+            className="hero-in mt-5 flex max-w-xl items-center gap-2"
+            style={{ "--hero-delay": "340ms" } as CSSProperties}
+            onSubmit={(e) => { e.preventDefault(); if (text.trim()) ask(text.trim()); }}
+          >
+            <label htmlFor={askId} className="sr-only">{t("hero.ask")}</label>
+            <input
+              id={askId}
+              className="min-h-[50px] min-w-0 flex-1 rounded-full border-0 bg-white px-5 text-base font-medium text-black shadow-[0_10px_24px_rgba(0,0,0,0.15)] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              placeholder={t("hero.ask")}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              autoComplete="off"
+            />
+            <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full bg-[#171321] text-white shadow-lg transition-transform active:scale-95 disabled:opacity-40">
+              <Send className="h-5 w-5" aria-hidden />
+            </button>
+          </form>
+        )}
+        {chips && chips.length > 0 && (
+          <div className="hero-in mt-4 flex flex-wrap gap-2" style={{ "--hero-delay": "410ms" } as CSSProperties}>
+            {chips.map((c) => (
+              <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold shadow-sm transition-transform active:scale-95 ${darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
+                {c.icon} {c.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function SubTabs({ tabs, value, onChange, activeCls }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void; activeCls?: string }) {
   return (
     <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
       {tabs.map((tb) => (
-        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${value === tb.id ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>{tb.label}</button>
+        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold shadow-sm transition-transform active:scale-95 ${value === tb.id ? (activeCls ?? "bg-[var(--text)] text-[var(--bg)]") : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>{tb.label}</button>
       ))}
     </div>
   );
@@ -7530,12 +7700,29 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
 function ShopView({ go }: { go: (t: Tab) => void }) {
   useLang();
   const [sub, setSub] = useState("deals");
+  const shopTabs = [
+    { id: "deals", label: t("shop.tab.deals"), icon: <Tag className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "scan", label: t("shop.tab.scan"), icon: <Camera className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "hub", label: t("shop.tab.hub"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden /> },
+  ];
   return (
     <div className="grid gap-4">
-      <SubTabs value={sub} onChange={setSub} tabs={[
-        { id: "deals", label: t("shop.tab.deals") }, { id: "wishlist", label: t("shop.tab.wishlist") },
-        { id: "scan", label: t("shop.tab.scan") }, { id: "hub", label: t("shop.tab.hub") },
-      ]} />
+      <SectionHero
+        badge={t("deals.ask.badge")}
+        title={t("feat.compare.t")}
+        sub={t("feat.compare.c")}
+        gradient="bg-gradient-to-br from-[#3d2320] via-[#472335] to-[#5a342e]"
+        icon={<Tag className="h-6 w-6" aria-hidden />}
+        photos={[
+          { src: headphonesImg, alt: t("prod.headphonesAlt") },
+          { src: espressoImg, alt: t("prod.espressoAlt") },
+          { src: sneakersImg, alt: t("prod.sneakersAlt") },
+          { src: laptopImg, alt: t("prod.laptopAlt") },
+        ]}
+        chips={shopTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
+      />
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#cdf463] text-black" tabs={shopTabs} />
       {sub === "deals" && <DealsView />}
       {sub === "wishlist" && <WishlistView />}
       {sub === "scan" && <ScanPanel go={go} />}
@@ -7545,15 +7732,34 @@ function ShopView({ go }: { go: (t: Tab) => void }) {
 }
 
 // ---------------------------------------------------------- Money section
-function MoneySection({ dashboard }: { dashboard?: ApiResponse<typeof api, "getDashboard"> }) {
+function MoneySection({ dashboard, ask }: { dashboard?: ApiResponse<typeof api, "getDashboard">; ask: (text: string) => void }) {
   useLang();
   const [sub, setSub] = useState("overview");
+  const moneyTabs = [
+    { id: "overview", label: t("money.tab.overview"), icon: <PiggyBank className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "plans", label: t("money.tab.plans"), icon: <CreditCard className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "contracts", label: t("money.tab.contracts"), icon: <ListChecks className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "goals", label: t("money.tab.goals"), icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden /> },
+  ];
   return (
     <div className="grid gap-4">
-      <SubTabs value={sub} onChange={setSub} tabs={[
-        { id: "overview", label: t("money.tab.overview") }, { id: "plans", label: t("money.tab.plans") },
-        { id: "contracts", label: t("money.tab.contracts") }, { id: "goals", label: t("money.tab.goals") },
-      ]} />
+      <SectionHero
+        badge={t("sec.money")}
+        title={t("feat.money.t")}
+        sub={t("feat.money.c")}
+        gradient="bg-gradient-to-br from-[#cdf463] via-[#b8e62e] to-[#7cb518]"
+        darkText
+        icon={<PiggyBank className="h-6 w-6" aria-hidden />}
+        ask={ask}
+        chips={moneyTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
+      >
+        {dashboard && dashboard.totalSavedCents > 0 && (
+          <p className="hero-in mt-4 inline-flex items-center gap-2 rounded-full bg-[#171321] px-4 py-2 text-sm font-bold text-white shadow-lg" style={{ "--hero-delay": "270ms" } as CSSProperties}>
+            <HandCoins className="h-4 w-4 text-[#cdf463]" aria-hidden /> {t("money.totalSaved")}: <CountUpMoney cents={dashboard.totalSavedCents} />
+          </p>
+        )}
+      </SectionHero>
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#7cb518] text-white" tabs={moneyTabs} />
       {sub === "overview" && (<><MoneyView dashboard={dashboard} /><RemindersSection /></>)}
       {sub === "plans" && <PlansPanel />}
       {sub === "contracts" && <ContractsPanel />}
@@ -7703,14 +7909,27 @@ function GoalsPanel() {
 }
 
 // ---------------------------------------------------------- Loyalty & cards
-function LoyaltyPage({ go }: { go: (t: Tab) => void }) {
+function LoyaltyPage({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
   const [sub, setSub] = useState("miles");
+  const loyTabs = [
+    { id: "miles", label: t("prof.loyalty"), icon: <Plane className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "gift", label: t("gift.title"), icon: <Gift className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "card", label: t("card.title"), icon: <CreditCard className="h-3.5 w-3.5" aria-hidden /> },
+  ];
   return (
     <div className="grid gap-4">
-      <SubTabs value={sub} onChange={setSub} tabs={[
-        { id: "miles", label: t("prof.loyalty") }, { id: "gift", label: t("gift.title") }, { id: "card", label: t("card.title") },
-      ]} />
+      <SectionHero
+        badge={t("sec.loyalty")}
+        title={t("loy.title")}
+        sub={t("loy.intro")}
+        gradient="bg-gradient-to-br from-[#ff9d87] via-[#ffb3c7] to-[#fdeeda]"
+        darkText
+        icon={<Plane className="h-6 w-6" aria-hidden />}
+        ask={ask}
+        chips={loyTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
+      />
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ff9d87] text-black" tabs={loyTabs} />
       {sub === "miles" && <LoyaltyWallet />}
       {sub === "gift" && <GiftWallet />}
       {sub === "card" && <OwlgetCardView go={go} />}
@@ -7894,12 +8113,25 @@ function OwlgetCardView({ go }: { go: (t: Tab) => void }) {
 function TogetherView({ ask }: { ask: (text: string) => void }) {
   useLang();
   const [sub, setSub] = useState("lists");
+  const togetherTabs = [
+    { id: "lists", label: t("together.tab.lists"), icon: <ListChecks className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "groups", label: t("together.tab.groups"), icon: <Users className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "household", label: t("together.tab.household"), icon: <Home className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "gifts", label: t("together.tab.gifts"), icon: <Gift className="h-3.5 w-3.5" aria-hidden /> },
+  ];
   return (
     <div className="grid gap-4">
-      <SubTabs value={sub} onChange={setSub} tabs={[
-        { id: "lists", label: t("together.tab.lists") }, { id: "groups", label: t("together.tab.groups") },
-        { id: "household", label: t("together.tab.household") }, { id: "gifts", label: t("together.tab.gifts") },
-      ]} />
+      <SectionHero
+        badge={t("sec.together")}
+        title={t("feat.together.t")}
+        sub={t("feat.together.c")}
+        gradient="bg-gradient-to-br from-[#ffd9e8] via-[#e3d7ff] to-[#d3ecff]"
+        darkText
+        icon={<Users className="h-6 w-6" aria-hidden />}
+        ask={ask}
+        chips={togetherTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
+      />
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ffb3c7] text-black" tabs={togetherTabs} />
       {sub === "lists" && <ListsView />}
       {sub === "groups" && <GroupBuysSection />}
       {sub === "household" && <HouseholdPanel />}
@@ -8157,7 +8389,7 @@ function HowItWorksTour({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={t("tour.chapters")}>
           {TOUR_SCENES.map((c, i) => (
-            <button key={c} type="button" onClick={() => jump(i)} aria-current={i === scene} className={`min-h-9 rounded-full px-3 text-xs font-bold transition-transform active:scale-95 ${i === scene ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>{t(`tour.s${c}t`)}</button>
+            <button key={c} type="button" onClick={() => jump(i)} aria-current={i === scene} className={`min-h-9 rounded-full px-3 text-xs font-bold transition-transform active:scale-95 ${i === scene ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>{t(`tour.s${c}t`)}</button>
           ))}
         </div>
         <p className="mt-2.5 text-center text-xs text-[var(--dim)]">{t("tour.soundNote")}</p>
@@ -8195,16 +8427,19 @@ function RoadmapView() {
   };
   return (
     <div className="grid gap-4">
-      <section className="rounded-[28px] bg-[#171321] p-5 text-white shadow-[var(--shadow-card)]">
+      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#171321] to-[#3d2320] p-5 text-white shadow-[var(--shadow-card)]">
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+        <div className="relative">
         <h3 className="font-display text-xl font-extrabold">{t("road.title")}</h3>
         <p className="mt-1 text-sm leading-relaxed text-white/75">{t("road.intro")}</p>
         <p className="mt-3 font-display text-lg font-black text-[#cdf463]">{t("road.math")}</p>
         <p className="mt-1 text-sm text-white/75">{t("road.progress", { done: String(checked.size), total: String(total) })}</p>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={checked.size} aria-valuemin={0} aria-valuemax={total}><div className="h-full rounded-full bg-[#cdf463]" style={{ width: `${total ? (checked.size / total) * 100 : 0}%` }} /></div>
+        </div>
       </section>
       {ROADMAP.map((ph, pi) => (
         <section key={pi} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-          <h4 className="font-display text-base font-extrabold text-[var(--text)]">{de ? ph.phaseDe : ph.phase}</h4>
+          <h4 className="font-display flex items-center gap-3 text-base font-extrabold text-[var(--text)]"><span className="font-display flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-black text-black shadow-sm" style={{ backgroundColor: HERO_PASTELS[pi % HERO_PASTELS.length] }}>{pi}</span>{de ? ph.phaseDe : ph.phase}</h4>
           <p className="mt-0.5 text-sm font-bold text-[#7cb518]">{t("road.target")}: {de ? ph.targetDe : ph.target}</p>
           <div className="mt-3 grid gap-1.5">
             {ph.items.map((item, ii) => {
@@ -8472,7 +8707,7 @@ export function App() {
           </button>
           <nav aria-label={t("nav.sections")} className="ml-auto hidden items-center gap-1 lg:flex">
             {tabsList().slice(2, 7).map((t) => (
-              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`rounded-full px-3.5 py-2 text-sm font-bold ${tab === t.id ? "bg-[var(--header-text)] text-[var(--header-bg)]" : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
+              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`rounded-full px-3.5 py-2 text-sm font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
                 {t.label}
               </button>
             ))}
@@ -8550,9 +8785,9 @@ export function App() {
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} />}
-          {tab === "library" && <LibraryView />}
-          {tab === "money" && <MoneySection dashboard={dash.data} />}
-          {tab === "loyalty" && <LoyaltyPage go={go} />}
+          {tab === "library" && <LibraryView ask={ask} />}
+          {tab === "money" && <MoneySection dashboard={dash.data} ask={ask} />}
+          {tab === "loyalty" && <LoyaltyPage go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
           {tab === "plan" && <PlanView />}
           {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ ...profile, language: loc }); }} />}
@@ -8610,13 +8845,13 @@ export function App() {
         <nav aria-label={t("nav.sections")} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-safe backdrop-blur lg:hidden">
           <div className="mx-auto grid max-w-md grid-cols-5">
             {([
-              { id: "home" as Tab, label: t("nav.home"), icon: <Home className="h-5 w-5" aria-hidden /> },
-              { id: "deals" as Tab, label: t("sec.shop"), icon: <Bot className="h-5 w-5" aria-hidden /> },
-              { id: "chat" as Tab, label: t("nav.chat"), icon: <MessageCircle className="h-6 w-6" aria-hidden /> },
-              { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden /> },
-              { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden /> },
+              { id: "home" as Tab, label: t("nav.home"), icon: <Home className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
+              { id: "deals" as Tab, label: t("sec.shop"), icon: <Bot className="h-5 w-5" aria-hidden />, activeCls: "text-[#7cb518]" },
+              { id: "chat" as Tab, label: t("nav.chat"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, activeCls: "text-[var(--text)]" },
+              { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, activeCls: "text-[#7c5cd6]" },
+              { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? "text-[var(--text)]" : "text-[var(--dim)]"}`}>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
                 {b.id === "chat" ? <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-lg ring-4 ring-[var(--surface)]">{b.icon}</span> : b.icon}
                 <span>{b.label}</span>
               </button>
