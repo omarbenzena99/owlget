@@ -82,6 +82,7 @@ import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
 import consoleImg from "./assets/console.webp";
+import companionImg from "./assets/companion.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
@@ -4005,8 +4006,7 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
 // a squat box of fixed-pixel content.
 function PhoneMockup({ savedCents }: { savedCents: number | null }) {
   return (
-    <figure className="relative mx-auto w-[252px] max-w-[80vw] shrink-0 sm:w-[276px] lg:w-[292px]">
-      <div className="relative rounded-[46px] bg-[#cdf463] px-4 pb-5 pt-4 shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:rounded-[52px] sm:px-5 sm:pb-6 sm:pt-5">
+    <figure className="relative mx-auto w-[236px] max-w-[72vw] shrink-0 sm:w-[262px] lg:w-[280px]">
         <IPhoneFrame>
           <div className="flex min-h-0 flex-1 flex-col px-[6cqw] pb-[4cqw] pt-[3.5cqw]">
             <div className="flex items-center justify-between">
@@ -4067,9 +4067,6 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
             </div>
           </div>
         </IPhoneFrame>
-        <span className="absolute -top-3 right-5 z-10 rounded-2xl bg-[#ff8fb2] px-3 py-1.5 font-display text-[20px] font-black text-black shadow-lg">-18%</span>
-      </div>
-      <figcaption className="mt-3 text-center text-[11px] font-bold uppercase tracking-wider text-[var(--hero-sub)]">{t("home.exampleShort", { date: fmtDate("2026-12-09") })}</figcaption>
     </figure>
   );
 }
@@ -4880,160 +4877,202 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   useLang();
   const [tourOpen, setTourOpen] = useState(false);
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
+  const savingsRef = useRef<HTMLDivElement>(null);
 
-  // Homepage features = exactly Owlget's four pillars, in Omar's
-  // own words (the pillar.* strings), each illustrated by a clean
-  // UiPanel miniature of the real screen — no generated artwork,
-  // no stock photos, no filler. Tracking/protection live inside
-  // those flows — they don't get their own cards any more. The
-  // same four cards sit directly under the hero headline, so what
-  // Owlget offers is the first thing a visitor can tap.
-  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; kind: UiPanelKind }[] = [
-    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-6 w-6" aria-hidden />, tab: "deals", kind: "hunt" },
-    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-6 w-6" aria-hidden />, tab: "messages", kind: "negotiate" },
-    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-6 w-6" aria-hidden />, tab: "library", kind: "library" },
-    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "sell", kind: "resell" },
+  // "Everything for smarter shopping": exactly the reference's five
+  // compact pastel cards — compare, track, money, products, together.
+  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab }[] = [
+    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffd9e8]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "deals" },
+    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff]", icon: <TrendingUp className="h-6 w-6" aria-hidden />, tab: "wishlist" },
+    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#cdf463]", icon: <Wallet className="h-6 w-6" aria-hidden />, tab: "profile" },
+    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#fdeeda]", icon: <Package className="h-6 w-6" aria-hidden />, tab: "library" },
+    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ffb3c7]", icon: <Users className="h-6 w-6" aria-hidden />, tab: "lists" },
   ];
 
-  // The compact "Everything" index below the hero: every capability
-  // Owlget has, one slim row each — deliberately NOT the hero cards
-  // again. Copy comes from the feat.* strings (the same set the
-  // Features info page uses).
-  const capabilities: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#fdeeda]", icon: <Search className="h-[18px] w-[18px]" aria-hidden />, tab: "deals" },
-    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#d3ecff]", icon: <TrendingDown className="h-[18px] w-[18px]" aria-hidden />, tab: "wishlist" },
-    { title: t("feat.negotiate.t"), copy: t("feat.negotiate.c"), bg: "bg-[#ffd9e8]", icon: <MessagesSquare className="h-[18px] w-[18px]" aria-hidden />, tab: "messages" },
-    { title: t("feat.protect.t"), copy: t("feat.protect.c"), bg: "bg-[#cdf463]", icon: <ShieldCheck className="h-[18px] w-[18px]" aria-hidden />, tab: "library" },
-    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#e3d7ff]", icon: <Package className="h-[18px] w-[18px]" aria-hidden />, tab: "library" },
-    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#fff0b8]", icon: <PiggyBank className="h-[18px] w-[18px]" aria-hidden />, tab: "profile" },
-    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#cdeeda]", icon: <Users className="h-[18px] w-[18px]" aria-hidden />, tab: "lists" },
-  ];
+  const scrollSavings = (dir: 1 | -1) => {
+    const el = savingsRef.current;
+    if (!el) return;
+    const rtl = isRtl(getLang());
+    el.scrollBy({ left: dir * (rtl ? -1 : 1) * Math.min(320, el.clientWidth * 0.8), behavior: "smooth" });
+  };
 
   return (
-    <div className="grid min-w-0 gap-5 sm:gap-6 [&>*]:min-w-0">
+    <div className="grid min-w-0 gap-6 sm:gap-8 [&>*]:min-w-0">
       {/* ---------------------------------------------------------- Hero */}
-      {/* Regenerated layout (Dec 2026): the headline stays exactly
-          "Find it. Compare it. Get it smarter." — everything around
-          it is new. Copy and phone sit side by side on desktop; the
-          CTA row carries BOTH actions Omar asked about — "Get
-          started for free" and, right next to it, "See how it works",
-          which opens the SiteTour video showcase of the site.
-          Underneath, a full-width row of
-          four offer cards — Hunt/compare, Negotiate, Library,
-          Resell — each a miniature of its real interface, saying
-          exactly what Owlget does there; tapping one opens that
-          part of Owlget live. */}
-      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[26px] bg-[var(--hero-bg)] px-4 pb-6 pt-5 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-6 sm:pb-7 sm:pt-6 lg:px-8 lg:pb-8 lg:pt-7">
-        <div className="mx-auto max-w-7xl">
-          <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-8">
-            <div className="min-w-0">
-              <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-3 py-1.5 text-[13px] font-bold text-[#171321] ring-1 ring-black/10">
-                <Sparkles className="h-4 w-4" aria-hidden /> {t("hero.badge")}
-              </span>
-              <h1 className="font-display mt-3 text-[34px] font-black leading-[1.02] tracking-tight sm:mt-4 sm:text-[46px] lg:text-[54px] xl:text-[58px]">
-                {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
-              </h1>
-              <p className="hero-in mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--hero-sub)] lg:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
-                {t("hero.sub")}
-              </p>
-              <div className="hero-in mt-4 flex flex-wrap items-center gap-2.5" style={{ "--hero-delay": "470ms" } as CSSProperties}>
-                <button type="button" onClick={() => ask("")} className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
-                  {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
-                </button>
-                <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[46px] items-center gap-2.5 rounded-full bg-[#fff8f1] py-1.5 pe-5 ps-1.5 text-[15px] font-bold text-[#171321] shadow-lg ring-1 ring-black/10 transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><Play className="ms-0.5 h-4 w-4 fill-black" /></span>
-                  {t("hero.how")}
-                </button>
-              </div>
-              <ul className="hero-in mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
-                <li className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.free")}</li>
-                <li className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.noCard")}</li>
-                <li className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.approveNote")}</li>
-              </ul>
+      {/* Inspired by Omar's reference layout: clean two-column hero —
+          badge, three-line headline, subcopy, two buttons and three
+          trust points on the left; on the right an upright phone
+          floating on a lime blob with product photos and a pink %
+          tag around it. Owlget's own dark brown-plum hero surface
+          and palette throughout. */}
+      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[28px] bg-[var(--hero-bg)] text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 pb-9 pt-7 sm:px-8 sm:pb-11 sm:pt-9 lg:grid-cols-2 lg:gap-6 lg:px-12 lg:pb-14 lg:pt-12">
+          <div className="min-w-0">
+            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fff8f1] px-3.5 py-1.5 text-[13px] font-bold text-[#171321] shadow ring-1 ring-black/10">
+              {t("hero.badge")}
+            </span>
+            <h1 className="font-display mt-4 text-[38px] font-black leading-[1.04] tracking-tight sm:text-[52px] lg:text-[58px]">
+              {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
+            </h1>
+            <p className="hero-in mt-4 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
+              {t("hero.sub")}
+            </p>
+            <div className="hero-in mt-6 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
+              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
+                {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+              </button>
+              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[50px] items-center gap-2.5 rounded-full px-5 text-[15px] font-bold text-[var(--hero-text)] shadow-[inset_0_0_0_2px_currentColor] transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
+                <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
+              </button>
             </div>
-            <div className="hero-in shrink-0 justify-self-center" style={{ "--hero-delay": "560ms" } as CSSProperties}>
-              <PhoneMockup savedCents={dash.data?.totalSavedCents ?? null} />
-            </div>
+            <ul className="hero-in mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
+              <li className="inline-flex items-center gap-2"><Tag className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.better")}</li>
+              <li className="inline-flex items-center gap-2"><TrendingDown className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.track")}</li>
+              <li className="inline-flex items-center gap-2"><Package className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.manage")}</li>
+            </ul>
           </div>
 
-          {/* What Owlget offers, as cards: the four pillars, each
-              with a miniature of its real interface (price
-              comparison, negotiation thread, product passport,
-              cross-marketplace listing), what it does in one line,
-              and a tap that opens that part of Owlget live. These
-              replaced the old product-photo tiles, which said
-              nothing about what the site actually does. */}
-          <div className="mt-6 lg:mt-7">
-            <p className="hero-in max-w-lg text-[15px] font-bold leading-snug text-[var(--hero-text)]" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("show.cardsTitle")}</p>
-            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-              {features.map((f, i) => (
-                <button key={f.kind} type="button" onClick={() => go(f.tab)} className={`hero-in lift flex h-full flex-col rounded-[20px] p-2.5 text-left shadow-md ring-1 ring-black/5 ${f.bg}`} style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("show.openAria", { name: f.title })}>
-                  <UiPanel kind={f.kind} />
-                  <span className="flex items-center gap-2 px-1 pt-2.5">
-                    {f.icon}
-                    <span className="font-display text-[15px] font-extrabold leading-tight">{f.title}</span>
-                  </span>
-                  <span className="block px-1 pt-0.5 text-[12.5px] leading-snug opacity-75">{f.copy}</span>
-                  <span className="mt-auto flex items-center gap-1.5 px-1 pb-0.5 pt-2 text-[13px] font-bold">
-                    {t("show.open")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                  </span>
-                </button>
-              ))}
+          {/* Floating phone composition */}
+          <div className="hero-in relative mx-auto w-full max-w-[430px] sm:max-w-[480px] lg:max-w-[540px]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
+            <div aria-hidden className="absolute inset-y-2 left-1/2 w-[86%] -translate-x-1/2 rotate-[10deg] rounded-[46%_54%_55%_45%/48%_44%_56%_52%] bg-[#cdf463] shadow-[var(--shadow-card)]" />
+            <img src={headphonesImg} alt="" aria-hidden className="absolute -top-1 left-0 z-10 w-[104px] -rotate-[8deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[128px] lg:-left-4" />
+            <img src={espressoImg} alt="" aria-hidden className="absolute bottom-24 left-0 z-10 w-[88px] rotate-[5deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[108px] lg:-left-2" />
+            <img src={sneakersImg} alt="" aria-hidden className="absolute -right-1 bottom-2 z-10 w-[104px] rotate-[7deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[126px] lg:-right-3" />
+            <span aria-hidden className="absolute right-1 top-8 z-20 rotate-[14deg] rounded-2xl bg-[#ff8fb2] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-4">%</span>
+            <div className="relative z-10 py-3">
+              <PhoneMockup savedCents={dash.data?.totalSavedCents ?? null} />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Retailer strip: one thin white bar of real brand logos,
-          sitting directly under the hero card with clean spacing
-          (the grid gap separates the sections — no overlap), scrolling
-          right → left. Tapping a logo asks Owlget about that retailer. */}
-      <div className="relative z-10">
-        <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
-      </div>
+      {/* Retailer strip: one slim white bar of real brand logos,
+          scrolling right → left, directly under the hero. */}
+      <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
-      {/* ------------------------------------------- Everything, compact */}
-      {/* This section used to repeat the hero's four big pillar
-          cards at full size — the same cards, twice. It is now a
-          compact index of EVERYTHING Owlget does: slim rows on the
-          page surface (no pastel panels, no UiPanel miniatures),
-          including the capabilities the hero cards don't show —
-          deal tracking, price protection and money management.
-          One tap on a row opens that part of Owlget live. */}
+      {/* ------------------------------------------- Everything (5 cards) */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
         <Reveal>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-[22px] font-black leading-tight tracking-tight text-[var(--text)] sm:text-[26px]">{t("features.title")}</h2>
-            <button type="button" onClick={() => info("features")} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border-2 border-current px-4 text-[13px] font-bold text-[var(--text)]">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h2 className="font-display max-w-md text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("features.title")}</h2>
+            <button type="button" onClick={() => info("features")} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-[var(--text)] ring-2 ring-[var(--border)] transition-transform active:scale-[0.98]">
               {t("features.explore")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
             </button>
           </div>
         </Reveal>
-        <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {capabilities.map((c, i) => (
-            <Reveal key={c.title} delay={i * 50} className="min-w-0">
-              <button type="button" onClick={() => go(c.tab)} className="lift flex h-full w-full min-w-0 items-center gap-3 rounded-[18px] bg-[var(--surface)] px-3.5 py-3 text-left shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={c.title}>
-                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#171321] ${c.bg}`}>{c.icon}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="font-display block truncate text-[15px] font-extrabold leading-tight text-[var(--text)]">{c.title}</span>
-                  <span className="mt-0.5 block text-[13px] leading-snug text-[var(--dim)]">{c.copy}</span>
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
+          {features.map((f, i) => (
+            <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
+              <button type="button" onClick={() => go(f.tab)} className={`lift flex h-full w-full flex-col rounded-[22px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:p-5 ${f.bg}`} aria-label={f.title}>
+                {f.icon}
+                <span className="font-display mt-3 block text-[17px] font-extrabold leading-tight">{f.title}</span>
+                <span className="mt-1 block text-[13px] leading-snug opacity-75">{f.copy}</span>
+                <span className="mt-auto flex pt-4">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
+                    <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                  </span>
                 </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
               </button>
             </Reveal>
           ))}
         </div>
       </section>
 
-      {/* Live numbers: the autopilot measured on your own account. */}
-      <OwlgetEffect go={go} />
+      {/* ------------------------------------------------ Companion (lime) */}
+      <Reveal>
+        <section aria-label={t("companion.title")} className="relative overflow-hidden rounded-[28px] bg-[#cdf463] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+          <div className="grid items-stretch md:grid-cols-2">
+            <div className="relative min-h-[260px] overflow-hidden sm:min-h-[320px] md:min-h-full">
+              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full object-cover object-top" loading="lazy" />
+            </div>
+            <div className="flex flex-col justify-center p-6 sm:p-9 lg:p-11">
+              <span className="inline-flex w-fit items-center rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow ring-1 ring-black/5">{t("companion.badge")}</span>
+              <h2 className="font-display mt-4 text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
+              <ul className="mt-5 grid gap-2.5 text-[15px] font-semibold">
+                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.1")}</li>
+                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.2")}</li>
+                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.3")}</li>
+              </ul>
+              <button type="button" onClick={() => go("profile")} className="mt-6 inline-flex min-h-[50px] w-fit items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
+                {t("companion.cta")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+              </button>
+            </div>
+          </div>
+        </section>
+      </Reveal>
 
-      {/* Swipe deck: the homepage's one interactive centrepiece —
-          big yes/no deal cards. Yes tracks the deal for real; No
-          skips it. */}
-      <SwipeDeck go={go} ask={ask} />
+      {/* ------------------------------------------------ Real savings */}
+      <section aria-label={t("savings.title")}>
+        <Reveal>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
+              <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => scrollSavings(-1)} aria-label={t("savings.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
+                <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
+              </button>
+              <button type="button" onClick={() => scrollSavings(1)} aria-label={t("savings.next")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
+                <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+              </button>
+            </div>
+          </div>
+        </Reveal>
+        <Reveal delay={70}>
+          <div ref={savingsRef} className="mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-4" role="group" aria-label={t("savings.title")}>
+            {SAVINGS.map((s) => (
+              <button key={s.nameKey} type="button" onClick={() => ask(t(s.promptKey))} className="lift group w-[68%] shrink-0 snap-start overflow-hidden rounded-[22px] bg-[#fff8f1] text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 min-[480px]:w-[44%] lg:w-[31.8%]" aria-label={t(s.nameKey)}>
+                <span className="relative block">
+                  <img src={s.img} alt={t(s.altKey)} className="h-44 w-full object-cover sm:h-48" loading="lazy" />
+                  <span className="absolute right-3 top-3 rounded-full bg-[#ff8fb2] px-2.5 py-1 font-display text-sm font-black shadow ring-1 ring-black/10">{s.discount}</span>
+                </span>
+                <span className="flex items-center justify-between gap-2 px-4 py-3">
+                  <span className="font-display truncate text-[15px] font-extrabold">{t(s.nameKey)}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden />
+                </span>
+              </button>
+            ))}
+          </div>
+        </Reveal>
+      </section>
+
+      {/* ------------------------------------------------ App banner */}
+      <Reveal>
+        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[28px] bg-[var(--app-bg)] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+          <div className="grid items-center gap-6 px-6 pb-0 pt-8 sm:px-10 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:px-12">
+            <div className="min-w-0 pb-8 lg:pb-10">
+              <h2 className="font-display text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">
+                {t("app.title").split("\n").map((line, i) => (<span key={i} className="block">{line}</span>))}
+              </h2>
+              <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <StoreBadges onClick={() => info("app")} heightCls="h-12" />
+              </div>
+            </div>
+            <div aria-hidden className="relative mx-auto w-[190px] shrink-0 translate-y-10 -rotate-[7deg] sm:w-[210px] lg:translate-y-12">
+              <IPhoneFrame>
+                <div className="flex min-h-0 flex-1 flex-col items-center px-[7cqw] pt-[9cqw] text-center">
+                  <span className="flex h-[13cqw] w-[13cqw] items-center justify-center rounded-full bg-[#cdf463] shadow"><OwlMark size={30} beak="#3d2320" /></span>
+                  <p className="font-display mt-[4cqw] text-[5.6cqw] font-extrabold leading-tight">{t("app.title").replace("\n", " ")}</p>
+                  <div className="mt-[5cqw] w-full rounded-[5cqw] bg-[#e3d7ff] p-[4cqw] text-left">
+                    <p className="text-[3.8cqw] font-semibold">{t("hero.youSaved")}</p>
+                    <p className="font-display mt-[0.8cqw] text-[8.4cqw] font-black leading-none">{fmt(28640)}</p>
+                    <p className="mt-[1cqw] text-[3.8cqw]">{t("hero.savedMonth")}</p>
+                  </div>
+                  <div className="mt-[4cqw] flex w-full items-center gap-[2.5cqw] rounded-[4.5cqw] bg-white p-[3.2cqw] text-left shadow-sm">
+                    <img src={espressoImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
+                    <span className="min-w-0 flex-1 truncate text-[3.8cqw] font-bold">{t("hero.priceDrop")}</span>
+                    <span className="shrink-0 rounded-full bg-[#ffe3e0] px-[2cqw] py-[0.7cqw] text-[3.6cqw] font-bold text-[#c93a22]">-18%</span>
+                  </div>
+                </div>
+              </IPhoneFrame>
+            </div>
+          </div>
+        </section>
+      </Reveal>
     </div>
   );
 }
