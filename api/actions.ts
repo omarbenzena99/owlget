@@ -18,9 +18,9 @@
 // behaviour, where anonymous calls use the owner scope and signed-in
 // accounts are fully isolated from each other.
 
-import { Actions } from "./_lib/actions";
-import { createCtx } from "./_lib/runtime";
-import { ensureSchema } from "./_lib/db";
+import { Actions } from "./_lib/actions.js";
+import { createCtx } from "./_lib/runtime.js";
+import { ensureSchema } from "./_lib/db.js";
 
 export const config = { maxDuration: 60 };
 

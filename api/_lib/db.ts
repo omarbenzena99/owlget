@@ -5,14 +5,14 @@
 // created lazily from DATABASE_URL (Neon or Supabase connection
 // string; Neon's string already carries `?sslmode=require`, which the
 // pg driver honours). The schema self-provisions: the idempotent DDL
-// in ./ddl.ts runs once per cold start, so a brand-new Neon database
+// in ./ddl.js runs once per cold start, so a brand-new Neon database
 // works with zero manual setup.
 
 import { Pool } from "pg";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
-import * as schema from "./schema";
-import { DDL_STATEMENTS } from "./ddl";
+import * as schema from "./schema.js";
+import { DDL_STATEMENTS } from "./ddl.js";
 
 export type Db = NodePgDatabase<typeof schema>;
 

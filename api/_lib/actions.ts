@@ -1,14 +1,18 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Owlget actions — VERCEL PORT. This file is the Muse app's
 // `server/src/actions.ts` carried over verbatim except for three import
-// lines: `@hatch/space-sdk` → `./sdk`, `@space/privileged` →
-// `./privileged`, and `./schema` now resolves to the Postgres schema in
-// this folder. All business logic — live deal search, chat, voice,
-// receipt scanning, accounts with per-user isolation, price sanity,
-// quotas — is the exact code the Muse app runs. Regenerate from the
-// Muse source with:
-//   sed -e 's|from "@hatch/space-sdk"|from "./sdk"|' \
-//       -e 's|from "@space/privileged"|from "./privileged"|' \
+// lines: `@hatch/space-sdk` → `./sdk.js`, `@space/privileged` →
+// `./privileged.js`, and `./schema` → `./schema.js` (the Postgres schema
+// in this folder). The `.js` extensions are REQUIRED: the package is
+// pure ESM ("type": "module") and Node's ESM loader — which runs the
+// Vercel Function — rejects extensionless relative imports with
+// ERR_MODULE_NOT_FOUND ("Cannot find module './_lib/actions'").
+// All business logic — live deal search, chat, voice, receipt scanning,
+// accounts with per-user isolation, price sanity, quotas — is the exact
+// code the Muse app runs. Regenerate from the Muse source with:
+//   sed -e 's|from "@hatch/space-sdk"|from "./sdk.js"|' \
+//       -e 's|from "@space/privileged"|from "./privileged.js"|' \
+//       -e 's|from "./schema"|from "./schema.js"|' \
 //       server/src/actions.ts >> api/_lib/actions.ts   (after this header)
 // ─────────────────────────────────────────────────────────────────────────────
 // Owlget actions. Money crosses the wire in integer cents (EUR).
@@ -16,10 +20,10 @@
 // inference only to extract offers that actually appear in the search
 // text — a price is never invented.
 
-import { defineAction, z, type ActionsModule, type Ctx } from "./sdk";
-import { privileged } from "./privileged";
+import { defineAction, z, type ActionsModule, type Ctx } from "./sdk.js";
+import { privileged } from "./privileged.js";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import * as schema from "./schema";
+import * as schema from "./schema.js";
 
 const offerSchema = z.object({
   retailer: z.string(),
@@ -2639,7 +2643,11 @@ export const Actions = {
           if (s.cycle === "yearly") return sum + Math.round(s.amountCents / 12);
           return sum + Math.round((s.amountCents * 52) / 12);
         }, 0);
-      const protectionReceived = owned.reduce((s, o) => s + (o.protectionStatus === "refund_received" ? (o.protectionRefundCents ?? 0) : 0), 0);
+      // Clamped per item like every other savings term: a bad refund
+      // value must never drag the user's "saved" total below zero
+      // (full-site test, 9 Dec 2026: profile briefly showed a large
+      // negative saved figure).
+      const protectionReceived = owned.reduce((s, o) => s + (o.protectionStatus === "refund_received" ? Math.max(0, o.protectionRefundCents ?? 0) : 0), 0);
       const protectionPending = owned.reduce((s, o) => s + ((o.protectionStatus === "drop_found" || o.protectionStatus === "claimed") && o.protectionBestCents != null ? Math.max(0, o.pricePaidCents - o.protectionBestCents) : 0), 0);
       const resaleReceived = owned.reduce((s, o) => s + (o.resaleStatus === "sold" ? (o.resalePriceCents ?? 0) : 0), 0);
       const negotiatedSavings = negs

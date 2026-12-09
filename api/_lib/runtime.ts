@@ -21,9 +21,9 @@
 // returns a key to the client.
 
 import { z } from "zod";
-import { getDb } from "./db";
+import { getDb } from "./db.js";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { Ctx, InferenceOptions } from "./sdk";
+import type { Ctx, InferenceOptions } from "./sdk.js";
 
 function envKey(...names: string[]): string | null {
   for (const name of names) {
