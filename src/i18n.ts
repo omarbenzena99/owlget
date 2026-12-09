@@ -2385,6 +2385,36 @@ const EXTRA16: Partial<Record<Lang, Dict>> = {
 for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA16[l] = { ...EXTRA16.en };
 for (const l of Object.keys(EXTRA16) as Lang[]) { const d = EXTRA16[l]; if (d) Object.assign(DICTS[l], d); }
 
+// EXTRA17 — error visibility: the app records its own crashes and
+// failed promises on this device and lists them for the owner in
+// Admin, so a broken button is seen without waiting for a report.
+const EXTRA17: Partial<Record<Lang, Dict>> = {
+  en: {
+    "errlog.title": "Error log",
+    "errlog.intro": "Owlget records errors it hits on this device — crashes and failed requests — and keeps the latest 25 here. Nothing is sent anywhere; this list lives only on this device so problems can be spotted and fixed instead of waiting for someone to report them.",
+    "errlog.empty": "No errors recorded on this device. When something breaks, it will show up here with the time and what happened.",
+    "errlog.clear": "Clear log",
+    "errlog.refresh": "Refresh",
+    "errlog.count": "{n} recorded",
+    "errlog.sourceError": "Error",
+    "errlog.sourcePromise": "Failed request",
+    "errlog.sourceManual": "Reported",
+  },
+  de: {
+    "errlog.title": "Fehlerprotokoll",
+    "errlog.intro": "Owlget zeichnet Fehler, auf die es auf diesem Gerät stößt — Abstürze und fehlgeschlagene Anfragen — auf und behält hier die letzten 25. Nichts wird irgendwohin gesendet; diese Liste liegt nur auf diesem Gerät, damit Probleme auffallen und behoben werden, statt auf eine Meldung zu warten.",
+    "errlog.empty": "Keine Fehler auf diesem Gerät aufgezeichnet. Wenn etwas kaputtgeht, erscheint es hier mit Uhrzeit und Beschreibung.",
+    "errlog.clear": "Protokoll leeren",
+    "errlog.refresh": "Aktualisieren",
+    "errlog.count": "{n} aufgezeichnet",
+    "errlog.sourceError": "Fehler",
+    "errlog.sourcePromise": "Fehlgeschlagene Anfrage",
+    "errlog.sourceManual": "Gemeldet",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA17[l] = { ...EXTRA17.en };
+for (const l of Object.keys(EXTRA17) as Lang[]) { const d = EXTRA17[l]; if (d) Object.assign(DICTS[l], d); }
+
 
 export function t(key: string, vars?: Record<string, string>): string {
   let s = DICTS[current][key] ?? en[key] ?? key;

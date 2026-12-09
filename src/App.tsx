@@ -6836,7 +6836,104 @@ function ProductionReadiness() {
 // dark and light themes. Owner-only, like the rest of Admin — it is a
 // working record, not customer marketing copy. EN/DE pairs, same
 // pattern as the Roadmap above.
+// ------------------------------------------------------- Error log
+// Error visibility (launch checklist): the app records its own
+// crashes and unhandled promise failures on THIS device (capped ring
+// buffer in localStorage, newest first) and the owner reads them in
+// Admin below — so a dead-button class of bug is visible without
+// waiting for a user to report it. Nothing is transmitted anywhere;
+// an external reporter (e.g. Sentry) can forward these later.
+type ClientError = { at: number; message: string; source: "error" | "promise" | "manual" };
+const ERROR_LOG_KEY = "owlget-errors-v1";
+const ERROR_LOG_CAP = 25;
+function readClientErrors(): ClientError[] {
+  try {
+    const raw = window.localStorage.getItem(ERROR_LOG_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((e): e is ClientError => !!e && typeof e === "object" && typeof (e as ClientError).message === "string" && typeof (e as ClientError).at === "number")
+      .slice(0, ERROR_LOG_CAP);
+  } catch { return []; }
+}
+function recordClientError(message: string, source: ClientError["source"]) {
+  try {
+    const clean = message.trim().slice(0, 300);
+    if (!clean) return;
+    const list = readClientErrors();
+    // Collapse a burst of the same failure into the newest entry.
+    if (list[0] && list[0].message === clean && list[0].source === source) {
+      list[0] = { ...list[0], at: Date.now() };
+    } else {
+      list.unshift({ at: Date.now(), message: clean, source });
+    }
+    window.localStorage.setItem(ERROR_LOG_KEY, JSON.stringify(list.slice(0, ERROR_LOG_CAP)));
+  } catch { /* private mode / full storage: logging must never break the app */ }
+}
+let errorCaptureInstalled = false;
+function installErrorCapture() {
+  if (errorCaptureInstalled) return;
+  errorCaptureInstalled = true;
+  window.addEventListener("error", (e) => {
+    recordClientError(e.message || "Unknown error", "error");
+  });
+  window.addEventListener("unhandledrejection", (e) => {
+    const r = e.reason as unknown;
+    const msg = r instanceof Error ? r.message : typeof r === "string" ? r : "Unhandled promise rejection";
+    recordClientError(msg, "promise");
+  });
+}
+function ErrorLogPanel() {
+  const lang = useLang();
+  const [errors, setErrors] = useState<ClientError[]>(() => readClientErrors());
+  const refresh = () => setErrors(readClientErrors());
+  const clear = () => {
+    try { window.localStorage.removeItem(ERROR_LOG_KEY); } catch { /* ignore */ }
+    setErrors([]);
+  };
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-display flex min-w-0 flex-1 items-center gap-2 text-lg font-extrabold text-[var(--text)]"><CircleAlert className="h-5 w-5 shrink-0" aria-hidden /> {t("errlog.title")}</h3>
+        {errors.length > 0 && <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{t("errlog.count", { n: String(errors.length) })}</span>}
+      </div>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("errlog.intro")}</p>
+      {errors.length === 0 ? (
+        <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">{t("errlog.empty")}</p>
+      ) : (
+        <ul className="mt-3 grid gap-1.5">
+          {errors.map((e, i) => (
+            <li key={`${e.at}-${i}`} className="flex items-start gap-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm leading-relaxed text-[var(--text)]">{e.message}</p>
+                <p className="mt-0.5 text-xs font-medium text-[var(--dim)]">
+                  {new Date(e.at).toLocaleString(localeOf(lang), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                  {" · "}
+                  {e.source === "error" ? t("errlog.sourceError") : e.source === "promise" ? t("errlog.sourcePromise") : t("errlog.sourceManual")}
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={refresh} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" aria-label={t("errlog.refresh")}>
+          <RefreshCw className="h-4 w-4" aria-hidden /> {t("errlog.refresh")}
+        </button>
+        {errors.length > 0 && (
+          <button type="button" onClick={clear} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--danger)] ring-1 ring-[var(--border)]" aria-label={t("errlog.clear")}>
+            <Trash2 className="h-4 w-4" aria-hidden /> {t("errlog.clear")}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "Error visibility: Owlget now records its own crashes and failed requests on the device and lists the latest 25 for the owner in Admin → Error log — a broken button no longer stays invisible until a user reports it. The log stays on the device and nothing is sent anywhere; an external reporter can forward it later.", de: "Fehler-Sichtbarkeit: Owlget zeichnet jetzt eigene Abstürze und fehlgeschlagene Anfragen auf dem Gerät auf und listet die letzten 25 für den Besitzer unter Admin → Fehlerprotokoll — ein kaputter Button bleibt nicht mehr unsichtbar, bis ein Nutzer ihn meldet. Das Protokoll bleibt auf dem Gerät, nichts wird gesendet; ein externer Melder kann es später weiterleiten." },
+  { status: "ok", en: "Data notice checked against reality: the profile and sign-in copy say data is stored server-side and attached to your account when you sign in. The old “stored on this device only” wording from the retired stub build appears nowhere in the app.", de: "Daten-Hinweis gegen die Realität geprüft: Profil- und Anmelde-Texte sagen, dass Daten serverseitig gespeichert und beim Anmelden mit dem Konto verknüpft werden. Der alte Wortlaut „nur auf diesem Gerät gespeichert“ aus dem stillgelegten Stub-Build kommt nirgends in der App vor." },
   { status: "fixed", en: "The standalone backend function crashed on load with “module not found: _lib/actions”. The package is pure ESM, and Node's ESM loader — which runs the Vercel Function — rejects extensionless relative imports, even though TypeScript's bundler resolution accepted them. Every relative import in the backend now carries its explicit .js extension, the API typecheck runs under NodeNext resolution so it can never regress silently, and the compiled function was verified loading under plain Node ESM. The deploy package was re-synced with all of the fixes below in the same pass.", de: "Die eigenständige Backend-Funktion stürzte beim Laden mit „module not found: _lib/actions“. Das Paket ist reines ESM, und der ESM-Loader von Node — der die Vercel Function ausführt — verweigert relative Importe ohne Dateiendung, obwohl die Bundler-Auflösung von TypeScript sie akzeptierte. Jeder relative Import im Backend trägt jetzt seine explizite .js-Endung, die API-Typprüfung läuft mit NodeNext-Auflösung, damit das nie wieder still durchrutscht, und die kompilierte Funktion wurde unter reinem Node ESM als ladend verifiziert. Das Deploy-Paket wurde im selben Durchlauf mit allen folgenden Fixes neu synchronisiert." },
   { status: "fixed", en: "Profile “Saved” hero showed the £286.40 example figure (currency-converted) as if it were your real savings when nothing had been saved yet. It now shows your real total — £0.00 until Owlget actually saves you money. The labelled example stays only inside the homepage phone artwork.", de: "Die „Gespart“-Karte im Profil zeigte den Beispielbetrag von 286,40 £ (umgerechnet) als echte Ersparnis, obwohl noch nichts gespart war. Jetzt steht dort deine echte Summe — 0,00 £, bis Owlget dir wirklich Geld spart. Das beschriftete Beispiel bleibt nur in der Handy-Grafik auf der Startseite." },
   { status: "fixed", en: "The savings count-up animation could run below zero when its first frame timestamp raced its start time — the profile briefly showed a large negative “Saved” figure (and £0.00 as “-£0.00”). Progress is now clamped at zero, and every savings term in the total is floored at zero too.", de: "Die Hochzähl-Animation der Ersparnis konnte unter null laufen, wenn der Zeitstempel des ersten Frames vor ihrer Startzeit lag — im Profil stand kurz ein großer negativer „Gespart“-Betrag (und 0,00 £ als „-0,00 £“). Der Fortschritt wird jetzt bei null geklemmt, und jeder Ersparnis-Anteil in der Summe ist ebenfalls bei null gedeckelt." },
@@ -7025,6 +7122,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       <OAuthSetupSection />
       <ProductionReadiness />
       <SiteCheckReport />
+      <ErrorLogPanel />
       <LegalDetailsForm />
 
       <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
@@ -8063,12 +8161,6 @@ function CompanyLogoTile({ logo, size = 44 }: { logo: { name: string; src: strin
       <img src={logo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" />
     </span>
   );
-}
-
-function CompanyAvatar({ name, size = 44 }: { name: string | null | undefined; size?: number }) {
-  const logo = companyLogo(name);
-  if (!logo) return null;
-  return <CompanyLogoTile logo={logo} size={size} />;
 }
 
 // The company logo as a small badge on the corner of a PERSON's
@@ -9434,6 +9526,7 @@ export function App() {
     }
   }, [profileQuery.data]);
   useEffect(() => { initLang(); }, []);
+  useEffect(() => { installErrorCapture(); }, []);
   function changeLanguage(next: typeof lang) {
     setLang(next);
     persistProfile({ ...profile, language: localeOf(next) });
