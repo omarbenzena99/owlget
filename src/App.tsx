@@ -60,6 +60,7 @@ User,
 Users,
 Volume2,
 VolumeX, Wrench,
+Eye,
 X,
 Share2,
 Download,
@@ -81,14 +82,6 @@ import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
 import consoleImg from "./assets/console.webp";
-import featBuyImg from "./assets/feat-buy.webp";
-import featNegotiateImg from "./assets/feat-negotiate.webp";
-import featOwnImg from "./assets/feat-own.webp";
-import featSellImg from "./assets/feat-sell.webp";
-import artShopImg from "./assets/art-shop.webp";
-import artOwnImg from "./assets/art-own.webp";
-import artSellImg from "./assets/art-sell.webp";
-import artMessagesImg from "./assets/art-messages.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
@@ -951,8 +944,8 @@ function DealCard({ deal }: { deal: Deal }) {
         <div className="mt-4"><PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); }} /></div>
       )}
       {displayOffers.length > 0 ? (
-        <div className="mt-3 overflow-hidden rounded-[24px] bg-[var(--surface-2)] p-2">
-          <table className="w-full text-sm">
+        <div className="mt-3 overflow-x-auto rounded-[24px] bg-[var(--surface-2)] p-2">
+          <table className="w-full min-w-[340px] text-sm">
             <thead>
               <tr className="bg-[var(--surface-2)] text-left text-xs text-[var(--dim)]">
                 <th scope="col" className="px-3 py-2 font-medium">{t("deal.retailer")}</th>
@@ -1345,7 +1338,7 @@ function DealsView() {
     queryFn: () => api.listDealRequests({ limit: 30 }),
   });
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
       <AskOwlget onDone={() => {}} />
       {deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
       {deals.error && (
@@ -1752,7 +1745,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffd9e8] to-[#fdeeda]"
         darkText
         icon={<LibraryBig className="h-6 w-6" aria-hidden />}
-        photos={[{ src: artOwnImg, alt: t("art.alt") }]}
+        panel="library"
         ask={ask}
         chips={[
           { label: t("lib.add"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => setShowForm(true) },
@@ -3752,13 +3745,6 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
 type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "sell" | "lists" | "profile" | "admin" | "premium" | "info";
 type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
 
-const HERO_PRODUCTS = [
-  { brand: "SONY", nameKey: "prod.headphones", name: "Wireless headphones", img: headphonesImg, altKey: "prod.headphonesAlt", catKey: "cat.Tech", detailKey: "hero.card.headphones" },
-  { brand: "DE'LONGHI", nameKey: "prod.espresso", name: "Espresso machine", img: espressoImg, altKey: "prod.espressoAlt", catKey: "cat.Home", detailKey: "hero.card.espresso" },
-  { brand: "ADIDAS", nameKey: "", name: "Stan Smith", img: sneakersImg, altKey: "prod.sneakersAlt", catKey: "cat.Fashion", detailKey: "hero.card.sneakers" },
-  { brand: "DELL", nameKey: "prod.laptop", name: "XPS laptop", img: laptopImg, altKey: "prod.laptopAlt", catKey: "cat.Tech", detailKey: "hero.card.laptop" },
-];
-
 const SAVINGS = [
   { nameKey: "prod.espresso", discount: "-18%", img: espressoImg, altKey: "prod.espressoAlt", promptKey: "save.promptEspresso" },
   { nameKey: "prod.headphones", discount: "-24%", img: headphonesImg, altKey: "prod.headphonesAlt", promptKey: "save.promptHeadphones" },
@@ -4835,7 +4821,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
   ];
   return (
     <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[32px] bg-[#171321] p-5 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-7">
-      <img src={artShopImg} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45" loading="lazy" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#cdf463] via-[#ff9d87] to-[#d3ecff]" />
       <div className="relative">
         <Reveal>
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -4896,15 +4882,17 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
 
   // Homepage features = exactly Owlget's four pillars, in Omar's
-  // own words (the pillar.* strings), each with a real photo of a
-  // real person doing that thing — no product cut-outs, no filler.
-  // Tracking/protection live inside those flows — they don't get
-  // their own cards any more.
-  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; img: string; altKey: string }[] = [
-    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-7 w-7" aria-hidden />, tab: "deals", img: featBuyImg, altKey: "feat.buyAlt" },
-    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "messages", img: featNegotiateImg, altKey: "feat.negAlt" },
-    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-7 w-7" aria-hidden />, tab: "library", img: featOwnImg, altKey: "feat.ownAlt" },
-    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "sell", img: featSellImg, altKey: "feat.sellAlt" },
+  // own words (the pillar.* strings), each illustrated by a clean
+  // UiPanel miniature of the real screen — no generated artwork,
+  // no stock photos, no filler. Tracking/protection live inside
+  // those flows — they don't get their own cards any more. The
+  // same four cards sit directly under the hero headline, so what
+  // Owlget offers is the first thing a visitor can tap.
+  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; kind: UiPanelKind }[] = [
+    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-7 w-7" aria-hidden />, tab: "deals", kind: "hunt" },
+    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "messages", kind: "negotiate" },
+    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-7 w-7" aria-hidden />, tab: "library", kind: "library" },
+    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "sell", kind: "resell" },
   ];
 
   return (
@@ -4917,9 +4905,10 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           started for free" and, right next to it, "See how it works",
           which opens the SiteTour video showcase of the site.
           Underneath, a full-width row of
-          four informative hunt cards: each one says what the product
-          is, which category it sits in and exactly what Owlget does
-          with it — tapping one starts that live hunt in chat. */}
+          four offer cards — Hunt/compare, Negotiate, Library,
+          Resell — each a miniature of its real interface, saying
+          exactly what Owlget does there; tapping one opens that
+          part of Owlget live. */}
       <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[36px] bg-[var(--hero-bg)] px-5 pb-10 pt-7 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-8 sm:pb-12 sm:pt-9 lg:px-12 lg:pb-14 lg:pt-12">
         <div className="mx-auto max-w-7xl">
           <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-12 xl:gap-16">
@@ -4953,29 +4942,29 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             </div>
           </div>
 
-          {/* Informative hunt cards: photo, brand + category, what
-              the product is, what Owlget actually does with it, and
-              the action — instead of the old photo-and-name tiles. */}
+          {/* What Owlget offers, as cards: the four pillars, each
+              with a miniature of its real interface (price
+              comparison, negotiation thread, product passport,
+              cross-marketplace listing), what it does in one line,
+              and a tap that opens that part of Owlget live. These
+              replaced the old product-photo tiles, which said
+              nothing about what the site actually does. */}
           <div className="mt-12 lg:mt-14">
-            <p className="hero-in max-w-lg text-base font-bold leading-snug text-[var(--hero-text)] sm:text-lg" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("hero.cardsTitle")}</p>
+            <p className="hero-in max-w-lg text-base font-bold leading-snug text-[var(--hero-text)] sm:text-lg" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("show.cardsTitle")}</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {HERO_PRODUCTS.map((p, i) => {
-                const displayName = p.nameKey ? t(p.nameKey) : p.name;
-                return (
-                  <button key={p.brand} type="button" onClick={() => ask(t("hero.findPrompt", { name: displayName }))} className="hero-in lift flex h-full flex-col rounded-[24px] bg-white p-3 text-left shadow-lg ring-1 ring-black/5" style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("hero.findAria", { name: displayName })}>
-                    <img src={p.img} alt={t(p.altKey)} className="aspect-[16/9] w-full rounded-[16px] object-cover" loading="lazy" />
-                    <span className="flex items-center justify-between gap-2 px-1 pt-3">
-                      <span className="text-[11px] font-bold tracking-[0.14em] text-black/45">{p.brand}</span>
-                      <span className="rounded-full bg-[#f3e7dd] px-2.5 py-1 text-[11px] font-bold text-[#171321]">{t(p.catKey)}</span>
-                    </span>
-                    <span className="font-display block px-1 pt-1.5 text-lg font-extrabold leading-tight text-[#171321]">{displayName}</span>
-                    <span className="block px-1 pt-1 text-sm leading-relaxed text-black/60">{t(p.detailKey)}</span>
-                    <span className="mt-auto flex items-center gap-1.5 px-1 pb-1 pt-3 text-sm font-bold text-[#171321]">
-                      {t("hero.card.cta")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                    </span>
-                  </button>
-                );
-              })}
+              {features.map((f, i) => (
+                <button key={f.kind} type="button" onClick={() => go(f.tab)} className={`hero-in lift flex h-full flex-col rounded-[24px] p-3 text-left shadow-lg ring-1 ring-black/5 ${f.bg}`} style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("show.openAria", { name: f.title })}>
+                  <UiPanel kind={f.kind} />
+                  <span className="flex items-center gap-2 px-1 pt-3.5">
+                    {f.icon}
+                    <span className="font-display text-lg font-extrabold leading-tight">{f.title}</span>
+                  </span>
+                  <span className="block px-1 pt-1 text-sm leading-relaxed opacity-75">{f.copy}</span>
+                  <span className="mt-auto flex items-center gap-1.5 px-1 pb-1 pt-3 text-sm font-bold">
+                    {t("show.open")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -5005,7 +4994,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={f.wide ? "sm:col-span-2" : ""}>
               <button type="button" onClick={() => go(f.tab)} className={`lift block h-full w-full rounded-[28px] p-4 text-left shadow-[0_16px_36px_rgba(23,18,33,0.14)] ring-1 ring-black/5 sm:p-5 ${f.bg}`}>
-                <img src={f.img} alt={t(f.altKey)} className="aspect-[16/8] w-full rounded-[20px] object-cover" loading="lazy" />
+                <UiPanel kind={f.kind} />
                 <span className="block px-1 pb-1 pt-4 sm:px-2 sm:pt-5">
                   {f.icon}
                   <span className="font-display mt-3 block text-[20px] font-extrabold leading-tight tracking-tight sm:text-[22px] lg:text-2xl">{f.title}</span>
@@ -7671,6 +7660,101 @@ function LegalDetailsForm() {
   );
 }
 
+// ------------------------------------------------------- Launch checklist
+// Legal / trademark / tester readiness, owner-only like the rest of
+// Admin. Two kinds of rows. LIVE rows are computed from the app's
+// own state right now — imprint completeness, retailer API test
+// results, backend core config, this device's error log, waitlist
+// count — and can never be ticked by hand, so the checklist can't
+// drift into fiction. YOUR-STEP rows are the filings, registrations
+// and logins only Omar can do (DPMA/EUIPO, Gewerbe, tester invites);
+// he ticks them off here and the ticks persist on this device only,
+// the same on-device pattern as the error log.
+const LAUNCH_CHECKS_KEY = "owlget-launch-checks-v1";
+function readLaunchChecks(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(LAUNCH_CHECKS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) if (typeof v === "boolean") out[k] = v;
+    return out;
+  } catch { return {}; }
+}
+
+function LaunchChecklist() {
+  useLang();
+  const legalQ = useQuery({ queryKey: ["legal-details"], queryFn: () => api.getLegalDetails({}) });
+  const rapiQ = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
+  const cfgQ = useQuery({ queryKey: ["production-config"], queryFn: () => api.getProductionConfig({}) });
+  const aiQ = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
+  const wlQ = useQuery({ queryKey: ["premium-waitlist"], queryFn: () => api.getPremiumWaitlist({}) });
+  const [checks, setChecks] = useState<Record<string, boolean>>(() => readLaunchChecks());
+  const [errCount] = useState<number>(() => readClientErrors().length);
+  const toggle = (id: string, v: boolean) => {
+    setChecks((c) => {
+      const next = { ...c, [id]: v };
+      if (optionalStorageAllowed()) {
+        try { window.localStorage.setItem(LAUNCH_CHECKS_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      }
+      return next;
+    });
+  };
+  const connected = (id: string) => aiQ.data?.providers.find((p) => p.id === id)?.connected === true;
+  const cfg = cfgQ.data;
+  const liveRows: { label: string; done: boolean | null }[] = [
+    { label: t("launch.live.imprint"), done: legalQ.data ? legalQ.data.complete : null },
+    { label: t("launch.live.ebay"), done: rapiQ.data ? rapiQ.data.ebay.configured && rapiQ.data.ebay.lastTestOk === true : null },
+    { label: t("launch.live.amazon"), done: rapiQ.data ? rapiQ.data.amazon.configured && rapiQ.data.amazon.lastTestOk === true : null },
+    { label: t("launch.live.backend"), done: cfg ? cfg.databaseUrlSet && cfg.authSecretSet && (cfg.envKeys.gemini || connected("gemini")) && (cfg.envKeys.tavily || connected("tavily")) : null },
+    { label: errCount === 0 ? t("launch.live.errors") : t("launch.live.errorsN", { n: String(errCount) }), done: errCount === 0 },
+  ];
+  const manualRows: { id: string; label: string }[] = [
+    { id: "tm-search", label: t("launch.tm.search") },
+    { id: "tm-file", label: t("launch.tm.file") },
+    { id: "legal-gst", label: t("launch.legal.gst") },
+    { id: "legal-review", label: t("launch.legal.review") },
+    { id: "legal-domain", label: t("launch.legal.domain") },
+    { id: "testers-group", label: t("launch.testers.group") },
+    { id: "testers-feedback", label: t("launch.testers.feedback") },
+    { id: "testers-phone", label: t("launch.testers.phone") },
+  ];
+  const pill = (done: boolean | null) => done === null
+    ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">…</span>
+    : done
+      ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("launch.state.done")}</span>
+      : <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]"><CircleAlert className="h-3.5 w-3.5" aria-hidden /> {t("launch.state.open")}</span>;
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("launch.title")}>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ClipboardCheck className="h-5 w-5" aria-hidden /> {t("launch.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("launch.intro")}</p>
+      <p className="mt-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--dim)]">{t("launch.state.live")}</p>
+      <ul className="mt-2 grid gap-1.5">
+        {liveRows.map((r) => (
+          <li key={r.label} className="flex min-h-11 items-center gap-3 rounded-2xl bg-[var(--surface-2)] px-4 py-2">
+            <span className="min-w-0 flex-1 text-sm font-semibold text-[var(--text)]">{r.label}</span>
+            {pill(r.done)}
+          </li>
+        ))}
+        {wlQ.data && (
+          <li className="flex min-h-11 items-center gap-3 rounded-2xl bg-[var(--surface-2)] px-4 py-2">
+            <span className="min-w-0 flex-1 text-sm font-semibold text-[var(--text)]">{t("launch.live.waitlist", { n: String(wlQ.data.count) })}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{wlQ.data.count}</span>
+          </li>
+        )}
+      </ul>
+      <p className="mt-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--dim)]">{t("launch.state.yours")}</p>
+      <div className="mt-2 grid gap-2">
+        {manualRows.map((r) => (
+          <Toggle key={r.id} label={r.label} hint="" checked={checks[r.id] === true} onChange={(v) => toggle(r.id, v)} />
+        ))}
+      </div>
+      <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-xs leading-relaxed text-[var(--dim)]">{t("launch.tm.note")}</p>
+    </section>
+  );
+}
+
 // ------------------------------------------------------------- Owner admin
 // Everything operational lives here and ONLY here: the owner's API
 // keys, the autopilot controls, the business roadmap, data export /
@@ -7753,6 +7837,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       <RetailerApiConnections go={go} />
       <OAuthSetupSection />
       <ProductionReadiness />
+      <LaunchChecklist />
       <SiteCheckReport />
       <ErrorLogPanel />
       <LegalDetailsForm />
@@ -8593,6 +8678,141 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
   ];
 }
 
+// ---------------------------------------------------------- UI showcase panels
+// The site's graphics are Owlget's own interface, drawn as clean
+// premium UI cards — no generated artwork, no abstract blobs (Omar
+// rejected those). Each panel is a miniature of the real screen it
+// stands for: a price comparison with real retailer logos and a
+// cash-vs-instalments row, a negotiation thread with an agreed
+// price, a product passport with warranty + price protection, a
+// cross-marketplace listing with live-style stats. The figures are
+// the same labelled example the hero phone shows (see the "Example"
+// caption there); the panels themselves carry the example tag too.
+// One component, four kinds — used by the hero cards, the feature
+// cards and every section hero, so the whole site speaks one visual
+// language.
+export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell";
+
+function UiPanel({ kind }: { kind: UiPanelKind }) {
+  useLang();
+  const shell = "relative overflow-hidden rounded-[20px] bg-white p-3.5 text-left text-[#171321] shadow-[0_14px_30px_rgba(23,18,33,0.18)] ring-1 ring-black/10";
+  const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/40";
+  const exampleTag = (
+    <span className="absolute right-3 top-3 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/35">{t("show.example")}</span>
+  );
+  if (kind === "hunt") {
+    const rows: { logo: string; alt: string; price: ReactNode; best?: boolean }[] = [
+      { logo: mediamarktLogo, alt: "MediaMarkt", best: true, price: <span className="font-display text-[15px] font-black">{fmt(17700)}</span> },
+      { logo: amazonLogo, alt: "Amazon", price: <span className="font-display text-[15px] font-extrabold">{fmt(18900)}</span> },
+      { logo: ottoLogo, alt: "OTTO", price: <span className="text-[12px] font-bold text-black/60">{fmt(1610)}<span className="font-semibold text-black/45">{t("show.perMonth", { n: "12" })}</span></span> },
+    ];
+    return (
+      <div className={shell} aria-hidden>
+        {exampleTag}
+        <div className="flex items-center gap-2.5">
+          <img src={headphonesImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.headphones")}</p>
+            <p className={rowLabel}>{t("feat.compare.t")}</p>
+          </div>
+        </div>
+        <div className="mt-3 grid gap-1.5">
+          {rows.map((r) => (
+            <div key={r.alt} className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 ${r.best ? "bg-[#cdf463]/50 ring-1 ring-[#cdf463]" : "bg-black/[0.04]"}`}>
+              <img src={r.logo} alt={r.alt} className="h-3.5 w-auto max-w-[76px] shrink-0 object-contain" loading="lazy" />
+              <span className="ms-auto shrink-0">{r.price}</span>
+              {r.best && <span className="shrink-0 rounded-full bg-[#171321] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">{t("deal.cheapest")}</span>}
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("verdict.buy")}</span>
+          <span className="truncate text-[11px] font-semibold text-black/50">{t("deal.best")} · −15%</span>
+        </div>
+      </div>
+    );
+  }
+  if (kind === "negotiate") {
+    return (
+      <div className={shell} aria-hidden>
+        {exampleTag}
+        <div className="grid gap-2">
+          <div className="max-w-[82%] rounded-2xl rounded-bl-md bg-black/[0.05] px-3 py-2">
+            <p className={rowLabel}>{t("show.theirs")}</p>
+            <p className="font-display text-[17px] font-black leading-tight">{fmt(24900)}</p>
+          </div>
+          <div className="ms-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#3d2320] px-3 py-2 text-white">
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-white/50">{t("show.ours")}</p>
+            <p className="font-display text-[17px] font-black leading-tight">{fmt(21500)}</p>
+          </div>
+        </div>
+        <div className="mt-3 flex items-center gap-2 border-t border-black/[0.06] pt-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
+          <span className="font-display text-[15px] font-black">{fmt(22800)}</span>
+          <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(2100)}</span>
+        </div>
+      </div>
+    );
+  }
+  if (kind === "library") {
+    return (
+      <div className={shell} aria-hidden>
+        {exampleTag}
+        <div className="flex items-center gap-2.5">
+          <img src={espressoImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.espresso")}</p>
+            <p className={rowLabel}>{t("lib.passport")}</p>
+          </div>
+        </div>
+        <div className="mt-3 grid gap-1.5 text-[12px] font-semibold">
+          <p className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#5b8c00]" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t("lib.warrantyEnds")}</span>
+            <span className="shrink-0 font-bold">{fmtDate("2027-12-14")}</span>
+          </p>
+          <p className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
+            <TrendingDown className="h-4 w-4 shrink-0 text-[#2563eb]" aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{t("wid.protection")}</span>
+            <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-[10px] font-extrabold text-[#c93a22]">{t("hero.priceDrop")} −{fmt(2000)}</span>
+          </p>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {[t("lib.manual"), t("lib.repair"), t("lib.spare")].map((chip) => (
+            <span key={chip} className="rounded-full bg-[#e3d7ff] px-2.5 py-1 text-[10px] font-extrabold text-[#171321]">{chip}</span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={shell} aria-hidden>
+      {exampleTag}
+      <div className="flex items-center gap-2.5">
+        <img src={sneakersImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-extrabold leading-tight">{t("save.sneakers")}</p>
+          <p className={rowLabel}>{t("pillar.sell")}</p>
+        </div>
+        <span className="font-display shrink-0 text-[16px] font-black">{fmt(8500)}</span>
+      </div>
+      <div className="mt-3 flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
+        <span className={rowLabel}>{t("show.listedOn")}</span>
+        <span className="ms-auto flex items-center gap-2.5">
+          <img src={ebayLogo} alt="eBay" className="h-3.5 w-auto max-w-[52px] object-contain" loading="lazy" />
+          <img src={kleinanzeigenLogo} alt="Kleinanzeigen" className="h-3.5 w-auto max-w-[76px] object-contain" loading="lazy" />
+          <img src={vintedLogo} alt="Vinted" className="h-3.5 w-auto max-w-[52px] object-contain" loading="lazy" />
+        </span>
+      </div>
+      <div className="mt-3 flex items-center gap-4 text-[12px] font-bold">
+        <span className="inline-flex items-center gap-1.5"><Eye className="h-4 w-4 text-black/40" aria-hidden /> 128 <span className="font-semibold text-black/45">{t("sell.statViews")}</span></span>
+        <span className="inline-flex items-center gap-1.5"><MessagesSquare className="h-4 w-4 text-black/40" aria-hidden /> 6 <span className="font-semibold text-black/45">{t("sell.statMessages")}</span></span>
+        <span className="inline-flex items-center gap-1.5"><Heart className="h-4 w-4 text-black/40" aria-hidden /> 14 <span className="font-semibold text-black/45">{t("sell.watchers")}</span></span>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------- Section helpers
 // Each top section owns one brand colour: it tints the active header
 // nav pill, the section's sub-tab pill and its hero accents, so moving
@@ -8606,8 +8826,8 @@ export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
 };
 
 // Every top section opens with the same kind of banner: a vivid
-// brand-palette gradient, a big display headline, real product
-// photography where the section has it, tappable action chips and —
+// brand-palette gradient, a big display headline, a clean UI
+// showcase panel of the section's own screen, tappable action chips and —
 // on the personal sections — a live "Ask Owlget" text box that hands
 // the typed request straight to the chat. Fixed brand colours (like
 // the home hero), so it looks identical in dark and light mode, and
@@ -8615,7 +8835,7 @@ export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
 export const HERO_PASTELS = ["#cdf463", "#e3d7ff", "#ffd9e8", "#fdeeda", "#d3ecff", "#ffb59d"];
 
 function SectionHero({
-  badge, title, sub, gradient, darkText = false, icon, photos, ask, chips, children,
+  badge, title, sub, gradient, darkText = false, icon, panel, ask, chips, children,
 }: {
   badge: string;
   title: string;
@@ -8623,7 +8843,7 @@ function SectionHero({
   gradient: string;
   darkText?: boolean;
   icon: ReactNode;
-  photos?: { src: string; alt: string }[];
+  panel?: UiPanelKind;
   ask?: (text: string) => void;
   chips?: { label: string; icon?: ReactNode; onClick: () => void }[];
   children?: ReactNode;
@@ -8633,7 +8853,6 @@ function SectionHero({
   const askId = `hero-ask-${badge.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
   const ink = darkText ? "text-[#171321]" : "text-white";
   const subInk = darkText ? "text-[#171321]/70" : "text-white/85";
-  const tilts = ["-rotate-2", "rotate-1", "-rotate-1", "rotate-2"];
   return (
     <section className={`relative overflow-hidden rounded-[32px] ${gradient} ${ink} shadow-[0_24px_60px_rgba(0,0,0,0.22)]`}>
       <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/15" />
@@ -8648,11 +8867,9 @@ function SectionHero({
             <p className={`hero-in mt-1.5 line-clamp-3 max-w-lg text-[15px] font-medium leading-relaxed ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
           </div>
         </div>
-        {photos && photos.length > 0 && (
-          <div className="hero-in mt-5 flex gap-2.5" style={{ "--hero-delay": "280ms" } as CSSProperties}>
-            {photos.map((p, i) => (
-              <img key={p.alt} src={p.src} alt={p.alt} loading="lazy" className={`h-20 min-w-0 flex-1 rounded-2xl object-cover shadow-lg ring-1 ring-white/40 transition-transform duration-500 hover:rotate-0 sm:h-24 ${tilts[i % tilts.length]}`} />
-            ))}
+        {panel && (
+          <div className="hero-in mt-5 max-w-md" style={{ "--hero-delay": "280ms" } as CSSProperties}>
+            <UiPanel kind={panel} />
           </div>
         )}
         {children}
@@ -9487,14 +9704,14 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
     { id: "scan", label: t("shop.tab.scan"), icon: <Camera className="h-3.5 w-3.5" aria-hidden /> },
   ];
   return (
-    <div className="grid gap-4">
+    <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
       <SectionHero
         badge={t("deals.ask.badge")}
         title={t("feat.compare.t")}
         sub={t("feat.compare.c")}
         gradient="bg-gradient-to-br from-[#3d2320] via-[#472335] to-[#5a342e]"
         icon={<Tag className="h-6 w-6" aria-hidden />}
-        photos={[{ src: artShopImg, alt: t("art.alt") }]}
+        panel="hunt"
       />
       <SubTabs value={sub} onChange={setSub} activeCls="bg-[#cdf463] text-black" tabs={shopTabs} />
       {sub === "deals" && <DealsView />}
@@ -9518,7 +9735,7 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
         sub={t("msg.heroS")}
         gradient="bg-gradient-to-br from-[#38bdf8] via-[#2563eb] to-[#172554]"
         icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
-        photos={[{ src: artMessagesImg, alt: t("art.alt") }]}
+        panel="negotiate"
       />
       <NegotiateHub go={go} />
     </div>
@@ -9615,7 +9832,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         sub={t("sell.sub")}
         gradient="bg-gradient-to-br from-[#ff7a59] via-[#e5484d] to-[#7c2d4e]"
         icon={<Tag className="h-6 w-6" aria-hidden />}
-        photos={[{ src: artSellImg, alt: t("art.alt") }]}
+        panel="resell"
         ask={ask}
         chips={[
           { label: t("sell.chipList"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => document.getElementById("sell-create")?.scrollIntoView({ behavior: "smooth", block: "center" }) },

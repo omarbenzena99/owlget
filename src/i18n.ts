@@ -2800,6 +2800,82 @@ const EXTRA20: Partial<Record<Lang, Dict>> = {
 for (const l of Object.keys(EXTRA20) as Lang[]) { const d = EXTRA20[l]; if (d) Object.assign(DICTS[l], d); }
 
 
+// EXTRA21 — UI showcase panels (the hero/section graphics are real
+// Owlget interface cards now, not generated artwork) + the Admin
+// launch checklist (legal / trademark / tester readiness). EN + DE
+// are written out; the remaining languages fall back to EN via the
+// spread, the same pattern as EXTRA11/EXTRA12.
+const EXTRA21: Partial<Record<Lang, Dict>> = {
+  en: {
+    "show.cardsTitle": "What Owlget actually does — tap a card and open it live",
+    "show.open": "Try it live",
+    "show.openAria": "Open {name} in Owlget",
+    "show.example": "Example",
+    "show.theirs": "Seller asks",
+    "show.ours": "Owlget offers",
+    "show.agreed": "Agreed price",
+    "show.listedOn": "Listed on",
+    "show.perMonth": "/mo × {n}",
+    "launch.title": "Launch checklist — legal, trademark & testers",
+    "launch.intro": "Everything that has to be true before strangers test Owlget. Rows marked Live are checked against this app right now; the rest are steps only you can finish (filings, registrations and logins are yours alone) — tick them off here as you complete them. Ticks are stored on this device only.",
+    "launch.live.imprint": "Imprint details complete (Admin → Legal details)",
+    "launch.live.ebay": "eBay Browse API saved & connection test passed",
+    "launch.live.amazon": "Amazon PA-API saved & connection test passed",
+    "launch.live.backend": "Backend core set (database, auth secret, Gemini + Tavily keys)",
+    "launch.live.errors": "No errors recorded on this device",
+    "launch.live.errorsN": "{n} error(s) recorded on this device — see Error log below",
+    "launch.live.waitlist": "Premium waitlist signups so far: {n}",
+    "launch.tm.search": "Formal trademark search for “Owlget” run (DPMA + EUIPO registers)",
+    "launch.tm.file": "Trademark application for the Owlget word mark filed",
+    "launch.tm.note": "Owlget was chosen in Dec 2026 after name hunting in chat — that was not a formal register search, and no filing exists yet. Until both steps above are done, don't print merch, sign contracts or spend on ads under the name.",
+    "launch.legal.gst": "Business/tax setup for income done (Gewerbe + Finanzamt) — needed before Premium or any fees go live",
+    "launch.legal.review": "Privacy & Terms pages reviewed against what the app actually does today",
+    "launch.legal.domain": "Domain decision made: stay on free owlget.vercel.app, or buy owlget.de / owlget.app (both were available, Dec 2026)",
+    "launch.testers.group": "First tester group invited (5–10 people who will actually shop)",
+    "launch.testers.feedback": "Feedback route tested end to end (tester → you → fix → re-test)",
+    "launch.testers.phone": "Full pass on a real phone: sign-up, first hunt, negotiation approval, library, resell",
+    "launch.state.live": "Live",
+    "launch.state.done": "Done",
+    "launch.state.open": "Open",
+    "launch.state.yours": "Your step",
+  },
+  de: {
+    "show.cardsTitle": "Was Owlget wirklich tut — tippe auf eine Karte und öffne sie live",
+    "show.open": "Live ausprobieren",
+    "show.openAria": "{name} in Owlget öffnen",
+    "show.example": "Beispiel",
+    "show.theirs": "Verkäufer verlangt",
+    "show.ours": "Owlget bietet",
+    "show.agreed": "Vereinbarter Preis",
+    "show.listedOn": "Eingestellt auf",
+    "show.perMonth": "/Mon. × {n}",
+    "launch.title": "Launch-Checkliste — Recht, Marke & Tester",
+    "launch.intro": "Alles, was stimmen muss, bevor Fremde Owlget testen. Zeilen mit „Live“ werden gerade gegen diese App geprüft; der Rest sind Schritte, die nur du abschließen kannst (Anmeldungen, Registrierungen und Logins sind allein deine Sache) — hake sie hier ab, sobald sie erledigt sind. Häkchen werden nur auf diesem Gerät gespeichert.",
+    "launch.live.imprint": "Impressum vollständig (Admin → Rechtliche Angaben)",
+    "launch.live.ebay": "eBay-Browse-API gespeichert & Verbindungstest bestanden",
+    "launch.live.amazon": "Amazon-PA-API gespeichert & Verbindungstest bestanden",
+    "launch.live.backend": "Backend-Kern gesetzt (Datenbank, Auth-Secret, Gemini- + Tavily-Key)",
+    "launch.live.errors": "Keine Fehler auf diesem Gerät aufgezeichnet",
+    "launch.live.errorsN": "{n} Fehler auf diesem Gerät aufgezeichnet — siehe Fehlerprotokoll unten",
+    "launch.live.waitlist": "Premium-Warteliste bisher: {n} Anmeldungen",
+    "launch.tm.search": "Formale Markenrecherche für „Owlget“ durchgeführt (DPMA- + EUIPO-Register)",
+    "launch.tm.file": "Markenanmeldung für die Wortmarke Owlget eingereicht",
+    "launch.tm.note": "Owlget wurde im Dez. 2026 nach Namenssuche im Chat gewählt — das war keine formale Registerrecherche, und eine Anmeldung existiert noch nicht. Bis beide Schritte oben erledigt sind: kein Merch, keine Verträge und keine Werbeausgaben unter dem Namen.",
+    "launch.legal.gst": "Gewerbe-/Steuer-Setup für Einnahmen erledigt (Gewerbe + Finanzamt) — nötig, bevor Premium oder Gebühren live gehen",
+    "launch.legal.review": "Datenschutz- & AGB-Seiten gegen den tatsächlichen Funktionsumfang der App geprüft",
+    "launch.legal.domain": "Domain-Entscheidung getroffen: kostenlos bei owlget.vercel.app bleiben oder owlget.de / owlget.app kaufen (beide waren im Dez. 2026 verfügbar)",
+    "launch.testers.group": "Erste Testergruppe eingeladen (5–10 Leute, die wirklich einkaufen)",
+    "launch.testers.feedback": "Feedback-Weg Ende zu Ende getestet (Tester → du → Fix → erneut testen)",
+    "launch.testers.phone": "Kompletter Durchlauf auf einem echten Handy: Registrierung, erste Jagd, Verhandlungs-Freigabe, Bibliothek, Weiterverkauf",
+    "launch.state.live": "Live",
+    "launch.state.done": "Erledigt",
+    "launch.state.open": "Offen",
+    "launch.state.yours": "Dein Schritt",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA21[l] = { ...EXTRA21.en };
+for (const l of Object.keys(EXTRA21) as Lang[]) { const d = EXTRA21[l]; if (d) Object.assign(DICTS[l], d); }
+
 export function t(key: string, vars?: Record<string, string>): string {
   let s = DICTS[current][key] ?? en[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, v);
