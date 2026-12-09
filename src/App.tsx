@@ -434,21 +434,21 @@ function AskOwlget({ onDone }: { onDone: () => void }) {
   return (
     <section
       aria-label={t("deal.askAria")}
-      className="relative overflow-hidden rounded-[36px] bg-[var(--deal-hero-bg)] p-6 text-[var(--hero-text)] shadow-[0_24px_60px_rgba(0,0,0,0.25)] sm:p-8"
+      className="relative overflow-hidden rounded-[22px] bg-[var(--deal-hero-bg)] p-4 text-[var(--hero-text)] shadow-[0_16px_40px_rgba(0,0,0,0.22)] sm:p-5"
     >
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-44 w-44 rounded-full bg-[#cdf463]/20" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-[#ff9d87]/20" />
+      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[#cdf463]/20" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-12 right-24 h-28 w-28 rounded-full bg-[#ff9d87]/20" />
       <div className="relative">
-      <div className="inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-3.5 py-1.5 text-xs font-bold tracking-wide text-black">
+      <div className="inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
         <Sparkles className="h-3.5 w-3.5" aria-hidden /> {t("deals.ask.badge")}
       </div>
-      <h2 className="font-display mt-4 max-w-lg text-[32px] font-black leading-[0.95] tracking-tight sm:text-5xl">
+      <h2 className="font-display mt-2 max-w-lg text-[22px] font-black leading-[1.05] tracking-tight sm:text-[28px]">
         {t("deals.ask.title").split("\n").map((line, i) => (<span key={i}>{line}{i === 0 && <br />}</span>))}
       </h2>
-      <p className="mt-3 max-w-md text-[15px] font-medium leading-relaxed text-[var(--hero-sub)]">
+      <p className="mt-1.5 max-w-md text-[13.5px] font-medium leading-snug text-[var(--hero-sub)]">
         {t("deals.ask.sub")}
       </p>
-      <form onSubmit={submit} className="mt-4 grid gap-3">
+      <form onSubmit={submit} className="mt-3 grid gap-2.5">
         <div>
           <label htmlFor="deal-query" className="mb-1.5 block pl-2 text-[13px] font-bold uppercase tracking-wide text-[var(--hero-sub)]">
             {t("deals.ask.what")}
@@ -864,7 +864,7 @@ function DealCard({ deal }: { deal: Deal }) {
   });
 
   return (
-    <article className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
+    <article className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
@@ -1338,7 +1338,7 @@ function DealsView() {
     queryFn: () => api.listDealRequests({ limit: 30 }),
   });
   return (
-    <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
+    <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
       <AskOwlget onDone={() => {}} />
       {deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
       {deals.error && (
@@ -1418,7 +1418,7 @@ function WishlistView() {
   return (
     <div className="grid gap-4">
       <form
-        className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5"
+        className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4"
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
@@ -1737,7 +1737,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
   });
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
       <SectionHero
         badge={t("sec.own")}
         title={t("feat.products.t")}
@@ -1769,9 +1769,9 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         return (
           <section aria-label={t("own.statValue")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {tiles.map((tile) => (
-              <div key={tile.label} className={`rounded-[22px] p-4 text-[#171321] shadow-[var(--shadow-card)] ${tile.bg}`}>
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{tile.icon}</span>
-                <p className="font-display mt-2 truncate text-[24px] font-black leading-none tabular-nums">{tile.value}</p>
+              <div key={tile.label} className={`rounded-[18px] p-3 text-[#171321] shadow-[var(--shadow-card)] ${tile.bg}`}>
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/70">{tile.icon}</span>
+                <p className="font-display mt-1.5 truncate text-[20px] font-black leading-none tabular-nums">{tile.value}</p>
                 <p className="mt-1 text-xs font-bold opacity-70">{tile.label}</p>
               </div>
             ))}
@@ -1782,7 +1782,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
       {/* One add card: scan a receipt photo, type a receipt into
           the inbox below, or add a product by hand — the three ways
           in, in one place, instead of scattered buttons and cards. */}
-      <div className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <div className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <p className="font-display flex items-center gap-2 text-base font-extrabold text-[var(--text)]"><Camera className="h-5 w-5" aria-hidden /> {t("lib.scanTitle")}</p>
         <p className="mt-1 text-sm text-[var(--dim)]">{t("lib.scanBody")}</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -1813,7 +1813,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
 
       {showForm && (
         <form
-          className="grid gap-3 rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5 sm:grid-cols-2"
+          className="grid gap-3 rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
@@ -1918,7 +1918,7 @@ function GiftWallet() {
   const markUsed = useMutation({ mutationFn: async (c: { id: number; title: string }) => api.saveCoupon({ id: c.id, title: c.title, used: true }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
   return (
     <div className="grid gap-4">
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Gift className="h-5 w-5" aria-hidden /> {t("gift.cards")}</h3>
         {data.data && <p className="mt-1 text-sm font-bold text-[var(--text)]">{t("gift.total")}: {fmt(data.data.giftTotalCents)}</p>}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1941,7 +1941,7 @@ function GiftWallet() {
                     <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={saveCard.isPending}>{t("gift.addCard")}</button></div>
         </form>
       </section>
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Ticket className="h-5 w-5" aria-hidden /> {t("gift.coupons")}</h3>
         <div className="mt-3 grid gap-2">
           {(data.data?.coupons ?? []).map((c) => (
@@ -2644,7 +2644,7 @@ function ReceiptInbox() {
   }
 
   return (
-    <div className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <div className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <p className="font-display flex items-center gap-2 text-base font-extrabold text-[var(--text)]"><Package className="h-5 w-5" aria-hidden /> {t("receipt.title")}</p>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("receipt.body")}</p>
       <label htmlFor="receipt-text" className="sr-only">{t("receipt.title")}</label>
@@ -3026,7 +3026,7 @@ function ListsView() {
   return (
     <div className="grid gap-4">
       <form
-        className="flex flex-wrap items-end gap-2 rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5"
+        className="flex flex-wrap items-end gap-2 rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4"
         onSubmit={(e) => {
           e.preventDefault();
           if (listName.trim()) create.mutate();
@@ -3107,7 +3107,7 @@ function SharedListCard({
   });
 
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
+    <section className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-xl font-extrabold tracking-tight text-[var(--text)]">{list.name}</h2>
         <div className="flex items-center gap-2">
@@ -3318,7 +3318,7 @@ function RemindersSection({ compact }: { compact?: boolean }) {
   const shown = compact ? all.slice(0, 5) : all;
 
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
+    <section className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
       <h2 className="flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
         <Bell className="h-5 w-5 text-[var(--accent)]" aria-hidden />
         {t("rem.title")}
@@ -4100,7 +4100,7 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
   const doneCount = items.filter((i) => i.done).length;
   if (doneCount === items.length) return null;
   return (
-    <section aria-label={t("home.checklist")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section aria-label={t("home.checklist")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-xl font-extrabold tracking-tight text-[var(--text)]">{t("home.checklist")}</h2>
@@ -4406,13 +4406,13 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
   const renderCard = (card: DeckCard, top: boolean) => {
     const logo = companyLogo(card.retailer);
     return (
-      <article className="relative flex h-full flex-col overflow-hidden rounded-[32px] bg-[var(--surface)] text-left shadow-[0_30px_60px_rgba(10,4,24,0.35)] ring-1 ring-black/10">
+      <article className="relative flex h-full flex-col overflow-hidden rounded-[28px] bg-[var(--surface)] text-left shadow-[0_30px_60px_rgba(10,4,24,0.35)] ring-1 ring-black/10">
         <div className={`absolute inset-0 ${card.img ? "bg-white" : card.bg}`}>
           {card.img ? (
             <img src={card.img} alt={top ? card.alt : ""} className="absolute inset-0 h-full w-full object-cover" draggable={false} />
           ) : (
             <div aria-hidden className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-[#171321]">
-              <span className="font-display select-none text-[150px] font-black leading-none tracking-tight opacity-[0.12]">{card.title.charAt(0).toUpperCase()}</span>
+              <span className="font-display select-none text-[110px] font-black leading-none tracking-tight opacity-[0.12]">{card.title.charAt(0).toUpperCase()}</span>
               <span className="absolute flex h-20 w-20 items-center justify-center rounded-full bg-white shadow-2xl ring-1 ring-black/5">
                 <OwlMark size={42} beak="#7cb518" />
               </span>
@@ -4426,8 +4426,8 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
             : <span aria-hidden />}
           {card.badge && <span className="rounded-full bg-[#ff9d87] px-3.5 py-1.5 font-display text-base font-black text-[#171321] shadow-xl ring-1 ring-black/10">{card.badge}</span>}
         </div>
-        <div className="relative mt-auto p-4 sm:p-5">
-          <div className="rounded-[24px] bg-white/[0.92] p-4 shadow-[0_18px_40px_rgba(10,4,24,0.35)] ring-1 ring-white/60 backdrop-blur-md sm:p-5">
+        <div className="relative mt-auto p-3.5 sm:p-4">
+          <div className="rounded-[20px] bg-white/[0.92] p-3.5 shadow-[0_18px_40px_rgba(10,4,24,0.35)] ring-1 ring-white/60 backdrop-blur-md sm:p-4">
             {logo
               ? <div className="mb-2"><CompanyChipLogo logo={logo} /></div>
               : card.sub ? (
@@ -4436,10 +4436,10 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
                   {card.sub}
                 </p>
               ) : null}
-            <h3 className="font-display line-clamp-2 text-[24px] font-extrabold leading-[1.08] tracking-tight text-[#171321] sm:text-[28px]">{card.title}</h3>
+            <h3 className="font-display line-clamp-2 text-[21px] font-extrabold leading-[1.08] tracking-tight text-[#171321] sm:text-2xl">{card.title}</h3>
             {card.priceCents != null && (
               <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-1.5">
-                <span className="font-display text-[38px] font-black leading-none tabular-nums text-[#171321] sm:text-[42px]">{fmt(card.priceCents)}</span>
+                <span className="font-display text-[30px] font-black leading-none tabular-nums text-[#171321] sm:text-[34px]">{fmt(card.priceCents)}</span>
                 {card.wasCents != null && <span className="pb-1 text-lg font-bold tabular-nums text-black/40 line-through">{fmt(card.wasCents)}</span>}
                 {card.saveCents != null && (
                   <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-3 py-1 text-[13px] font-black text-black shadow">
@@ -4464,8 +4464,8 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       <Reveal>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="font-display max-w-md text-[30px] font-black leading-[1.02] tracking-tight text-[var(--text)] sm:text-5xl">{t("swipe.title")}</h2>
-            <p className="mt-3 max-w-md text-[16px] leading-relaxed text-[var(--dim)]">{t("swipe.sub")}</p>
+            <h2 className="font-display max-w-md text-[22px] font-black leading-tight tracking-tight text-[var(--text)] sm:text-[28px]">{t("swipe.title")}</h2>
+            <p className="mt-2 max-w-md text-[15px] leading-relaxed text-[var(--dim)]">{t("swipe.sub")}</p>
             <p className="mt-2 max-w-md text-[13px] font-medium text-[var(--dim)]">{t("home.exampleChecked", { date: fmtDate("2026-12-09") })}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -4491,7 +4491,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
         </div>
       )}
       <Reveal delay={70}>
-        <div className="relative mx-auto mt-4 h-[560px] w-full max-w-4xl sm:h-[640px]">
+        <div className="relative mx-auto mt-4 h-[460px] w-full max-w-3xl sm:h-[520px]">
           {behind.map((card, i) => (
             <div key={card.key} aria-hidden className="absolute inset-0" style={{ transform: `translateY(${(i + 1) * 12 * (1 - dragProg * 0.55)}px) scale(${1 - (i + 1) * 0.045 * (1 - dragProg * 0.7)})`, zIndex: 2 - i }}>
               {renderCard(card, false)}
@@ -4545,16 +4545,16 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
               </button>
             </div>
           ) : (
-            <div aria-hidden className="h-full animate-pulse rounded-[28px] bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-black/5" />
+            <div aria-hidden className="h-full animate-pulse rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-black/5" />
           )}
         </div>
       </Reveal>
 
       {current && (
-        <div className="mx-auto mt-7 flex w-full max-w-4xl items-center justify-center gap-5 sm:gap-7">
+        <div className="mx-auto mt-5 flex w-full max-w-3xl items-center justify-center gap-5 sm:gap-7">
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[76px] sm:w-[76px]">
-              <X className="h-8 w-8 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
+            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[68px] sm:w-[68px]">
+              <X className="h-7 w-7 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("swipe.no")}</span>
           </div>
@@ -4565,8 +4565,8 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
             <span className="text-[11px] font-bold text-[var(--dim)]">{t("swipe.undo")}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[84px] w-[84px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[92px] sm:w-[92px]">
-              <Heart className="h-10 w-10 fill-black text-black" aria-hidden />
+            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[80px] sm:w-[80px]">
+              <Heart className="h-9 w-9 fill-black text-black" aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text)]">{t("swipe.yes")}</span>
           </div>
@@ -4820,7 +4820,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
     { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("messages") },
   ];
   return (
-    <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[32px] bg-[#171321] p-5 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-7">
+    <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[28px] bg-[#171321] p-4 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-6">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#cdf463] via-[#ff9d87] to-[#d3ecff]" />
       <div className="relative">
         <Reveal>
@@ -4830,18 +4830,18 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
                 <span className="relative flex h-2 w-2"><span className="absolute h-full w-full animate-ping rounded-full bg-[#cdf463] opacity-70" aria-hidden /><span className="h-2 w-2 rounded-full bg-[#cdf463]" aria-hidden /></span>
                 {t("fx.live")}
               </p>
-              <h2 className="font-display mt-3 max-w-md text-[30px] font-black leading-[1.02] tracking-tight sm:text-5xl">{t("fx.title")}</h2>
-              <p className="mt-2 max-w-md text-[15px] font-medium leading-relaxed text-white/75">{t("fx.sub")}</p>
+              <h2 className="font-display mt-2 max-w-md text-[22px] font-black leading-tight tracking-tight sm:text-[28px]">{t("fx.title")}</h2>
+              <p className="mt-1.5 max-w-md text-sm font-medium leading-relaxed text-white/75">{t("fx.sub")}</p>
             </div>
           </div>
         </Reveal>
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           {stats.map((s, i) => (
             <Reveal key={s.label} delay={i * 70}>
-              <button type="button" onClick={s.action} className={`lift block h-full w-full rounded-[24px] p-4 text-left text-[#171321] shadow-lg ring-1 ring-black/10 ${s.bg}`} aria-label={s.label}>
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70 shadow-sm">{s.icon}</span>
-                <span className="font-display mt-3 block truncate text-[26px] font-black leading-none tabular-nums sm:text-3xl">{s.value}</span>
-                <span className="mt-1.5 block text-xs font-extrabold uppercase tracking-wider opacity-60">{s.label}</span>
+              <button type="button" onClick={s.action} className={`lift block h-full w-full rounded-[20px] p-3.5 text-left text-[#171321] shadow-lg ring-1 ring-black/10 ${s.bg}`} aria-label={s.label}>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70 shadow-sm">{s.icon}</span>
+                <span className="font-display mt-2.5 block truncate text-[22px] font-black leading-none tabular-nums sm:text-2xl">{s.value}</span>
+                <span className="mt-1.5 block text-xs font-extrabold uppercase leading-snug tracking-wider opacity-60">{s.label}</span>
               </button>
             </Reveal>
           ))}
@@ -4889,14 +4889,28 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   // same four cards sit directly under the hero headline, so what
   // Owlget offers is the first thing a visitor can tap.
   const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; kind: UiPanelKind }[] = [
-    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-7 w-7" aria-hidden />, tab: "deals", kind: "hunt" },
-    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "messages", kind: "negotiate" },
-    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-7 w-7" aria-hidden />, tab: "library", kind: "library" },
-    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "sell", kind: "resell" },
+    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-6 w-6" aria-hidden />, tab: "deals", kind: "hunt" },
+    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-6 w-6" aria-hidden />, tab: "messages", kind: "negotiate" },
+    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-6 w-6" aria-hidden />, tab: "library", kind: "library" },
+    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "sell", kind: "resell" },
+  ];
+
+  // The compact "Everything" index below the hero: every capability
+  // Owlget has, one slim row each — deliberately NOT the hero cards
+  // again. Copy comes from the feat.* strings (the same set the
+  // Features info page uses).
+  const capabilities: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab }[] = [
+    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#fdeeda]", icon: <Search className="h-[18px] w-[18px]" aria-hidden />, tab: "deals" },
+    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#d3ecff]", icon: <TrendingDown className="h-[18px] w-[18px]" aria-hidden />, tab: "wishlist" },
+    { title: t("feat.negotiate.t"), copy: t("feat.negotiate.c"), bg: "bg-[#ffd9e8]", icon: <MessagesSquare className="h-[18px] w-[18px]" aria-hidden />, tab: "messages" },
+    { title: t("feat.protect.t"), copy: t("feat.protect.c"), bg: "bg-[#cdf463]", icon: <ShieldCheck className="h-[18px] w-[18px]" aria-hidden />, tab: "library" },
+    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#e3d7ff]", icon: <Package className="h-[18px] w-[18px]" aria-hidden />, tab: "library" },
+    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#fff0b8]", icon: <PiggyBank className="h-[18px] w-[18px]" aria-hidden />, tab: "profile" },
+    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#cdeeda]", icon: <Users className="h-[18px] w-[18px]" aria-hidden />, tab: "lists" },
   ];
 
   return (
-    <div className="grid min-w-0 gap-10 sm:gap-14 [&>*]:min-w-0">
+    <div className="grid min-w-0 gap-5 sm:gap-6 [&>*]:min-w-0">
       {/* ---------------------------------------------------------- Hero */}
       {/* Regenerated layout (Dec 2026): the headline stays exactly
           "Find it. Compare it. Get it smarter." — everything around
@@ -4909,29 +4923,29 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           Resell — each a miniature of its real interface, saying
           exactly what Owlget does there; tapping one opens that
           part of Owlget live. */}
-      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[36px] bg-[var(--hero-bg)] px-5 pb-10 pt-7 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-8 sm:pb-12 sm:pt-9 lg:px-12 lg:pb-14 lg:pt-12">
+      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[26px] bg-[var(--hero-bg)] px-4 pb-6 pt-5 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-6 sm:pb-7 sm:pt-6 lg:px-8 lg:pb-8 lg:pt-7">
         <div className="mx-auto max-w-7xl">
-          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-12 xl:gap-16">
+          <div className="grid items-center gap-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-8">
             <div className="min-w-0">
-              <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-4 py-2 text-sm font-bold text-[#171321] ring-1 ring-black/10">
+              <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-3 py-1.5 text-[13px] font-bold text-[#171321] ring-1 ring-black/10">
                 <Sparkles className="h-4 w-4" aria-hidden /> {t("hero.badge")}
               </span>
-              <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-tight sm:mt-6 sm:text-[72px] lg:text-[80px] xl:text-[96px]">
+              <h1 className="font-display mt-3 text-[34px] font-black leading-[1.02] tracking-tight sm:mt-4 sm:text-[46px] lg:text-[54px] xl:text-[58px]">
                 {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
               </h1>
-              <p className="hero-in mt-5 max-w-xl text-lg leading-relaxed text-[var(--hero-sub)] lg:text-xl" style={{ "--hero-delay": "380ms" } as CSSProperties}>
+              <p className="hero-in mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--hero-sub)] lg:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
                 {t("hero.sub")}
               </p>
-              <div className="hero-in mt-7 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
-                <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-black px-7 text-base font-bold text-white shadow-xl transition-transform active:scale-[0.98]">
+              <div className="hero-in mt-4 flex flex-wrap items-center gap-2.5" style={{ "--hero-delay": "470ms" } as CSSProperties}>
+                <button type="button" onClick={() => ask("")} className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
                   {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
                 </button>
-                <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#fff8f1] py-2 pe-6 ps-2 text-base font-bold text-[#171321] shadow-xl ring-1 ring-black/10 transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><Play className="ms-0.5 h-4 w-4 fill-black" /></span>
+                <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[46px] items-center gap-2.5 rounded-full bg-[#fff8f1] py-1.5 pe-5 ps-1.5 text-[15px] font-bold text-[#171321] shadow-lg ring-1 ring-black/10 transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><Play className="ms-0.5 h-4 w-4 fill-black" /></span>
                   {t("hero.how")}
                 </button>
               </div>
-              <ul className="hero-in mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
+              <ul className="hero-in mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
                 <li className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.free")}</li>
                 <li className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.noCard")}</li>
                 <li className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.approveNote")}</li>
@@ -4949,18 +4963,18 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               and a tap that opens that part of Owlget live. These
               replaced the old product-photo tiles, which said
               nothing about what the site actually does. */}
-          <div className="mt-12 lg:mt-14">
-            <p className="hero-in max-w-lg text-base font-bold leading-snug text-[var(--hero-text)] sm:text-lg" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("show.cardsTitle")}</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-6 lg:mt-7">
+            <p className="hero-in max-w-lg text-[15px] font-bold leading-snug text-[var(--hero-text)]" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("show.cardsTitle")}</p>
+            <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
               {features.map((f, i) => (
-                <button key={f.kind} type="button" onClick={() => go(f.tab)} className={`hero-in lift flex h-full flex-col rounded-[24px] p-3 text-left shadow-lg ring-1 ring-black/5 ${f.bg}`} style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("show.openAria", { name: f.title })}>
+                <button key={f.kind} type="button" onClick={() => go(f.tab)} className={`hero-in lift flex h-full flex-col rounded-[20px] p-2.5 text-left shadow-md ring-1 ring-black/5 ${f.bg}`} style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("show.openAria", { name: f.title })}>
                   <UiPanel kind={f.kind} />
-                  <span className="flex items-center gap-2 px-1 pt-3.5">
+                  <span className="flex items-center gap-2 px-1 pt-2.5">
                     {f.icon}
-                    <span className="font-display text-lg font-extrabold leading-tight">{f.title}</span>
+                    <span className="font-display text-[15px] font-extrabold leading-tight">{f.title}</span>
                   </span>
-                  <span className="block px-1 pt-1 text-sm leading-relaxed opacity-75">{f.copy}</span>
-                  <span className="mt-auto flex items-center gap-1.5 px-1 pb-1 pt-3 text-sm font-bold">
+                  <span className="block px-1 pt-0.5 text-[12.5px] leading-snug opacity-75">{f.copy}</span>
+                  <span className="mt-auto flex items-center gap-1.5 px-1 pb-0.5 pt-2 text-[13px] font-bold">
                     {t("show.open")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </span>
                 </button>
@@ -4980,29 +4994,33 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
-      {/* ------------------------------------------------------ Features */}
+      {/* ------------------------------------------- Everything, compact */}
+      {/* This section used to repeat the hero's four big pillar
+          cards at full size — the same cards, twice. It is now a
+          compact index of EVERYTHING Owlget does: slim rows on the
+          page surface (no pastel panels, no UiPanel miniatures),
+          including the capabilities the hero cards don't show —
+          deal tracking, price protection and money management.
+          One tap on a row opens that part of Owlget live. */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
         <Reveal>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="font-display max-w-md text-[30px] font-black leading-[1.02] tracking-tight text-[var(--text)] sm:text-5xl lg:max-w-xl lg:text-6xl">{t("features.title")}</h2>
-            <button type="button" onClick={() => info("features")} className="inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-current px-5 text-sm font-bold text-[var(--text)]">
-              {t("features.explore")} <ArrowRight className="h-4 w-4" aria-hidden />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-[22px] font-black leading-tight tracking-tight text-[var(--text)] sm:text-[26px]">{t("features.title")}</h2>
+            <button type="button" onClick={() => info("features")} className="inline-flex min-h-10 items-center gap-1.5 rounded-full border-2 border-current px-4 text-[13px] font-bold text-[var(--text)]">
+              {t("features.explore")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
             </button>
           </div>
         </Reveal>
-        <div className="mt-5 grid gap-3 sm:mt-6 sm:grid-cols-2">
-          {features.map((f, i) => (
-            <Reveal key={f.title} delay={i * 70} className={f.wide ? "sm:col-span-2" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className={`lift block h-full w-full rounded-[28px] p-4 text-left shadow-[0_16px_36px_rgba(23,18,33,0.14)] ring-1 ring-black/5 sm:p-5 ${f.bg}`}>
-                <UiPanel kind={f.kind} />
-                <span className="block px-1 pb-1 pt-4 sm:px-2 sm:pt-5">
-                  {f.icon}
-                  <span className="font-display mt-3 block text-[20px] font-extrabold leading-tight tracking-tight sm:text-[22px] lg:text-2xl">{f.title}</span>
-                  <span className="mt-1 block max-w-sm text-[15px] leading-relaxed opacity-80">{f.copy}</span>
-                  <span className="mt-4 flex h-11 w-11 items-center justify-center rounded-full bg-white text-black shadow">
-                    <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
-                  </span>
+        <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {capabilities.map((c, i) => (
+            <Reveal key={c.title} delay={i * 50} className="min-w-0">
+              <button type="button" onClick={() => go(c.tab)} className="lift flex h-full w-full min-w-0 items-center gap-3 rounded-[18px] bg-[var(--surface)] px-3.5 py-3 text-left shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={c.title}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#171321] ${c.bg}`}>{c.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="font-display block truncate text-[15px] font-extrabold leading-tight text-[var(--text)]">{c.title}</span>
+                  <span className="mt-0.5 block text-[13px] leading-snug text-[var(--dim)]">{c.copy}</span>
                 </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
               </button>
             </Reveal>
           ))}
@@ -6474,7 +6492,7 @@ function AiConnections() {
     : [];
   const numLoc = localeOf(getLang());
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("ai.title")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("ai.title")}>
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Sparkles className="h-5 w-5" aria-hidden /> {t("ai.title")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">
         {t("ai.intro")}
@@ -6724,7 +6742,7 @@ function RetailerApiConnections({ go }: { go: (tab: Tab) => void }) {
   useLang();
   const q = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("rapi.title")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("rapi.title")}>
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("rapi.title")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("rapi.intro")}</p>
       {q.isPending && <p className="mt-3 text-sm text-[var(--dim)]">{t("ai.loading")}</p>}
@@ -6914,7 +6932,7 @@ function NegotiationCard({ n, bestCounter }: { n: Negotiation; bestCounter: bool
   });
   const statusLabel = t(`neg.state.${n.status}`);
   return (
-    <article className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <article className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="font-display text-lg font-extrabold text-[var(--text)]">{dealTitle(n.productName)}</h4>
@@ -6959,7 +6977,7 @@ function NegotiationCard({ n, bestCounter }: { n: Negotiation; bestCounter: bool
         </div>
       )}
       {replies.length > 0 && (
-        <div className="mt-3 grid gap-1.5">
+        <div className="mt-2 grid gap-1">
           {replies.map((r, i) => (
             <p key={i} className="rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text)]">
               <span className="font-bold">{n.retailer}: </span>{r.text}{r.priceCents != null ? ` (${fmt(r.priceCents)})` : ""}
@@ -7022,7 +7040,7 @@ function NegotiationsSection() {
     <section className="grid gap-3" aria-label={t("neg.title")}>
       <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><MessagesSquare className="h-5 w-5" aria-hidden /> {t("neg.title")}</h3>
       <p className="text-sm text-[var(--dim)]">{t("neg.intro")}</p>
-      <form className="grid gap-3 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (product.trim().length >= 2 && retailer.trim()) create.mutate(); }}>
+      <form className="grid gap-3 rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (product.trim().length >= 2 && retailer.trim()) create.mutate(); }}>
         <Field label={t("form.productName")}><input aria-label={t("form.productName")} {...FIELDS.createNegotiation.productName} className={inputCls} value={product} onChange={(e) => setProduct(e.target.value)} placeholder={t("neg.productPh")} /></Field>
         <Field label={t("neg.seller")}><input aria-label={t("neg.seller")} {...FIELDS.createNegotiation.retailer} className={inputCls} value={retailer} onChange={(e) => setRetailer(e.target.value)} placeholder={t("neg.sellerPh")} /></Field>
         <Field label={t("neg.target")}><input aria-label={t("neg.target")} className={inputCls} inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="180" /></Field>
@@ -7081,7 +7099,7 @@ function GroupBuyCard({ g }: { g: GroupBuy }) {
   });
   const combined = g.targetPriceCents != null ? g.targetPriceCents * g.memberCount : null;
   return (
-    <article className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <article className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h4 className="font-display text-lg font-extrabold text-[var(--text)]">{g.productName}</h4>
@@ -7168,7 +7186,7 @@ function GroupBuysSection() {
     <section className="grid gap-3" aria-label={t("group.title")}>
       <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Users className="h-5 w-5" aria-hidden /> {t("group.title")}</h3>
       <p className="text-sm text-[var(--dim)]">{t("group.intro")}</p>
-      <div className="grid gap-3 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <div className="grid gap-3 rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={t("form.productName")}><input aria-label={t("form.productName")} {...FIELDS.createGroupBuy.productName} className={inputCls} value={product} onChange={(e) => setProduct(e.target.value)} /></Field>
           <Field label={t("group.targetPrice")}><input aria-label={t("group.targetPrice")} className={inputCls} inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="180" /></Field>
@@ -7302,7 +7320,7 @@ function OAuthSetupSection() {
     { id: "apple", label: "Apple", steps: t("auth.appleSteps"), idLabel: t("auth.appleId"), saved: oauthCfg.data?.appleClientId },
   ];
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("auth.setupTitle")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("auth.setupTitle")}>
       <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auth.setupTitle")}</h3>
       <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("auth.setupIntro")}</p>
       <p className="mt-2 text-sm text-[var(--dim)]">
@@ -7364,7 +7382,7 @@ function ProductionReadiness() {
       ]
     : [];
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5" aria-hidden /> {t("ready.title")}</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("ready.intro")}</p>
       {cfgQ.isPending ? (
@@ -7456,7 +7474,7 @@ function ErrorLogPanel() {
     setErrors([]);
   };
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-display flex min-w-0 flex-1 items-center gap-2 text-lg font-extrabold text-[var(--text)]"><CircleAlert className="h-5 w-5 shrink-0" aria-hidden /> {t("errlog.title")}</h3>
         {errors.length > 0 && <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{t("errlog.count", { n: String(errors.length) })}</span>}
@@ -7536,7 +7554,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
   useLang();
   return (
     <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:bottom-6 lg:pb-0" role="region" aria-label={t("consent.title")}>
-      <div className="mx-auto w-full max-w-2xl rounded-[28px] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)]">
+      <div className="mx-auto w-full max-w-2xl rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)]">
         <h2 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5 shrink-0" aria-hidden /> {t("consent.title")}</h2>
         <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{t("consent.body")}</p>
         {status && <p role="status" className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-[var(--text)]">{status}</p>}
@@ -7575,7 +7593,7 @@ function SiteCheckReport() {
         ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--text)] ring-1 ring-[var(--border)]"><Check className="h-3.5 w-3.5" aria-hidden /> {de ? "Geprüft" : "Checked"}</span>
         : <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{de ? "Offen" : "Open"}</span>;
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ClipboardCheck className="h-5 w-5" aria-hidden /> {de ? "Website-Check — 9. Dez. 2026" : "Site check — 9 Dec 2026"}</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{de ? "Vollständiger Bug- und Design-Test: jede Sektion auf Handy und Desktop, in dunklem und hellem Modus durchgeklickt. Gefundene Fehler sind behoben und unten festgehalten." : "Full bug and design pass: every section driven on phone and desktop, in dark and light themes. What was found is fixed and recorded below."}</p>
       <ul className="mt-3 grid gap-1.5">
@@ -7628,7 +7646,7 @@ function LegalDetailsForm() {
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Mail className="h-5 w-5" aria-hidden /> {t("legal.title")}</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("legal.intro")}</p>
       {legalQ.data && (
@@ -7726,7 +7744,7 @@ function LaunchChecklist() {
       ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("launch.state.done")}</span>
       : <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]"><CircleAlert className="h-3.5 w-3.5" aria-hidden /> {t("launch.state.open")}</span>;
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("launch.title")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("launch.title")}>
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ClipboardCheck className="h-5 w-5" aria-hidden /> {t("launch.title")}</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("launch.intro")}</p>
       <p className="mt-4 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--dim)]">{t("launch.state.live")}</p>
@@ -7842,7 +7860,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       <ErrorLogPanel />
       <LegalDetailsForm />
 
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auto.title")}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{t("auto.intro")}</p>
         <div className="mt-3 grid gap-2">
@@ -7863,7 +7881,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
 
       <RoadmapView />
 
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Download className="h-5 w-5" aria-hidden /> {t("data.title")}</h3>
         <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("data.body")}</p>
         <button type="button" className={`${btnGhost} mt-3`} onClick={() => exportData.mutate()} disabled={exportData.isPending}>
@@ -8025,7 +8043,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
     "flex min-h-12 w-full items-center justify-center gap-3 rounded-full bg-[var(--surface-2)] px-5 text-[15px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]";
 
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("auth.title")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("auth.title")}>
       <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auth.title")}</h3>
       {token && account.isPending ? (
         // Session is being restored — never flash the sign-in form at
@@ -8137,7 +8155,7 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
           <Share2 className="h-4 w-4" aria-hidden /> {t("share.cardBtn")}
         </button>
       </section>
-      <section aria-label={t("share.inviteTitle")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section aria-label={t("share.inviteTitle")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><UserPlus className="h-5 w-5" aria-hidden /> {t("share.inviteTitle")}</h3>
         <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("share.inviteBody")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -8178,7 +8196,7 @@ function ReferralCard() {
   };
   const btnCls = "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-extrabold transition-transform active:scale-95";
   return (
-    <section aria-label={t("ref.title")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section aria-label={t("ref.title")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <p className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--text)]"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e3d7ff] text-black"><UserPlus className="h-5 w-5" aria-hidden /></span> {t("ref.title")}</p>
       <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("ref.body")}</p>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -8324,13 +8342,13 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     const protDrop = (ownedQ.data?.items ?? []).find((o) => o.protectionStatus === "drop_found" && o.protectionBestCents != null) ?? null;
     const tracked = (wishQ.data?.items ?? []).slice(0, 2);
     return (
-      <div className="mx-auto grid w-full max-w-[430px] gap-4">
+      <div className="mx-auto grid w-full max-w-[430px] gap-3">
         {/* The profile IS the phone: the hub mirrors the hero phone's
             screen block for block — logo + avatar header, greeting,
             the lavender saved card, a price-drop row, "Tracked for
             you", the negotiate card and the bottom icon nav — all
             fed by the same real data the phone mockup previews. */}
-        <section aria-label={t("nav.profile")} className="overflow-hidden rounded-[36px] bg-white p-4 text-[#171321] shadow-[0_30px_60px_rgba(10,4,24,0.35)] ring-1 ring-black/10 sm:p-5">
+        <section aria-label={t("nav.profile")} className="overflow-hidden rounded-[28px] bg-white p-3.5 text-[#171321] shadow-[0_22px_48px_rgba(10,4,24,0.32)] ring-1 ring-black/10 sm:p-4">
           <div className="flex items-center justify-between">
             <p className="owlget-logo font-display flex items-center gap-1.5 text-[19px] tracking-tight">
               <span className="block h-[22px] w-[22px] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
@@ -8340,9 +8358,9 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           </div>
           <p className="font-display mt-4 text-[19px] font-extrabold leading-tight">{greet}, {firstName}</p>
 
-          <div className="mt-3 rounded-[20px] bg-[#e3d7ff] p-4">
+          <div className="mt-2.5 rounded-[18px] bg-[#e3d7ff] p-3.5">
             <p className="text-xs font-semibold">{t("hero.youSaved")}</p>
-            <p className="font-display mt-0.5 text-[34px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
+            <p className="font-display mt-0.5 text-[28px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
             <p className="mt-1 text-xs">{t("hero.savedMonth")} · {t("prof.statDeals")}: {d?.dealCount ?? 0} · {t("prof.statOwned")}: {d?.ownedCount ?? 0}</p>
             <svg viewBox="0 0 260 56" className="mt-2 w-full" aria-hidden="true" preserveAspectRatio="none" style={{ height: 34 }}>
               <polyline points={sparkPts} fill="none" stroke="#7c5cd6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
@@ -8437,13 +8455,13 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           <div className="flex snap-x snap-mandatory gap-3">
             {liveCards.map((c) => (
-              <button key={c.label} type="button" onClick={c.action} aria-label={c.label} className={`relative w-40 shrink-0 snap-start rounded-[24px] p-4 text-left text-[#171321] shadow-[0_14px_30px_rgba(23,18,33,0.12)] ring-1 ring-black/5 transition-transform active:scale-[0.97] ${c.bg}`}>
+              <button key={c.label} type="button" onClick={c.action} aria-label={c.label} className={`relative w-[9.25rem] shrink-0 snap-start rounded-[20px] p-3 text-left text-[#171321] shadow-[0_10px_24px_rgba(23,18,33,0.12)] ring-1 ring-black/5 transition-transform active:scale-[0.97] ${c.bg}`}>
                 <span className="flex items-center justify-between gap-2">
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{c.icon}</span>
                   {c.badge && <span className="rounded-full bg-[#171321] px-2 py-0.5 text-[10px] font-extrabold text-white">{c.badge}</span>}
                 </span>
-                <span className="mt-3 block text-[11px] font-extrabold uppercase tracking-wider opacity-60">{c.label}</span>
-                <span className="font-display block truncate text-[22px] font-black leading-tight">{c.value}</span>
+                <span className="mt-2 block text-[11px] font-extrabold uppercase tracking-wider opacity-60">{c.label}</span>
+                <span className="font-display block truncate text-[19px] font-black leading-tight">{c.value}</span>
                 <span className="mt-0.5 line-clamp-2 block text-xs font-medium opacity-75">{c.sub}</span>
               </button>
             ))}
@@ -8451,9 +8469,9 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         </div>
 
         {/* Recent activity */}
-        <section aria-label={t("prof.activity")} className="overflow-hidden rounded-[28px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
-          <h3 className="font-display px-4 pb-1 pt-4 text-base font-extrabold text-[var(--text)]">{t("prof.activity")}</h3>
-          {acts.length === 0 && <p className="px-4 pb-4 pt-1 text-sm text-[var(--dim)]">{t("prof.activityEmpty")}</p>}
+        <section aria-label={t("prof.activity")} className="overflow-hidden rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+          <h3 className="font-display px-4 pb-1 pt-3 text-[15px] font-extrabold text-[var(--text)]">{t("prof.activity")}</h3>
+          {acts.length === 0 && <p className="px-4 pb-3 pt-1 text-sm text-[var(--dim)]">{t("prof.activityEmpty")}</p>}
           {acts.map((a, i) => (
             <button key={i} type="button" onClick={a.action} className="flex min-h-[52px] w-full items-center gap-3 border-b border-[var(--border)] px-4 text-left last:border-0 transition-transform active:scale-[0.99]">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]">{a.icon}</span>
@@ -8466,7 +8484,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           ))}
         </section>
 
-        <section className="overflow-hidden rounded-[28px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+        <section className="overflow-hidden rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
           {rows.map((r) => (
             <button key={r.label} type="button" onClick={r.action} className="flex min-h-[56px] w-full items-center gap-3 border-b border-[var(--border)] px-4 text-left last:border-0 transition-transform active:scale-[0.99]">
               <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-black shadow-sm ${r.bg}`}>{r.icon}</span>
@@ -8484,7 +8502,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-4">
       <div><button type="button" className={btnGhost} onClick={() => setScreen("hub")}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("prof.back")}</button></div>
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <div className="flex items-center gap-4">
           <AvatarDisplay avatar={form.avatar} avatarColor={form.avatarColor} name={form.name} customUrl={null} sizeCls="h-16 w-16" textCls="text-2xl" />
           <div>
@@ -8496,7 +8514,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
       <AccountSection profile={profile} onProfileSync={onSaved} />
 
-      <form className="grid gap-4 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" onSubmit={(e) => { e.preventDefault(); if (!form.name.trim()) { setMsg(t("profile.errName")); return; } if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) { setMsg(t("profile.errEmail")); return; } if (budget.trim() && parseEurToCents(budget) == null) { setMsg(t("profile.errBudget")); return; } save.mutate(); }}>
+      <form className="grid gap-4 rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" onSubmit={(e) => { e.preventDefault(); if (!form.name.trim()) { setMsg(t("profile.errName")); return; } if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) { setMsg(t("profile.errEmail")); return; } if (budget.trim() && parseEurToCents(budget) == null) { setMsg(t("profile.errBudget")); return; } save.mutate(); }}>
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("profile.details")}</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("profile.name")}><input aria-label={t("profile.nameAria")} {...FIELDS.updateProfile.name} className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("profile.phName")} /></Field>
@@ -8562,7 +8580,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       </section>
 
 
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--danger)]"><Trash2 className="h-5 w-5" aria-hidden /> {t("profile.deleteTitle")}</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">{t("profile.deleteBody")}</p>
         {!confirmReset ? (
@@ -8637,7 +8655,7 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative flex items-center gap-3.5">
           <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${art.darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{art.icon}</span>
-          <h2 className="font-display text-3xl font-black tracking-tight">{title}</h2>
+          <h2 className="font-display text-[26px] font-black tracking-tight">{title}</h2>
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
@@ -8695,10 +8713,16 @@ export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell";
 
 function UiPanel({ kind }: { kind: UiPanelKind }) {
   useLang();
-  const shell = "relative overflow-hidden rounded-[20px] bg-white p-3.5 text-left text-[#171321] shadow-[0_14px_30px_rgba(23,18,33,0.18)] ring-1 ring-black/10";
+  const shell = "relative overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] shadow-[0_10px_24px_rgba(23,18,33,0.16)] ring-1 ring-black/10";
   const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/40";
+  // The EXAMPLE tag gets its own slim row at the top of every
+  // panel (never an absolutely-positioned overlay, never sharing
+  // the product-name row): it used to sit at top-right on top of
+  // the product name / price, and even inline it starved the name
+  // of width in the narrow hero cards. On its own row, names and
+  // prices always get the panel's full width.
   const exampleTag = (
-    <span className="absolute right-3 top-3 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/35">{t("show.example")}</span>
+    <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/35">{t("show.example")}</span>
   );
   if (kind === "hunt") {
     const rows: { logo: string; alt: string; price: ReactNode; best?: boolean }[] = [
@@ -8708,7 +8732,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
     ];
     return (
       <div className={shell} aria-hidden>
-        {exampleTag}
+        <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
           <img src={headphonesImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
@@ -8716,7 +8740,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <p className={rowLabel}>{t("feat.compare.t")}</p>
           </div>
         </div>
-        <div className="mt-3 grid gap-1.5">
+        <div className="mt-2 grid gap-1">
           {rows.map((r) => (
             <div key={r.alt} className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 ${r.best ? "bg-[#cdf463]/50 ring-1 ring-[#cdf463]" : "bg-black/[0.04]"}`}>
               <img src={r.logo} alt={r.alt} className="h-3.5 w-auto max-w-[76px] shrink-0 object-contain" loading="lazy" />
@@ -8725,7 +8749,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             </div>
           ))}
         </div>
-        <div className="mt-3 flex items-center gap-2">
+        <div className="mt-2 flex items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("verdict.buy")}</span>
           <span className="truncate text-[11px] font-semibold text-black/50">{t("deal.best")} · −15%</span>
         </div>
@@ -8735,7 +8759,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
   if (kind === "negotiate") {
     return (
       <div className={shell} aria-hidden>
-        {exampleTag}
+        <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="grid gap-2">
           <div className="max-w-[82%] rounded-2xl rounded-bl-md bg-black/[0.05] px-3 py-2">
             <p className={rowLabel}>{t("show.theirs")}</p>
@@ -8746,7 +8770,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <p className="font-display text-[17px] font-black leading-tight">{fmt(21500)}</p>
           </div>
         </div>
-        <div className="mt-3 flex items-center gap-2 border-t border-black/[0.06] pt-2.5">
+        <div className="mt-2 flex items-center gap-2 border-t border-black/[0.06] pt-2">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
           <span className="font-display text-[15px] font-black">{fmt(22800)}</span>
           <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(2100)}</span>
@@ -8757,7 +8781,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
   if (kind === "library") {
     return (
       <div className={shell} aria-hidden>
-        {exampleTag}
+        <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
           <img src={espressoImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
@@ -8765,7 +8789,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <p className={rowLabel}>{t("lib.passport")}</p>
           </div>
         </div>
-        <div className="mt-3 grid gap-1.5 text-[12px] font-semibold">
+        <div className="mt-2 grid gap-1 text-[12px] font-semibold">
           <p className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
             <ShieldCheck className="h-4 w-4 shrink-0 text-[#5b8c00]" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t("lib.warrantyEnds")}</span>
@@ -8777,7 +8801,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-[10px] font-extrabold text-[#c93a22]">{t("hero.priceDrop")} −{fmt(2000)}</span>
           </p>
         </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="mt-2 flex flex-wrap gap-1.5">
           {[t("lib.manual"), t("lib.repair"), t("lib.spare")].map((chip) => (
             <span key={chip} className="rounded-full bg-[#e3d7ff] px-2.5 py-1 text-[10px] font-extrabold text-[#171321]">{chip}</span>
           ))}
@@ -8787,7 +8811,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
   }
   return (
     <div className={shell} aria-hidden>
-      {exampleTag}
+      <div className="mb-1.5 flex">{exampleTag}</div>
       <div className="flex items-center gap-2.5">
         <img src={sneakersImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
         <div className="min-w-0 flex-1">
@@ -8796,15 +8820,15 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
         </div>
         <span className="font-display shrink-0 text-[16px] font-black">{fmt(8500)}</span>
       </div>
-      <div className="mt-3 flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
-        <span className={rowLabel}>{t("show.listedOn")}</span>
-        <span className="ms-auto flex items-center gap-2.5">
-          <img src={ebayLogo} alt="eBay" className="h-3.5 w-auto max-w-[52px] object-contain" loading="lazy" />
-          <img src={kleinanzeigenLogo} alt="Kleinanzeigen" className="h-3.5 w-auto max-w-[76px] object-contain" loading="lazy" />
-          <img src={vintedLogo} alt="Vinted" className="h-3.5 w-auto max-w-[52px] object-contain" loading="lazy" />
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-black/[0.04] px-2.5 py-1.5">
+        <span className={`${rowLabel} shrink-0`}>{t("show.listedOn")}</span>
+        <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5">
+          <img src={ebayLogo} alt="eBay" className="h-3.5 w-auto max-w-[44px] shrink-0 object-contain" loading="lazy" />
+          <img src={kleinanzeigenLogo} alt="Kleinanzeigen" className="h-3.5 w-auto max-w-[64px] shrink-0 object-contain" loading="lazy" />
+          <img src={vintedLogo} alt="Vinted" className="h-3.5 w-auto max-w-[44px] shrink-0 object-contain" loading="lazy" />
         </span>
       </div>
-      <div className="mt-3 flex items-center gap-4 text-[12px] font-bold">
+      <div className="mt-2 flex items-center gap-4 text-[12px] font-bold">
         <span className="inline-flex items-center gap-1.5"><Eye className="h-4 w-4 text-black/40" aria-hidden /> 128 <span className="font-semibold text-black/45">{t("sell.statViews")}</span></span>
         <span className="inline-flex items-center gap-1.5"><MessagesSquare className="h-4 w-4 text-black/40" aria-hidden /> 6 <span className="font-semibold text-black/45">{t("sell.statMessages")}</span></span>
         <span className="inline-flex items-center gap-1.5"><Heart className="h-4 w-4 text-black/40" aria-hidden /> 14 <span className="font-semibold text-black/45">{t("sell.watchers")}</span></span>
@@ -8854,54 +8878,58 @@ function SectionHero({
   const ink = darkText ? "text-[#171321]" : "text-white";
   const subInk = darkText ? "text-[#171321]/70" : "text-white/85";
   return (
-    <section className={`relative overflow-hidden rounded-[32px] ${gradient} ${ink} shadow-[0_24px_60px_rgba(0,0,0,0.22)]`}>
-      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/15" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full bg-black/10" />
-      <span aria-hidden className="pointer-events-none absolute -bottom-10 right-3 opacity-[0.09]"><OwlMark size={108} beak="#cdf463" /></span>
-      <div className="relative p-5 sm:p-7">
-        <div className="flex items-start gap-3.5">
-          <span className={`hero-in flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
+    <section className={`relative overflow-hidden rounded-[22px] ${gradient} ${ink} shadow-[0_14px_36px_rgba(0,0,0,0.18)]`}>
+      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-white/15" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-black/10" />
+      <span aria-hidden className="pointer-events-none absolute -bottom-7 right-2 opacity-[0.09]"><OwlMark size={72} beak="#cdf463" /></span>
+      <div className="relative p-3.5 sm:p-4">
+        <div className={`grid items-start gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
           <div className="min-w-0">
-            <p className={`hero-in inline-flex rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest ${darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
-            <h2 className="hero-in font-display mt-2 text-[30px] font-black leading-[1.02] tracking-tight sm:text-4xl" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
-            <p className={`hero-in mt-1.5 line-clamp-3 max-w-lg text-[15px] font-medium leading-relaxed ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
+            <div className="flex items-start gap-2.5">
+              <span className={`hero-in flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
+              <div className="min-w-0">
+                <p className={`hero-in inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest ${darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
+                <h2 className="hero-in font-display mt-1.5 text-[19px] font-black leading-tight tracking-tight sm:text-[22px]" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
+                <p className={`hero-in mt-0.5 line-clamp-2 max-w-lg text-[13px] font-medium leading-snug ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
+              </div>
+            </div>
+            {children}
+            {ask && (
+              <form
+                className="hero-in mt-3 flex max-w-xl items-center gap-2"
+                style={{ "--hero-delay": "340ms" } as CSSProperties}
+                onSubmit={(e) => { e.preventDefault(); if (text.trim()) ask(text.trim()); }}
+              >
+                <label htmlFor={askId} className="sr-only">{t("hero.ask")}</label>
+                <input
+                  id={askId}
+                  className="min-h-[44px] min-w-0 flex-1 rounded-full border-0 bg-white px-4 text-sm font-medium text-black shadow-[0_8px_20px_rgba(0,0,0,0.14)] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                  placeholder={t("hero.ask")}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  autoComplete="off"
+                />
+                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-[#171321] text-white shadow-md transition-transform active:scale-95 disabled:opacity-40">
+                  <Send className="h-4.5 w-4.5" aria-hidden />
+                </button>
+              </form>
+            )}
+            {chips && chips.length > 0 && (
+              <div className="hero-in mt-2.5 flex flex-wrap gap-1.5" style={{ "--hero-delay": "410ms" } as CSSProperties}>
+                {chips.map((c) => (
+                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold shadow-sm transition-transform active:scale-95 ${darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
+                    {c.icon} {c.label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
+          {panel && (
+            <div className="hero-in min-w-0" style={{ "--hero-delay": "280ms" } as CSSProperties}>
+              <UiPanel kind={panel} />
+            </div>
+          )}
         </div>
-        {panel && (
-          <div className="hero-in mt-5 max-w-md" style={{ "--hero-delay": "280ms" } as CSSProperties}>
-            <UiPanel kind={panel} />
-          </div>
-        )}
-        {children}
-        {ask && (
-          <form
-            className="hero-in mt-5 flex max-w-xl items-center gap-2"
-            style={{ "--hero-delay": "340ms" } as CSSProperties}
-            onSubmit={(e) => { e.preventDefault(); if (text.trim()) ask(text.trim()); }}
-          >
-            <label htmlFor={askId} className="sr-only">{t("hero.ask")}</label>
-            <input
-              id={askId}
-              className="min-h-[50px] min-w-0 flex-1 rounded-full border-0 bg-white px-5 text-base font-medium text-black shadow-[0_10px_24px_rgba(0,0,0,0.15)] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
-              placeholder={t("hero.ask")}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              autoComplete="off"
-            />
-            <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className="flex h-[50px] w-[50px] shrink-0 items-center justify-center rounded-full bg-[#171321] text-white shadow-lg transition-transform active:scale-95 disabled:opacity-40">
-              <Send className="h-5 w-5" aria-hidden />
-            </button>
-          </form>
-        )}
-        {chips && chips.length > 0 && (
-          <div className="hero-in mt-4 flex flex-wrap gap-2" style={{ "--hero-delay": "410ms" } as CSSProperties}>
-            {chips.map((c) => (
-              <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold shadow-sm transition-transform active:scale-95 ${darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
-                {c.icon} {c.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );
@@ -8909,9 +8937,9 @@ function SectionHero({
 
 export function SubTabs({ tabs, value, onChange, activeCls }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void; activeCls?: string }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+    <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
       {tabs.map((tb) => (
-        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold shadow-sm transition-transform active:scale-95 ${value === tb.id ? (activeCls ?? "bg-[var(--text)] text-[var(--bg)]") : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>{tb.label}</button>
+        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-bold shadow-sm transition-transform active:scale-95 ${value === tb.id ? (activeCls ?? "bg-[var(--text)] text-[var(--bg)]") : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>{tb.label}</button>
       ))}
     </div>
   );
@@ -8967,7 +8995,7 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
     } catch { setMsg(t("common.error")); } finally { setPhotoBusy(false); }
   }
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("shop.scanTitle")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("shop.scanBody")}</p>
       <div className="mt-4 grid gap-3">
@@ -9267,7 +9295,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   );
 
   return (
-    <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[30px] p-3 shadow-[0_30px_80px_rgba(10,4,24,0.45)] ring-1 ring-white/10 sm:p-4">
+    <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[24px] p-2.5 shadow-[0_22px_56px_rgba(10,4,24,0.42)] ring-1 ring-white/10 sm:p-3">
     <div className="grid min-w-0 items-start gap-3 lg:h-[760px] lg:max-h-[calc(100vh-120px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:items-stretch">
       <aside className={`${sel ? "hidden lg:block" : ""} msg-glass msg-scroll min-w-0 overflow-x-hidden rounded-[26px] p-4 lg:h-full lg:overflow-y-auto`} aria-label={t("msg.title")}>
         <div className="flex min-w-0 items-center gap-2.5 px-1">
@@ -9704,7 +9732,7 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
     { id: "scan", label: t("shop.tab.scan"), icon: <Camera className="h-3.5 w-3.5" aria-hidden /> },
   ];
   return (
-    <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
+    <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
       <SectionHero
         badge={t("deals.ask.badge")}
         title={t("feat.compare.t")}
@@ -9728,7 +9756,7 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
 function MessagesView({ go }: { go: (t: Tab) => void }) {
   useLang();
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
       <SectionHero
         badge={t("shop.tab.hub")}
         title={t("msg.heroT")}
@@ -9808,7 +9836,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
     return (
       <div className="grid gap-4">
         <button type="button" className={btnGhost} onClick={() => setSelThread(null)}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("sell.back")}</button>
-        <div className="msg-shell rounded-[30px] p-3 shadow-[0_30px_80px_rgba(10,4,24,0.45)] ring-1 ring-white/10 sm:p-4">
+        <div className="msg-shell rounded-[24px] p-2.5 shadow-[0_22px_56px_rgba(10,4,24,0.42)] ring-1 ring-white/10 sm:p-3">
           <HubRoom threadId={selThread} onBack={() => setSelThread(null)} />
         </div>
       </div>
@@ -9825,7 +9853,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
   ] : [];
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
       <SectionHero
         badge={t("sec.sell")}
         title={t("sell.title")}
@@ -9843,9 +9871,9 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
       {totals && (
         <section aria-label={t("sell.statsTitle")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
           {statCards.map((s, i) => (
-            <div key={s.label} className={`rounded-[22px] p-4 text-[#171321] shadow-[var(--shadow-card)] ${s.bg} ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
+            <div key={s.label} className={`rounded-[18px] p-3 text-[#171321] shadow-[var(--shadow-card)] ${s.bg} ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{s.icon}</span>
-              <p className="font-display mt-2 text-[26px] font-black leading-none">{s.value}</p>
+              <p className="font-display mt-1.5 text-[21px] font-black leading-none">{s.value}</p>
               <p className="mt-1 text-xs font-bold opacity-70">{s.label}</p>
             </div>
           ))}
@@ -9855,7 +9883,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
 
       <ConnectedAccounts />
 
-      <section id="sell-create" className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <section id="sell-create" className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plus className="h-5 w-5" aria-hidden /> {t("sell.createTitle")}</h3>
         <form className="mt-3 grid gap-3" onSubmit={(e) => {
           e.preventDefault();
@@ -9936,7 +9964,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
   });
   const statusChip = listing.status === "sold" ? "bg-[#cdf463] text-black" : listing.status === "live" ? "bg-[#7cb518] text-white" : listing.status === "ended" ? "bg-[var(--surface-2)] text-[var(--dim)]" : "bg-[#fdeeda] text-black";
   return (
-    <article className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <article className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ffb3c7] font-display text-base font-black text-black">{listing.title.charAt(0).toUpperCase()}</span>
         <div className="min-w-0 flex-1">
@@ -10085,7 +10113,7 @@ function ConnectedAccounts() {
           ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.noApi")}</span>
           : <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.none")}</span>;
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("conn.title")}>
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("conn.title")}>
       <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("conn.title")}</h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("conn.sub")}</p>
       {note && <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-bold text-[var(--text)]" role="status">{note}</p>}
@@ -10150,7 +10178,7 @@ function TogetherView({ ask }: { ask: (text: string) => void }) {
     { id: "gifts", label: t("together.tab.gifts"), icon: <Gift className="h-3.5 w-3.5" aria-hidden /> },
   ];
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
       <SectionHero
         badge={t("sec.together")}
         title={t("feat.together.t")}
@@ -10177,7 +10205,7 @@ function HouseholdPanel() {
   const list = members ?? data.data?.members ?? [];
   const save = useMutation({ mutationFn: async () => api.saveHousehold({ members: list.filter((m) => m.name.trim()) }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["household"] }) });
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Users className="h-5 w-5" aria-hidden /> {t("house.title")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("house.body")}</p>
       <div className="mt-3 grid gap-2">
@@ -10211,7 +10239,7 @@ function GiftPlanner({ ask }: { ask: (text: string) => void }) {
   const save = useMutation({ mutationFn: async () => api.saveGiftPlan({ person: person.trim(), occasion: occasion.trim(), date, ...(budget.trim() && parseEurToCents(budget) != null ? { budgetCents: parseEurToCents(budget)! } : {}), ...(idea.trim() ? { idea: idea.trim() } : {}) }), onSuccess: () => { setPerson(""); setOccasion(""); queryClient.invalidateQueries({ queryKey: ["gift-plans"] }); } });
   const del = useMutation({ mutationFn: async (id: number) => api.deleteGiftPlan({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gift-plans"] }) });
   return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Gift className="h-5 w-5" aria-hidden /> {t("gifts.title")}</h3>
       <div className="mt-3 grid gap-2">
         {(data.data?.plans ?? []).map((g) => (
@@ -10347,10 +10375,10 @@ function RoadmapView() {
         </div>
       </section>
       {ROADMAP.map((ph, pi) => (
-        <section key={pi} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <section key={pi} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
           <h4 className="font-display flex items-center gap-3 text-base font-extrabold text-[var(--text)]"><span className="font-display flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base font-black text-black shadow-sm" style={{ backgroundColor: HERO_PASTELS[pi % HERO_PASTELS.length] }}>{pi}</span>{de ? ph.phaseDe : ph.phase}</h4>
           <p className="mt-0.5 text-sm font-bold text-[#7cb518]">{t("road.target")}: {de ? ph.targetDe : ph.target}</p>
-          <div className="mt-3 grid gap-1.5">
+          <div className="mt-2 grid gap-1">
             {ph.items.map((item, ii) => {
               const id = `p${pi}i${ii}`;
               const on = checked.has(id);
@@ -10739,7 +10767,7 @@ export function App() {
       <footer className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12">
         <Reveal>
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
-          <p className="owlget-logo font-display flex items-center gap-3 text-[38px] leading-none sm:text-[46px]"><OwlMark size={42} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
+          <p className="owlget-logo font-display flex items-center gap-3 text-[30px] leading-none sm:text-[36px]"><OwlMark size={34} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
           <p className="mt-3 text-[15px] font-semibold text-[var(--footer-dim)]">{t("footer.slogan")}</p>
           <div className="mt-8 grid grid-cols-2 gap-8 sm:grid-cols-4">
             {footerCols.map((col) => (
