@@ -42,6 +42,7 @@ Play,
 Plus,
 RefreshCw,
 RotateCcw,
+ClipboardCheck,
 Search,
 Send,
 Settings,
@@ -3747,8 +3748,14 @@ function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; 
 }
 
 // Animated money counter: counts up when it scrolls into view.
-function CountUpMoney({ cents }: { cents: number | null }) {
-  const target = cents != null && cents > 0 ? cents : 28640;
+function CountUpMoney({ cents, realOnly = false }: { cents: number | null; realOnly?: boolean }) {
+  // The 28640 fallback is the labelled example figure for the homepage
+  // phone artwork ONLY. Real money surfaces (the Profile savings hero)
+  // pass realOnly so a user who has saved nothing sees £0.00 — never an
+  // example number dressed up as their own savings (full-site test,
+  // 9 Dec 2026: the profile was showing the converted example figure
+  // as a real "Saved" total).
+  const target = cents != null && cents > 0 ? cents : realOnly ? 0 : 28640;
   const ref = useRef<HTMLSpanElement>(null);
   const started = useRef(false);
   const [val, setVal] = useState(0);
@@ -3767,8 +3774,14 @@ function CountUpMoney({ cents }: { cents: number | null }) {
         const t0 = performance.now();
         const dur = 1100;
         const tick = (now: number) => {
-          const p = Math.min(1, (now - t0) / dur);
-          setVal(Math.round(target * (1 - Math.pow(1 - p, 3))));
+          // Clamp progress at 0 as well as 1: the first rAF timestamp
+          // is the frame's start time and can precede t0 (captured in
+          // the observer callback), which made p negative and the
+          // count run BELOW zero — the profile briefly rendered a
+          // large negative "Saved" figure, and £0.00 as "-£0.00"
+          // (full-site test, 9 Dec 2026).
+          const p = Math.min(1, Math.max(0, (now - t0) / dur));
+          setVal(Math.max(0, Math.round(target * (1 - Math.pow(1 - p, 3)))));
           if (p < 1) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
@@ -3932,29 +3945,29 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <img src={espressoImg} alt="" className="h-[11.5cqw] w-[11.5cqw] shrink-0 rounded-[3.2cqw] object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[3.8cqw] text-black/60">{t("home.coffee")} · {fmt(44900)}</p>
+                <p className="truncate text-[3.5cqw] text-black/60">{t("home.coffee")} · {fmt(44900)}</p>
               </div>
               <span className="shrink-0 rounded-full bg-[#ffe3e0] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[#c93a22]">-18%</span>
               <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-black/40" aria-hidden />
             </div>
             <div className="mt-[5cqw] border-t border-black/5 pt-[4cqw]">
               <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-black/40">{t("hero.trackedForYou")}</p>
-              <div className="mt-[2.8cqw] flex items-center gap-[2.8cqw]">
+              <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
                 <img src={headphonesImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
-                <span className="min-w-0 flex-1 truncate text-[4cqw] font-semibold">{t("prod.headphones")}</span>
-                <span className="shrink-0 text-[4cqw] font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
+                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.headphones")}</span>
+                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
               </div>
-              <div className="mt-[2.8cqw] flex items-center gap-[2.8cqw]">
+              <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
                 <img src={laptopImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
-                <span className="min-w-0 flex-1 truncate text-[4cqw] font-semibold">{t("prod.laptop")}</span>
-                <span className="shrink-0 text-[4cqw] font-bold">{fmt(119900)} <span className="text-[#c93a22]">−10%</span></span>
+                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.laptop")}</span>
+                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(119900)} <span className="text-[#c93a22]">−10%</span></span>
               </div>
             </div>
             <div className="mt-[5cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[#f2f8d8] p-[3.8cqw]">
               <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><MessagesSquare className="h-[4.8cqw] w-[4.8cqw]" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("pillar.negotiate")}</p>
-                <p className="truncate text-[3.8cqw] text-black/60">{t("prod.headphones")} · {fmt(21200)}</p>
+                <p className="text-[3.5cqw] leading-snug text-black/60">{t("prod.headphones")} · {fmt(21200)}</p>
               </div>
               <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
             </div>
@@ -6817,6 +6830,49 @@ function ProductionReadiness() {
   );
 }
 
+// ------------------------------------------------------- Site check report
+// The published result of the full-site bug + design test Omar asked
+// for on 9 Dec 2026: every section driven on phone and desktop, in
+// dark and light themes. Owner-only, like the rest of Admin — it is a
+// working record, not customer marketing copy. EN/DE pairs, same
+// pattern as the Roadmap above.
+const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "The standalone backend function crashed on load with “module not found: _lib/actions”. The package is pure ESM, and Node's ESM loader — which runs the Vercel Function — rejects extensionless relative imports, even though TypeScript's bundler resolution accepted them. Every relative import in the backend now carries its explicit .js extension, the API typecheck runs under NodeNext resolution so it can never regress silently, and the compiled function was verified loading under plain Node ESM. The deploy package was re-synced with all of the fixes below in the same pass.", de: "Die eigenständige Backend-Funktion stürzte beim Laden mit „module not found: _lib/actions“. Das Paket ist reines ESM, und der ESM-Loader von Node — der die Vercel Function ausführt — verweigert relative Importe ohne Dateiendung, obwohl die Bundler-Auflösung von TypeScript sie akzeptierte. Jeder relative Import im Backend trägt jetzt seine explizite .js-Endung, die API-Typprüfung läuft mit NodeNext-Auflösung, damit das nie wieder still durchrutscht, und die kompilierte Funktion wurde unter reinem Node ESM als ladend verifiziert. Das Deploy-Paket wurde im selben Durchlauf mit allen folgenden Fixes neu synchronisiert." },
+  { status: "fixed", en: "Profile “Saved” hero showed the £286.40 example figure (currency-converted) as if it were your real savings when nothing had been saved yet. It now shows your real total — £0.00 until Owlget actually saves you money. The labelled example stays only inside the homepage phone artwork.", de: "Die „Gespart“-Karte im Profil zeigte den Beispielbetrag von 286,40 £ (umgerechnet) als echte Ersparnis, obwohl noch nichts gespart war. Jetzt steht dort deine echte Summe — 0,00 £, bis Owlget dir wirklich Geld spart. Das beschriftete Beispiel bleibt nur in der Handy-Grafik auf der Startseite." },
+  { status: "fixed", en: "The savings count-up animation could run below zero when its first frame timestamp raced its start time — the profile briefly showed a large negative “Saved” figure (and £0.00 as “-£0.00”). Progress is now clamped at zero, and every savings term in the total is floored at zero too.", de: "Die Hochzähl-Animation der Ersparnis konnte unter null laufen, wenn der Zeitstempel des ersten Frames vor ihrer Startzeit lag — im Profil stand kurz ein großer negativer „Gespart“-Betrag (und 0,00 £ als „-0,00 £“). Der Fortschritt wird jetzt bei null geklemmt, und jeder Ersparnis-Anteil in der Summe ist ebenfalls bei null gedeckelt." },
+  { status: "fixed", en: "Notifications showed every wishlist price hit twice — once as a wishlist alert and once as the autopilot reminder for the same hit. Duplicates are now merged; the reminder itself still lives in Own.", de: "Benachrichtigungen zeigten jeden Wunschlisten-Preistreffer doppelt — einmal als Wunschlisten-Alarm und einmal als Autopilot-Erinnerung für denselben Treffer. Duplikate werden jetzt zusammengeführt; die Erinnerung selbst bleibt unter „Own“." },
+  { status: "fixed", en: "On phones with a home indicator, page and footer bottoms could sit too close behind the fixed bottom bar. Bottom clearance now includes the safe-area inset, so the last content always clears the bar.", de: "Auf Handys mit Home-Indikator konnten Seiten- und Fußzeilenende zu knapp hinter der festen unteren Leiste sitzen. Der untere Abstand enthält jetzt den Safe-Area-Abstand — der letzte Inhalt bleibt immer frei sichtbar." },
+  { status: "fixed", en: "On desktop the header search label was squeezed and cut off (“Search or paste a pro…”). The header now gives it room — the language switcher moves to the menu and footer below extra-large widths, and the pill uses a short label (“Search or paste a link”) until wide screens, where the full wording returns.", de: "Auf dem Desktop wurde die Such-Beschriftung im Kopfbereich gequetscht und abgeschnitten („Search or paste a pro…“). Der Kopfbereich gibt ihr jetzt Platz — der Sprachumschalter wandert unterhalb von XL-Breiten ins Menü und die Fußzeile, und die Suche nutzt bis zu breiten Bildschirmen eine kurze Beschriftung („Suche oder Link einfügen“); dort kehrt der volle Wortlaut zurück." },
+  { status: "fixed", en: "Product names inside the homepage phone were clipped next to their prices. Type and spacing in the tracked and negotiate rows were adjusted so names and prices fit.", de: "Produktnamen im Handy auf der Startseite wurden neben ihren Preisen abgeschnitten. Schrift und Abstände in den Tracking- und Verhandlungs-Zeilen wurden angepasst, sodass Namen und Preise passen." },
+  { status: "ok", en: "Every section exercised and working: Home, Shop (Deals, Wishlist, Scan & links), Messages (retailer logos and buyer pictures on threads), Own, Sell, Together, Chat, Profile, Premium and the info pages — no console errors, no broken images, no sideways scrolling at phone width, in dark and light themes.", de: "Alle Bereiche geprüft und funktionsfähig: Start, Shop (Deals, Wunschliste, Scan & Links), Nachrichten (Händler-Logos und Käuferbilder an den Threads), Own, Sell, Together, Chat, Profil, Premium und die Info-Seiten — keine Konsolenfehler, keine defekten Bilder, kein seitliches Scrollen in Handybreite, in dunklem und hellem Modus." },
+  { status: "open", en: "Not a code bug: the live backend (database + API keys on the host) is what makes AI chat, search and voice fully live on the public site — see Production readiness above.", de: "Kein Code-Fehler: Das Live-Backend (Datenbank + API-Schlüssel beim Hoster) macht KI-Chat, Suche und Stimme auf der öffentlichen Seite vollständig live — siehe „Production readiness“ oben." },
+];
+
+function SiteCheckReport() {
+  const lang = useLang();
+  const de = lang === "de";
+  const chip = (s: "fixed" | "ok" | "open") =>
+    s === "fixed"
+      ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {de ? "Behoben" : "Fixed"}</span>
+      : s === "ok"
+        ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--text)] ring-1 ring-[var(--border)]"><Check className="h-3.5 w-3.5" aria-hidden /> {de ? "Geprüft" : "Checked"}</span>
+        : <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{de ? "Offen" : "Open"}</span>;
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ClipboardCheck className="h-5 w-5" aria-hidden /> {de ? "Website-Check — 9. Dez. 2026" : "Site check — 9 Dec 2026"}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{de ? "Vollständiger Bug- und Design-Test: jede Sektion auf Handy und Desktop, in dunklem und hellem Modus durchgeklickt. Gefundene Fehler sind behoben und unten festgehalten." : "Full bug and design pass: every section driven on phone and desktop, in dark and light themes. What was found is fixed and recorded below."}</p>
+      <ul className="mt-3 grid gap-1.5">
+        {SITE_CHECK.map((f, i) => (
+          <li key={i} className="flex items-start gap-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
+            <span className="min-w-0 flex-1 text-sm leading-relaxed text-[var(--text)]">{de ? f.de : f.en}</span>
+            {chip(f.status)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // ------------------------------------------------------- Legal details form
 // Owner-only: the operator's real business details for the Imprint.
 // Saved via saveLegalDetails (server owner-gated, global setting);
@@ -6968,6 +7024,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       <AiConnections />
       <OAuthSetupSection />
       <ProductionReadiness />
+      <SiteCheckReport />
       <LegalDetailsForm />
 
       <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
@@ -7467,7 +7524,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         {/* Balance hero */}
         <section aria-label={t("prof.statSaved")} className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)] sm:p-6">
           <p className="text-xs font-extrabold uppercase tracking-widest text-white/60">{t("prof.statSaved")}</p>
-          <p className="font-display mt-1 text-[42px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} /></p>
+          <p className="font-display mt-1 text-[42px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
           <svg viewBox="0 0 260 56" className="mt-3 w-full" aria-hidden="true" preserveAspectRatio="none" style={{ height: 56 }}>
             <polyline points={sparkPts} fill="none" stroke="#cdf463" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </svg>
@@ -9219,9 +9276,20 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
     if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), tab: "library" });
     if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), tab: "library" });
   }
-  for (const w of wishQ.data?.items ?? []) if (w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents) items.push({ text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), tab: "deals" });
+  const wishHits = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
+  for (const w of wishHits) items.push({ text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), tab: "deals" });
   for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), tab: "library" });
-  for (const r of remQ.data?.reminders ?? []) if (!r.done && r.dueDate <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) items.push({ text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), tab: "library" });
+  // Autopilot files a reminder row for the same target hit the wishlist
+  // alert above already reports ("{name} hit your target price"), so
+  // the bell showed every price hit twice (full-site test, 9 Dec 2026).
+  // A reminder whose title names an at-target wishlist item is the
+  // duplicate — skip it here; the reminder itself still lives in Own.
+  const hitNames = wishHits.map((w) => w.name.trim().toLowerCase()).filter((n) => n.length >= 3);
+  for (const r of remQ.data?.reminders ?? []) {
+    if (r.done || r.dueDate > new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) continue;
+    if (hitNames.some((n) => r.title.toLowerCase().includes(n))) continue;
+    items.push({ text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), tab: "library" });
+  }
   const unread = (threads.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
   if (unread > 0) items.push({ text: t("notif.unread", { n: String(unread) }), tab: "messages" });
   return (
@@ -9548,10 +9616,15 @@ export function App() {
             type="button"
             onClick={() => ask("")}
             aria-label={t("header.searchAria")}
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-sm"
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-md"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden />
-            <span className="min-w-0 truncate">{t("header.search")}</span>
+            {/* Below 2xl the full label still truncated even with the
+                extra room above, so the pill carries the short label
+                there; the full wording stays as the aria-label/title
+                and returns on wide screens. */}
+            <span className="min-w-0 truncate 2xl:hidden">{t("header.searchShort")}</span>
+            <span className="hidden min-w-0 truncate 2xl:inline">{t("header.search")}</span>
           </button>
           <nav aria-label={t("nav.sections")} className="ml-auto hidden items-center gap-1 lg:flex">
             {tabsList().slice(2, 7).map((t) => (
@@ -9560,7 +9633,11 @@ export function App() {
               </button>
             ))}
           </nav>
-          <div className="hidden shrink-0 sm:block">
+          {/* Header language picker only from xl up: below that the
+              crowded header squeezed the search pill until its label
+              truncated (full-site test, 9 Dec 2026). The picker stays
+              one tap away in the menu and in the footer at lg widths. */}
+          <div className="hidden shrink-0 xl:block">
             <LanguagePicker surface="header" value={lang} onChange={changeLanguage} />
           </div>
           <NotificationsBell go={go} />
@@ -9628,7 +9705,7 @@ export function App() {
           <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className="mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:px-10">
+      <main ref={mainRef} className="mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pt-6 lg:px-10">
         <div key={`${tab}-${infoPage}`} className="animate-page">
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
@@ -9646,7 +9723,7 @@ export function App() {
       )}
 
       {tab !== "chat" && (
-      <footer className="bg-[var(--footer-bg)] pb-28 pt-10 text-[var(--footer-text)] sm:pt-12">
+      <footer className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12">
         <Reveal>
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
           <p className="owlget-logo font-display flex items-center gap-3 text-[38px] leading-none sm:text-[46px]"><OwlMark size={42} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
