@@ -972,6 +972,62 @@ function sanitizePriceOffers(product: string, offers: Offer[]): { offers: Offer[
   return { offers: kept, removed };
 }
 
+// Automatic misprice cleanup: rewrites the caller's saved deal reports
+// in place, permanently removing implausible offers, and clears
+// implausible stored wishlist prices. Runs automatically whenever
+// deals or the wishlist are listed (so no manual "clean up" tap is
+// ever needed) and from the owner-facing purge action, which reports
+// the counts. Idempotent: a clean dataset is a no-op.
+async function purgeImplausiblePricesForScope(
+  ctx: Ctx,
+  scope: Scope,
+): Promise<{ reportsScanned: number; reportsFixed: number; offersRemoved: number; wishlistCleared: number }> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible));
+  let reportsFixed = 0;
+  let offersRemoved = 0;
+  for (const row of rows) {
+    let offers: Offer[] = [];
+    try {
+      const parsed = JSON.parse(row.offersJson) as unknown;
+      const checked = z.array(offerSchema).safeParse(parsed);
+      if (checked.success) offers = checked.data;
+    } catch { offers = []; }
+    if (offers.length === 0) continue;
+    const sanity = sanitizePriceOffers(row.query, offers);
+    if (sanity.removed > 0) {
+      offersRemoved += sanity.removed;
+      reportsFixed += 1;
+      await db
+        .update(schema.dealRequests)
+        .set({
+          offersJson: JSON.stringify(sanity.offers),
+          bestPriceCents: sanity.offers[0]?.priceCents ?? null,
+          ...(sanity.offers.length === 0
+            ? {
+                verdict: "The prices saved with this report were removed as implausible misprices (they were far outside this product's real price range). Search again for current, verified prices.",
+                negotiationDraft: null,
+              }
+            : {}),
+        })
+        .where(and(eq(schema.dealRequests.id, row.id), inArray(schema.dealRequests.userId, scope.visible)));
+    }
+  }
+  const wish = await db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible));
+  let wishlistCleared = 0;
+  for (const w of wish) {
+    if (w.currentPriceCents != null && !isPlausiblePrice(w.name, w.currentPriceCents)) {
+      wishlistCleared += 1;
+      await db
+        .update(schema.wishlistItems)
+        .set({ currentPriceCents: null })
+        .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
+    }
+  }
+  if (reportsFixed > 0 || wishlistCleared > 0) ctx.invalidateQueries();
+  return { reportsScanned: rows.length, reportsFixed, offersRemoved, wishlistCleared };
+}
+
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   const part = token.split(".")[1];
   if (!part) return null;
@@ -2747,6 +2803,10 @@ export const Actions = {
     response: z.object({ deals: z.array(dealRow) }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      // Automatic misprice cleanup: stored reports are rewritten in
+      // place on read, so implausible prices disappear for good
+      // without anyone tapping a "clean up" button.
+      await purgeImplausiblePricesForScope(ctx, scope);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -2892,6 +2952,8 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       rateLimit("wishlistCheck", 20, 60_000);
+      // Automatic misprice cleanup (see listDealRequests).
+      await purgeImplausiblePricesForScope(ctx, scope);
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -6833,54 +6895,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible));
-      let reportsFixed = 0;
-      let offersRemoved = 0;
-      for (const row of rows) {
-        let offers: Offer[] = [];
-        try {
-          const parsed = JSON.parse(row.offersJson) as unknown;
-          const checked = z.array(offerSchema).safeParse(parsed);
-          if (checked.success) offers = checked.data;
-        } catch { offers = []; }
-        if (offers.length === 0) continue;
-        const sanity = sanitizePriceOffers(row.query, offers);
-        if (sanity.removed > 0) {
-          offersRemoved += sanity.removed;
-          reportsFixed += 1;
-          await db
-            .update(schema.dealRequests)
-            .set({
-              offersJson: JSON.stringify(sanity.offers),
-              bestPriceCents: sanity.offers[0]?.priceCents ?? null,
-              // When every offer was a misprice, the stored verdict
-              // would otherwise keep headlining the fake price with no
-              // offers left — replace it with an honest note.
-              ...(sanity.offers.length === 0
-                ? {
-                    verdict: "The prices saved with this report were removed as implausible misprices (they were far outside this product's real price range). Search again for current, verified prices.",
-                    // A draft quoting a purged fake price must not survive either.
-                    negotiationDraft: null,
-                  }
-                : {}),
-            })
-            .where(and(eq(schema.dealRequests.id, row.id), inArray(schema.dealRequests.userId, scope.visible)));
-        }
-      }
-      const wish = await db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible));
-      let wishlistCleared = 0;
-      for (const w of wish) {
-        if (w.currentPriceCents != null && !isPlausiblePrice(w.name, w.currentPriceCents)) {
-          wishlistCleared += 1;
-          await db
-            .update(schema.wishlistItems)
-            .set({ currentPriceCents: null })
-            .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
-        }
-      }
-      if (reportsFixed > 0 || wishlistCleared > 0) ctx.invalidateQueries();
-      return { reportsScanned: rows.length, reportsFixed, offersRemoved, wishlistCleared };
+      return purgeImplausiblePricesForScope(ctx, scope);
     },
   }),
 
@@ -6943,6 +6958,76 @@ export const Actions = {
           apple: (await envValue(ctx, "APPLE_CLIENT_ID")) != null,
         },
       };
+    },
+  }),
+
+  getLegalDetails: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the operator's public legal details for the Imprint page (legal name, address, contact, content responsibility, VAT ID, dispute-resolution note) as saved by the owner, plus whether the imprint is complete. Fields the owner has not filled yet come back empty — the Imprint shows honest placeholders for those, never invented details.",
+    request: z.object({}),
+    response: z.object({
+      operatorName: z.string(),
+      street: z.string(),
+      cityLine: z.string(),
+      country: z.string(),
+      email: z.string(),
+      phone: z.string(),
+      responsible: z.string(),
+      vatId: z.string(),
+      disputeNote: z.string(),
+      complete: z.boolean(),
+    }),
+    async handler(ctx) {
+      const empty = { operatorName: "", street: "", cityLine: "", country: "", email: "", phone: "", responsible: "", vatId: "", disputeNote: "" };
+      const raw = await getSettingValue(ctx, "legal_json");
+      if (!raw) return { ...empty, complete: false };
+      try {
+        const p = JSON.parse(raw) as Record<string, unknown>;
+        const s = (k: string) => (typeof p[k] === "string" ? (p[k] as string) : "");
+        const details = {
+          operatorName: s("operatorName"),
+          street: s("street"),
+          cityLine: s("cityLine"),
+          country: s("country"),
+          email: s("email"),
+          phone: s("phone"),
+          responsible: s("responsible"),
+          vatId: s("vatId"),
+          disputeNote: s("disputeNote"),
+        };
+        return {
+          ...details,
+          complete: Boolean(details.operatorName && details.street && details.cityLine && details.email && details.responsible),
+        };
+      } catch {
+        return { ...empty, complete: false };
+      }
+    },
+  }),
+
+  saveLegalDetails: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Saves the operator's public legal details shown on the Imprint page. Owner-only. Empty fields stay placeholders on the Imprint — nothing is invented.",
+    request: z.object({ sessionToken: optSessionToken,
+      operatorName: z.string().trim().max(160),
+      street: z.string().trim().max(160),
+      cityLine: z.string().trim().max(120),
+      country: z.string().trim().max(80),
+      email: z.string().trim().max(160),
+      phone: z.string().trim().max(60),
+      responsible: z.string().trim().max(160),
+      vatId: z.string().trim().max(60),
+      disputeNote: z.string().trim().max(600),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const { sessionToken: _sessionToken, ...details } = args;
+      await setSettingValue(ctx, "legal_json", JSON.stringify(details));
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 
