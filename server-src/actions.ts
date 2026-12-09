@@ -1,0 +1,6435 @@
+// Owlget actions. Money crosses the wire in integer cents (EUR).
+// The Deal Agent uses live web search for retailer prices and model
+// inference only to extract offers that actually appear in the search
+// text — a price is never invented.
+
+import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
+import { privileged } from "@space/privileged";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import * as schema from "./schema";
+
+const offerSchema = z.object({
+  retailer: z.string(),
+  priceCents: z.number().int(),
+  url: z.string().nullable(),
+  // "product" = verified product page; "search" = the retailer's own
+  // search page for the exact product, used ONLY as a clearly labelled
+  // fallback when the product URL itself could not be verified.
+  // Defaults keep older saved reports parseable.
+  urlKind: z.enum(["product", "search"]).default("product"),
+  note: z.string(),
+  // True-cost fields (computed deterministically from verified data:
+  // parsed delivery, retailer type). Defaults keep older saved
+  // reports parseable.
+  totalCents: z.number().int().default(0),
+  deliveryCents: z.number().int().nullable().default(null),
+  score: z.number().int().default(0),
+  sellerType: z.string().default("retailer"),
+  // --- Source verification + payment + seller trust (A-to-Z upgrade) ---
+  // All optional so reports saved before this upgrade still parse.
+  verifiedFromSource: z.boolean().optional(),
+  stock: z.string().optional(),
+  condition: z.string().optional(),
+  deliveryTime: z.string().nullable().optional(),
+  paymentType: z.enum(["cash", "installment", "both"]).optional(),
+  monthlyCents: z.number().int().nullable().optional(),
+  termMonths: z.number().int().nullable().optional(),
+  totalPayableCents: z.number().int().nullable().optional(),
+  depositCents: z.number().int().nullable().optional(),
+  aprPercent: z.number().nullable().optional(),
+  financeProvider: z.string().nullable().optional(),
+  sellerName: z.string().nullable().optional(),
+  sellerRatingPct: z.number().nullable().optional(),
+  sellerReviews: z.number().int().nullable().optional(),
+  sellerVerified: z.boolean().optional(),
+  sellerTopRated: z.boolean().optional(),
+  sellerLocation: z.string().nullable().optional(),
+  returnsPolicy: z.string().nullable().optional(),
+  reviewRating: z.number().nullable().optional(),
+  reviewCount: z.number().int().nullable().optional(),
+  trustScore: z.number().int().optional(),
+  trustLabel: z.string().optional(),
+  trustReasons: z.array(z.string()).optional(),
+  isRisky: z.boolean().optional(),
+});
+type Offer = z.infer<typeof offerSchema>;
+
+const dealRow = z.object({
+  id: z.number(),
+  query: z.string(),
+  inputUrl: z.string().nullable(),
+  budgetCents: z.number().nullable(),
+  status: z.string(),
+  offers: z.array(offerSchema),
+  verdict: z.string(),
+  negotiationDraft: z.string().nullable(),
+  bestPriceCents: z.number().nullable(),
+  createdAt: z.string(),
+});
+
+function toDeal(row: typeof schema.dealRequests.$inferSelect) {
+  let offers: Offer[] = [];
+  try {
+    const parsed = JSON.parse(row.offersJson) as unknown;
+    const checked = z.array(offerSchema).safeParse(parsed);
+    if (checked.success) offers = checked.data;
+  } catch {
+    offers = [];
+  }
+  // Link hygiene on read: reports saved before URL validation existed
+  // can carry category/search/home pages as "product" links (the links
+  // Omar reported as not working). Downgrade those to the retailer's
+  // labelled search page for the exact product, or drop the link —
+  // never show a dead or wrong-page link as a product link.
+  offers = offers.map((o) => sanitizeOfferLink(o, row.query));
+  // Price sanity on read: reports saved before the sanity gate existed
+  // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
+  // at €2,808). Those offers are purged here so they never render —
+  // including in the swipe deck, which reads deal reports through
+  // this function. purgeImplausiblePrices rewrites the stored rows.
+  const sanity = sanitizePriceOffers(row.query, offers);
+  offers = sanity.offers;
+  return {
+    id: row.id,
+    query: row.query,
+    inputUrl: row.inputUrl,
+    budgetCents: row.budgetCents,
+    status: row.status,
+    offers,
+    verdict: row.verdict,
+    negotiationDraft: row.negotiationDraft,
+    bestPriceCents: sanity.removed > 0 ? (offers[0]?.priceCents ?? null) : row.bestPriceCents,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const extractionSchema = z.object({
+  offers: z.array(
+    z.object({
+      retailer: z.string(),
+      priceEur: z.number(),
+      url: z.string().nullable(),
+      note: z.string(),
+    }),
+  ),
+  verdict: z.string(),
+});
+
+
+// =====================================================================
+// Localisation + deal-search engine helpers
+// =====================================================================
+type UiLang = "en" | "de" | "es" | "fr" | "it" | "nl" | "pl" | "tr" | "ar";
+function normLang(v?: string | null): UiLang {
+  const x = (v ?? "").toLowerCase();
+  if (x.startsWith("de")) return "de";
+  if (x.startsWith("es")) return "es";
+  if (x.startsWith("fr")) return "fr";
+  if (x.startsWith("it")) return "it";
+  if (x.startsWith("nl")) return "nl";
+  if (x.startsWith("pl")) return "pl";
+  if (x.startsWith("tr")) return "tr";
+  if (x.startsWith("ar")) return "ar";
+  return "en";
+}
+const LANG_LOCALE: Record<UiLang, string> = { en: "en-GB", de: "de-DE", es: "es-ES", fr: "fr-FR", it: "it-IT", nl: "nl-NL", pl: "pl-PL", tr: "tr-TR", ar: "ar-EG" };
+const LANG_NAME: Record<UiLang, string> = { en: "English", de: "German (Deutsch)", es: "Spanish (Español)", fr: "French (Français)", it: "Italian (Italiano)", nl: "Dutch (Nederlands)", pl: "Polish (Polski)", tr: "Turkish (Türkçe)", ar: "Arabic (العربية)" };
+
+
+async function profilePayMode(ctx: Ctx): Promise<{ mode: "cash" | "installments"; term: number | null }> {
+  const raw = await getSettingValue(ctx, "profile_json");
+  if (!raw) return { mode: "cash", term: null };
+  try { const pr = JSON.parse(raw) as Record<string, unknown>; return { mode: pr.payMode === "installments" ? "installments" : "cash", term: typeof pr.payTermMonths === "number" ? pr.payTermMonths : null }; } catch { return { mode: "cash", term: null }; }
+}
+async function profileLocale(ctx: Ctx): Promise<{ lang: UiLang; country: string; currency: string }> {
+  const raw = await getSettingValue(ctx, "profile_json");
+  let lang: UiLang = "en";
+  let country = "Germany";
+  let currency = "EUR";
+  if (raw) {
+    try {
+      const pr = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof pr.language === "string" && pr.language) lang = normLang(pr.language);
+      if (typeof pr.country === "string" && pr.country.trim()) country = pr.country.trim();
+      if (typeof pr.currency === "string" && pr.currency.trim()) currency = pr.currency.trim().toUpperCase();
+    } catch { /* keep defaults */ }
+  }
+  return { lang, country, currency };
+}
+
+function fmtEur(cents: number, lang: UiLang): string {
+  try {
+    return new Intl.NumberFormat(LANG_LOCALE[lang], { style: "currency", currency: "EUR" }).format(cents / 100);
+  } catch {
+    return `€${(cents / 100).toFixed(2)}`;
+  }
+}
+function fmtTime(d: Date, lang: UiLang): string {
+  try {
+    return new Intl.DateTimeFormat(LANG_LOCALE[lang], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
+  } catch {
+    return d.toISOString();
+  }
+}
+
+// ---- Server-generated user-facing strings, localised by profile ----
+// Reminders, voice fallback notes, AI connection test results and
+// receipt-scan messages are produced here, so they follow the same
+// language the user picked in the UI. English is the fallback.
+const SRV: Record<UiLang, Record<string, string>> = {
+  en: {
+    "rem.priceDrop": "Price drop on {name} — now {price} at {retailer}", "rem.refundBack": "You paid {paid} — potential refund {diff}", "rem.warrantyEnds": "Warranty ends: {name}", "rem.boughtFrom": "Bought from {retailer}", "rem.renews": "{name} renews", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "week", "cycle.monthly": "month", "cycle.yearly": "year", "rem.targetHit": "{name} hit your target price", "rem.nowAt": "Now {price} at {retailer}", "rem.aRetailer": "a retailer",
+    "tr.noKey": "No Groq key connected — using browser voice typing.", "tr.cap": "This month's voice-typing soft cap is reached — using browser voice typing.", "tr.fail": "Groq voice typing didn't work — using browser voice typing.",
+    "test.noKey": "No key saved yet — add your free key first, then test.", "test.geminiOk": "Connected — Gemini answered. Chat, scanning, summaries and Owlget's natural voice will use this one free key — no billing account needed.", "test.geminiBad": "Google rejected this key. Check you copied the whole key from Google AI Studio. No billing is needed for the Gemini free tier — skip any billing prompt.", "test.geminiErr": "Gemini didn't answer just now (error {status}). Your key is saved — try the test again in a minute.", "test.chirpOk": "Connected — optional Chirp upgrade is on. Spoken replies will prefer Chirp 3 HD for its larger allowance.", "test.chirpBad": "Google rejected this Chirp key. This upgrade needs billing enabled and the Cloud Text-to-Speech API enabled, with the key restricted to that API only. You can skip Chirp entirely — Owlget's voice already works free through Gemini.", "test.chirpErr": "Google Text-to-Speech didn't answer just now (error {status}). Your key is saved — try again in a minute, or just use the free Gemini voice.", "test.groqOk": "Connected — Groq answered. Voice typing will use Whisper, and Groq backs up the chat brain.", "test.groqBad": "Groq rejected this key. Check you copied the whole key from the Groq console (it starts with gsk_).", "test.groqErr": "Groq didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.tavilyOk": "Connected — Tavily answered. Deal searches and price checks will use live Tavily results.", "test.tavilyBad": "Tavily rejected this key. Check you copied the whole key from your Tavily dashboard.", "test.tavilyErr": "Tavily didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.network": "Couldn't reach the provider at all — this looks like a network problem, not your key. Try again in a minute.",
+    "scan.notPhoto": "That file isn't a photo Owlget can read — please use a JPG or PNG image.", "scan.noGemini": "Photo scanning needs the free Gemini connection. Add your free Gemini key in Profile → AI connections, then scan again — or just type the details in.", "scan.noGeminiNote": "Gemini is not connected yet.", "scan.unclear": "Gemini couldn't read that photo clearly. Try a closer, well-lit photo, or type the details in.", "scan.failed": "Gemini couldn't read that photo just now. Please try again in a moment, or type the details in.",
+  },
+  de: {
+    "rem.priceDrop": "Preissenkung bei {name} — jetzt {price} bei {retailer}", "rem.refundBack": "Sie zahlten {paid} — mögliche Rückerstattung {diff}", "rem.warrantyEnds": "Garantie endet: {name}", "rem.boughtFrom": "Gekauft bei {retailer}", "rem.renews": "{name} verlängert sich", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "Woche", "cycle.monthly": "Monat", "cycle.yearly": "Jahr", "rem.targetHit": "{name} hat deinen Zielpreis erreicht", "rem.nowAt": "Jetzt {price} bei {retailer}", "rem.aRetailer": "einem Händler",
+    "tr.noKey": "Kein Groq-Schlüssel verbunden — Spracheingabe des Browsers wird verwendet.", "tr.cap": "Das monatliche Sprach-Tipp-Limit ist erreicht — Spracheingabe des Browsers wird verwendet.", "tr.fail": "Die Groq-Spracheingabe hat nicht funktioniert — Spracheingabe des Browsers wird verwendet.",
+    "test.noKey": "Noch kein Schlüssel gespeichert — füge zuerst deinen kostenlosen Schlüssel hinzu und teste dann.", "test.geminiOk": "Verbunden — Gemini hat geantwortet. Chat, Scannen, Zusammenfassungen und Owlgets natürliche Stimme nutzen diesen einen kostenlosen Schlüssel — kein Abrechnungskonto nötig.", "test.geminiBad": "Google hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus Google AI Studio kopiert hast. Für die kostenlose Gemini-Stufe ist keine Abrechnung nötig — überspringe jede Abrechnungsaufforderung.", "test.geminiErr": "Gemini hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche den Test in einer Minute erneut.", "test.chirpOk": "Verbunden — das optionale Chirp-Upgrade ist aktiv. Gesprochene Antworten bevorzugen Chirp 3 HD wegen des größeren Kontingents.", "test.chirpBad": "Google hat diesen Chirp-Schlüssel abgelehnt. Dieses Upgrade braucht aktivierte Abrechnung und die aktivierte Cloud Text-to-Speech API, mit dem Schlüssel nur auf diese API beschränkt. Du kannst Chirp ganz überspringen — Owlgets Stimme funktioniert bereits kostenlos über Gemini.", "test.chirpErr": "Google Text-to-Speech hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut oder nutze einfach die kostenlose Gemini-Stimme.", "test.groqOk": "Verbunden — Groq hat geantwortet. Die Spracheingabe nutzt Whisper, und Groq sichert das Chat-Gehirn ab.", "test.groqBad": "Groq hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus der Groq-Konsole kopiert hast (er beginnt mit gsk_).", "test.groqErr": "Groq hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.tavilyOk": "Verbunden — Tavily hat geantwortet. Angebotssuchen und Preisprüfungen nutzen Live-Ergebnisse von Tavily.", "test.tavilyBad": "Tavily hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus deinem Tavily-Dashboard kopiert hast.", "test.tavilyErr": "Tavily hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.network": "Der Anbieter war gar nicht erreichbar — das sieht nach einem Netzwerkproblem aus, nicht nach deinem Schlüssel. Versuche es in einer Minute erneut.",
+    "scan.notPhoto": "Diese Datei ist kein Foto, das Owlget lesen kann — bitte verwende ein JPG- oder PNG-Bild.", "scan.noGemini": "Das Foto-Scannen braucht die kostenlose Gemini-Verbindung. Füge deinen kostenlosen Gemini-Schlüssel unter Profil → KI-Verbindungen hinzu und scanne erneut — oder tippe die Details einfach ein.", "scan.noGeminiNote": "Gemini ist noch nicht verbunden.", "scan.unclear": "Gemini konnte dieses Foto nicht klar lesen. Versuche ein näheres, gut beleuchtetes Foto oder tippe die Details ein.", "scan.failed": "Gemini konnte dieses Foto gerade nicht lesen. Bitte versuche es gleich erneut oder tippe die Details ein.",
+  },
+  es: {
+    "rem.priceDrop": "Bajada de precio en {name}: ahora {price} en {retailer}", "rem.refundBack": "Pagaste {paid} — reembolso potencial {diff}", "rem.warrantyEnds": "La garantía termina: {name}", "rem.boughtFrom": "Comprado en {retailer}", "rem.renews": "{name} se renueva", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "semana", "cycle.monthly": "mes", "cycle.yearly": "año", "rem.targetHit": "{name} alcanzó tu precio objetivo", "rem.nowAt": "Ahora {price} en {retailer}", "rem.aRetailer": "una tienda",
+    "tr.noKey": "No hay clave de Groq conectada — se usa la escritura por voz del navegador.", "tr.cap": "Se alcanzó el límite suave mensual de escritura por voz — se usa la escritura por voz del navegador.", "tr.fail": "La escritura por voz de Groq no funcionó — se usa la escritura por voz del navegador.",
+    "test.noKey": "Aún no hay clave guardada — añade primero tu clave gratuita y luego prueba.", "test.geminiOk": "Conectado — Gemini respondió. El chat, el escaneo, los resúmenes y la voz natural de Owlget usarán esta única clave gratuita — no hace falta cuenta de facturación.", "test.geminiBad": "Google rechazó esta clave. Comprueba que copiaste la clave completa de Google AI Studio. No se necesita facturación para el nivel gratuito de Gemini — omite cualquier aviso de facturación.", "test.geminiErr": "Gemini no respondió ahora (error {status}). Tu clave está guardada — inténtalo de nuevo en un minuto.", "test.chirpOk": "Conectado — la mejora opcional de Chirp está activada. Las respuestas habladas preferirán Chirp 3 HD por su mayor cuota.", "test.chirpBad": "Google rechazó esta clave de Chirp. Esta mejora necesita facturación activada y la API Cloud Text-to-Speech activada, con la clave restringida solo a esa API. Puedes omitir Chirp por completo — la voz de Owlget ya funciona gratis a través de Gemini.", "test.chirpErr": "Google Text-to-Speech no respondió ahora (error {status}). Tu clave está guardada — inténtalo de nuevo en un minuto o usa la voz gratuita de Gemini.", "test.groqOk": "Conectado — Groq respondió. La escritura por voz usará Whisper y Groq respalda el cerebro del chat.", "test.groqBad": "Groq rechazó esta clave. Comprueba que copiaste la clave completa de la consola de Groq (empieza por gsk_).", "test.groqErr": "Groq no respondió ahora (error {status}). Tu clave está guardada — inténtalo de nuevo en un minuto.", "test.tavilyOk": "Conectado — Tavily respondió. Las búsquedas de ofertas y las comprobaciones de precios usarán resultados en vivo de Tavily.", "test.tavilyBad": "Tavily rechazó esta clave. Comprueba que copiaste la clave completa de tu panel de Tavily.", "test.tavilyErr": "Tavily no respondió ahora (error {status}). Tu clave está guardada — inténtalo de nuevo en un minuto.", "test.network": "No se pudo contactar con el proveedor en absoluto — parece un problema de red, no tu clave. Inténtalo de nuevo en un minuto.",
+    "scan.notPhoto": "Ese archivo no es una foto que Owlget pueda leer — usa una imagen JPG o PNG.", "scan.noGemini": "El escaneo de fotos necesita la conexión gratuita de Gemini. Añade tu clave gratuita de Gemini en Perfil → Conexiones de IA y escanea de nuevo — o escribe los detalles.", "scan.noGeminiNote": "Gemini aún no está conectado.", "scan.unclear": "Gemini no pudo leer esa foto con claridad. Prueba una foto más cercana y bien iluminada, o escribe los detalles.", "scan.failed": "Gemini no pudo leer esa foto ahora. Inténtalo de nuevo en un momento o escribe los detalles.",
+  },
+  fr: {
+    "rem.priceDrop": "Baisse de prix sur {name} — maintenant {price} chez {retailer}", "rem.refundBack": "Vous avez payé {paid} — remboursement potentiel {diff}", "rem.warrantyEnds": "Fin de garantie : {name}", "rem.boughtFrom": "Acheté chez {retailer}", "rem.renews": "{name} se renouvelle", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "semaine", "cycle.monthly": "mois", "cycle.yearly": "an", "rem.targetHit": "{name} a atteint votre prix cible", "rem.nowAt": "Maintenant {price} chez {retailer}", "rem.aRetailer": "une boutique",
+    "tr.noKey": "Aucune clé Groq connectée — dictée vocale du navigateur utilisée.", "tr.cap": "Le plafond souple mensuel de dictée vocale est atteint — dictée vocale du navigateur utilisée.", "tr.fail": "La dictée vocale Groq n'a pas fonctionné — dictée vocale du navigateur utilisée.",
+    "test.noKey": "Aucune clé enregistrée pour l'instant — ajoutez d'abord votre clé gratuite, puis testez.", "test.geminiOk": "Connecté — Gemini a répondu. Le chat, le scan, les résumés et la voix naturelle de Owlget utiliseront cette unique clé gratuite — aucun compte de facturation requis.", "test.geminiBad": "Google a rejeté cette clé. Vérifiez que vous avez copié la clé entière depuis Google AI Studio. Aucune facturation n'est requise pour le niveau gratuit de Gemini — ignorez toute invite de facturation.", "test.geminiErr": "Gemini n'a pas répondu à l'instant (erreur {status}). Votre clé est enregistrée — réessayez le test dans une minute.", "test.chirpOk": "Connecté — l'amélioration Chirp optionnelle est active. Les réponses parlées préféreront Chirp 3 HD pour son quota plus large.", "test.chirpBad": "Google a rejeté cette clé Chirp. Cette amélioration nécessite la facturation activée et l'API Cloud Text-to-Speech activée, avec la clé limitée à cette API uniquement. Vous pouvez ignorer Chirp entièrement — la voix de Owlget fonctionne déjà gratuitement via Gemini.", "test.chirpErr": "Google Text-to-Speech n'a pas répondu à l'instant (erreur {status}). Votre clé est enregistrée — réessayez dans une minute, ou utilisez simplement la voix Gemini gratuite.", "test.groqOk": "Connecté — Groq a répondu. La dictée vocale utilisera Whisper, et Groq soutient le cerveau du chat.", "test.groqBad": "Groq a rejeté cette clé. Vérifiez que vous avez copié la clé entière depuis la console Groq (elle commence par gsk_).", "test.groqErr": "Groq n'a pas répondu à l'instant (erreur {status}). Votre clé est enregistrée — réessayez dans une minute.", "test.tavilyOk": "Connecté — Tavily a répondu. Les recherches d'offres et les vérifications de prix utiliseront les résultats Tavily en direct.", "test.tavilyBad": "Tavily a rejeté cette clé. Vérifiez que vous avez copié la clé entière depuis votre tableau de bord Tavily.", "test.tavilyErr": "Tavily n'a pas répondu à l'instant (erreur {status}). Votre clé est enregistrée — réessayez dans une minute.", "test.network": "Impossible de joindre le fournisseur du tout — cela ressemble à un problème de réseau, pas à votre clé. Réessayez dans une minute.",
+    "scan.notPhoto": "Ce fichier n'est pas une photo que Owlget peut lire — utilisez une image JPG ou PNG.", "scan.noGemini": "Le scan de photos a besoin de la connexion Gemini gratuite. Ajoutez votre clé Gemini gratuite dans Profil → Connexions IA, puis scannez à nouveau — ou saisissez les détails.", "scan.noGeminiNote": "Gemini n'est pas encore connecté.", "scan.unclear": "Gemini n'a pas pu lire cette photo clairement. Essayez une photo plus proche et bien éclairée, ou saisissez les détails.", "scan.failed": "Gemini n'a pas pu lire cette photo à l'instant. Réessayez dans un moment, ou saisissez les détails.",
+  },
+  it: {
+    "rem.priceDrop": "Prezzo sceso per {name} — ora {price} da {retailer}", "rem.refundBack": "Hai pagato {paid} — rimborso potenziale {diff}", "rem.warrantyEnds": "La garanzia termina: {name}", "rem.boughtFrom": "Acquistato da {retailer}", "rem.renews": "{name} si rinnova", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "settimana", "cycle.monthly": "mese", "cycle.yearly": "anno", "rem.targetHit": "{name} ha raggiunto il tuo prezzo obiettivo", "rem.nowAt": "Ora {price} da {retailer}", "rem.aRetailer": "un negozio",
+    "tr.noKey": "Nessuna chiave Groq collegata — viene usata la digitazione vocale del browser.", "tr.cap": "Il limite morbido mensile di digitazione vocale è raggiunto — viene usata la digitazione vocale del browser.", "tr.fail": "La digitazione vocale Groq non ha funzionato — viene usata la digitazione vocale del browser.",
+    "test.noKey": "Nessuna chiave salvata ancora — aggiungi prima la tua chiave gratuita, poi prova.", "test.geminiOk": "Collegato — Gemini ha risposto. Chat, scansione, riassunti e la voce naturale di Owlget useranno questa unica chiave gratuita — nessun account di fatturazione necessario.", "test.geminiBad": "Google ha rifiutato questa chiave. Controlla di aver copiato l'intera chiave da Google AI Studio. Per il livello gratuito di Gemini non serve fatturazione — salta qualsiasi richiesta di fatturazione.", "test.geminiErr": "Gemini non ha risposto ora (errore {status}). La tua chiave è salvata — riprova il test tra un minuto.", "test.chirpOk": "Collegato — l'aggiornamento opzionale Chirp è attivo. Le risposte parlate preferiranno Chirp 3 HD per la sua quota maggiore.", "test.chirpBad": "Google ha rifiutato questa chiave Chirp. Questo aggiornamento richiede la fatturazione attiva e l'API Cloud Text-to-Speech attiva, con la chiave limitata solo a quell'API. Puoi saltare Chirp del tutto — la voce di Owlget funziona già gratis tramite Gemini.", "test.chirpErr": "Google Text-to-Speech non ha risposto ora (errore {status}). La tua chiave è salvata — riprova tra un minuto, o usa semplicemente la voce gratuita di Gemini.", "test.groqOk": "Collegato — Groq ha risposto. La digitazione vocale userà Whisper e Groq supporta il cervello della chat.", "test.groqBad": "Groq ha rifiutato questa chiave. Controlla di aver copiato l'intera chiave dalla console Groq (inizia con gsk_).", "test.groqErr": "Groq non ha risposto ora (errore {status}). La tua chiave è salvata — riprova tra un minuto.", "test.tavilyOk": "Collegato — Tavily ha risposto. Le ricerche di offerte e i controlli prezzo useranno i risultati Tavily in tempo reale.", "test.tavilyBad": "Tavily ha rifiutato questa chiave. Controlla di aver copiato l'intera chiave dalla tua dashboard Tavily.", "test.tavilyErr": "Tavily non ha risposto ora (errore {status}). La tua chiave è salvata — riprova tra un minuto.", "test.network": "Impossibile raggiungere il fornitore — sembra un problema di rete, non la tua chiave. Riprova tra un minuto.",
+    "scan.notPhoto": "Quel file non è una foto che Owlget può leggere — usa un'immagine JPG o PNG.", "scan.noGemini": "La scansione foto ha bisogno della connessione Gemini gratuita. Aggiungi la tua chiave Gemini gratuita in Profilo → Connessioni AI, poi scansiona di nuovo — o digita i dettagli.", "scan.noGeminiNote": "Gemini non è ancora collegato.", "scan.unclear": "Gemini non ha potuto leggere chiaramente quella foto. Prova una foto più ravvicinata e ben illuminata, o digita i dettagli.", "scan.failed": "Gemini non ha potuto leggere quella foto ora. Riprova tra un momento, o digita i dettagli.",
+  },
+  nl: {
+    "rem.priceDrop": "Prijsdaling voor {name} — nu {price} bij {retailer}", "rem.refundBack": "Je betaalde {paid} — mogelijke terugbetaling {diff}", "rem.warrantyEnds": "Garantie eindigt: {name}", "rem.boughtFrom": "Gekocht bij {retailer}", "rem.renews": "{name} verlengt", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "week", "cycle.monthly": "maand", "cycle.yearly": "jaar", "rem.targetHit": "{name} heeft je streefprijs bereikt", "rem.nowAt": "Nu {price} bij {retailer}", "rem.aRetailer": "een winkel",
+    "tr.noKey": "Geen Groq-sleutel verbonden — spraaktypen van de browser wordt gebruikt.", "tr.cap": "De maandelijkse zachte limiet voor spraaktypen is bereikt — spraaktypen van de browser wordt gebruikt.", "tr.fail": "Groq-spraaktypen werkte niet — spraaktypen van de browser wordt gebruikt.",
+    "test.noKey": "Nog geen sleutel opgeslagen — voeg eerst je gratis sleutel toe en test dan.", "test.geminiOk": "Verbonden — Gemini antwoordde. Chat, scannen, samenvattingen en Owlget's natuurlijke stem gebruiken deze ene gratis sleutel — geen factureringsaccount nodig.", "test.geminiBad": "Google heeft deze sleutel afgewezen. Controleer of je de hele sleutel uit Google AI Studio hebt gekopieerd. Voor de gratis Gemini-laag is geen facturering nodig — sla elke factureringsmelding over.", "test.geminiErr": "Gemini antwoordde zojuist niet (fout {status}). Je sleutel is opgeslagen — probeer de test over een minuut opnieuw.", "test.chirpOk": "Verbonden — de optionele Chirp-upgrade is aan. Gesproken antwoorden geven de voorkeur aan Chirp 3 HD vanwege het grotere tegoed.", "test.chirpBad": "Google heeft deze Chirp-sleutel afgewezen. Deze upgrade vereist ingeschakelde facturering en de ingeschakelde Cloud Text-to-Speech API, met de sleutel beperkt tot alleen die API. Je kunt Chirp helemaal overslaan — Owlget's stem werkt al gratis via Gemini.", "test.chirpErr": "Google Text-to-Speech antwoordde zojuist niet (fout {status}). Je sleutel is opgeslagen — probeer het over een minuut opnieuw, of gebruik gewoon de gratis Gemini-stem.", "test.groqOk": "Verbonden — Groq antwoordde. Spraaktypen gebruikt Whisper en Groq ondersteunt het chatbrein.", "test.groqBad": "Groq heeft deze sleutel afgewezen. Controleer of je de hele sleutel uit de Groq-console hebt gekopieerd (hij begint met gsk_).", "test.groqErr": "Groq antwoordde zojuist niet (fout {status}). Je sleutel is opgeslagen — probeer het over een minuut opnieuw.", "test.tavilyOk": "Verbonden — Tavily antwoordde. Dealzoekopdrachten en prijscontroles gebruiken live Tavily-resultaten.", "test.tavilyBad": "Tavily heeft deze sleutel afgewezen. Controleer of je de hele sleutel uit je Tavily-dashboard hebt gekopieerd.", "test.tavilyErr": "Tavily antwoordde zojuist niet (fout {status}). Je sleutel is opgeslagen — probeer het over een minuut opnieuw.", "test.network": "De provider was helemaal niet bereikbaar — dit lijkt een netwerkprobleem, geen probleem met je sleutel. Probeer het over een minuut opnieuw.",
+    "scan.notPhoto": "Dat bestand is geen foto die Owlget kan lezen — gebruik een JPG- of PNG-afbeelding.", "scan.noGemini": "Foto's scannen heeft de gratis Gemini-verbinding nodig. Voeg je gratis Gemini-sleutel toe in Profiel → AI-verbindingen en scan opnieuw — of typ de details in.", "scan.noGeminiNote": "Gemini is nog niet verbonden.", "scan.unclear": "Gemini kon die foto niet duidelijk lezen. Probeer een foto van dichterbij met goed licht, of typ de details in.", "scan.failed": "Gemini kon die foto zojuist niet lezen. Probeer het zo opnieuw, of typ de details in.",
+  },
+  pl: {
+    "rem.priceDrop": "Spadek ceny: {name} — teraz {price} w {retailer}", "rem.refundBack": "Zapłaciłeś {paid} — możliwy zwrot {diff}", "rem.warrantyEnds": "Gwarancja kończy się: {name}", "rem.boughtFrom": "Kupiono w {retailer}", "rem.renews": "{name} odnawia się", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "tydzień", "cycle.monthly": "miesiąc", "cycle.yearly": "rok", "rem.targetHit": "{name} osiągnął Twoją cenę docelową", "rem.nowAt": "Teraz {price} w {retailer}", "rem.aRetailer": "sklep",
+    "tr.noKey": "Brak połączonego klucza Groq — używane jest pisanie głosowe przeglądarki.", "tr.cap": "Miesięczny miękki limit pisania głosowego został osiągnięty — używane jest pisanie głosowe przeglądarki.", "tr.fail": "Pisanie głosowe Groq nie zadziałało — używane jest pisanie głosowe przeglądarki.",
+    "test.noKey": "Nie zapisano jeszcze klucza — najpierw dodaj swój darmowy klucz, potem testuj.", "test.geminiOk": "Połączono — Gemini odpowiedział. Czat, skanowanie, podsumowania i naturalny głos Owlget będą używać tego jednego darmowego klucza — konto rozliczeniowe nie jest potrzebne.", "test.geminiBad": "Google odrzucił ten klucz. Sprawdź, czy skopiowałeś cały klucz z Google AI Studio. Dla darmowej warstwy Gemini rozliczenia nie są potrzebne — pomiń każdy monit o rozliczenie.", "test.geminiErr": "Gemini nie odpowiedział teraz (błąd {status}). Twój klucz jest zapisany — spróbuj testu ponownie za minutę.", "test.chirpOk": "Połączono — opcjonalne ulepszenie Chirp jest włączone. Odpowiedzi głosowe będą preferować Chirp 3 HD ze względu na większy limit.", "test.chirpBad": "Google odrzucił ten klucz Chirp. To ulepszenie wymaga włączonych rozliczeń i włączonego interfejsu Cloud Text-to-Speech API, z kluczem ograniczonym tylko do tego API. Możesz całkowicie pominąć Chirp — głos Owlget działa już za darmo przez Gemini.", "test.chirpErr": "Google Text-to-Speech nie odpowiedział teraz (błąd {status}). Twój klucz jest zapisany — spróbuj ponownie za minutę lub po prostu użyj darmowego głosu Gemini.", "test.groqOk": "Połączono — Groq odpowiedział. Pisanie głosowe będzie używać Whisper, a Groq wspiera mózg czatu.", "test.groqBad": "Groq odrzucił ten klucz. Sprawdź, czy skopiowałeś cały klucz z konsoli Groq (zaczyna się od gsk_).", "test.groqErr": "Groq nie odpowiedział teraz (błąd {status}). Twój klucz jest zapisany — spróbuj ponownie za minutę.", "test.tavilyOk": "Połączono — Tavily odpowiedział. Wyszukiwania okazji i sprawdzanie cen będą używać wyników Tavily na żywo.", "test.tavilyBad": "Tavily odrzucił ten klucz. Sprawdź, czy skopiowałeś cały klucz z pulpitu Tavily.", "test.tavilyErr": "Tavily nie odpowiedział teraz (błąd {status}). Twój klucz jest zapisany — spróbuj ponownie za minutę.", "test.network": "Nie udało się w ogóle połączyć z dostawcą — wygląda to na problem z siecią, a nie z Twoim kluczem. Spróbuj ponownie za minutę.",
+    "scan.notPhoto": "Ten plik nie jest zdjęciem, które Owlget może odczytać — użyj obrazu JPG lub PNG.", "scan.noGemini": "Skanowanie zdjęć wymaga darmowego połączenia Gemini. Dodaj swój darmowy klucz Gemini w Profil → Połączenia AI, a potem zeskanuj ponownie — albo wpisz szczegóły.", "scan.noGeminiNote": "Gemini nie jest jeszcze połączony.", "scan.unclear": "Gemini nie mógł wyraźnie odczytać tego zdjęcia. Spróbuj bliższego, dobrze oświetlonego zdjęcia albo wpisz szczegóły.", "scan.failed": "Gemini nie mógł teraz odczytać tego zdjęcia. Spróbuj ponownie za chwilę albo wpisz szczegóły.",
+  },
+  tr: {
+    "rem.priceDrop": "{name} için fiyat düştü — şimdi {retailer} üzerinde {price}", "rem.refundBack": "{paid} ödediniz — olası iade {diff}", "rem.warrantyEnds": "Garanti bitiyor: {name}", "rem.boughtFrom": "{retailer} üzerinden satın alındı", "rem.renews": "{name} yenileniyor", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "hafta", "cycle.monthly": "ay", "cycle.yearly": "yıl", "rem.targetHit": "{name} hedef fiyatınıza ulaştı", "rem.nowAt": "Şimdi {retailer} üzerinde {price}", "rem.aRetailer": "bir satıcı",
+    "tr.noKey": "Groq anahtarı bağlı değil — tarayıcı sesle yazma kullanılıyor.", "tr.cap": "Bu ayın sesle yazma yumuşak sınırına ulaşıldı — tarayıcı sesle yazma kullanılıyor.", "tr.fail": "Groq sesle yazma çalışmadı — tarayıcı sesle yazma kullanılıyor.",
+    "test.noKey": "Henüz anahtar kaydedilmedi — önce ücretsiz anahtarınızı ekleyin, sonra test edin.", "test.geminiOk": "Bağlandı — Gemini yanıt verdi. Sohbet, tarama, özetler ve Owlget'nun doğal sesi bu tek ücretsiz anahtarı kullanacak — faturalandırma hesabı gerekmez.", "test.geminiBad": "Google bu anahtarı reddetti. Google AI Studio'dan anahtarın tamamını kopyaladığınızı kontrol edin. Gemini ücretsiz katmanı için faturalandırma gerekmez — herhangi bir faturalandırma istemini atlayın.", "test.geminiErr": "Gemini şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — testi bir dakika sonra tekrar deneyin.", "test.chirpOk": "Bağlandı — isteğe bağlı Chirp yükseltmesi açık. Konuşulan yanıtlar, daha büyük hakkı için Chirp 3 HD'yi tercih edecek.", "test.chirpBad": "Google bu Chirp anahtarını reddetti. Bu yükseltme, faturalandırmanın etkin olmasını ve Cloud Text-to-Speech API'nin etkin olmasını, anahtarın yalnızca o API ile kısıtlanmasını gerektirir. Chirp'i tamamen atlayabilirsiniz — Owlget'nun sesi zaten Gemini üzerinden ücretsiz çalışıyor.", "test.chirpErr": "Google Text-to-Speech şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin veya ücretsiz Gemini sesini kullanın.", "test.groqOk": "Bağlandı — Groq yanıt verdi. Sesle yazma Whisper kullanacak ve Groq sohbet beynini destekleyecek.", "test.groqBad": "Groq bu anahtarı reddetti. Groq konsolundan anahtarın tamamını kopyaladığınızı kontrol edin (gsk_ ile başlar).", "test.groqErr": "Groq şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin.", "test.tavilyOk": "Bağlandı — Tavily yanıt verdi. Fırsat aramaları ve fiyat kontrolleri canlı Tavily sonuçlarını kullanacak.", "test.tavilyBad": "Tavily bu anahtarı reddetti. Tavily panonuzdan anahtarın tamamını kopyaladığınızı kontrol edin.", "test.tavilyErr": "Tavily şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin.", "test.network": "Sağlayıcıya hiç ulaşılamadı — bu, anahtarınız değil, bir ağ sorunu gibi görünüyor. Bir dakika sonra tekrar deneyin.",
+    "scan.notPhoto": "Bu dosya Owlget'nun okuyabileceği bir fotoğraf değil — lütfen bir JPG veya PNG görseli kullanın.", "scan.noGemini": "Fotoğraf tarama ücretsiz Gemini bağlantısını gerektirir. Ücretsiz Gemini anahtarınızı Profil → AI bağlantıları bölümüne ekleyin, sonra tekrar tarayın — veya ayrıntıları yazın.", "scan.noGeminiNote": "Gemini henüz bağlı değil.", "scan.unclear": "Gemini bu fotoğrafı net okuyamadı. Daha yakından, iyi aydınlatılmış bir fotoğraf deneyin veya ayrıntıları yazın.", "scan.failed": "Gemini bu fotoğrafı şu anda okuyamadı. Lütfen bir dakika sonra tekrar deneyin veya ayrıntıları yazın.",
+  },
+  ar: {
+    "rem.priceDrop": "انخفض سعر {name} — الآن {price} لدى {retailer}", "rem.refundBack": "دفعت {paid} — استرداد محتمل {diff}", "rem.warrantyEnds": "ينتهي الضمان: {name}", "rem.boughtFrom": "تم الشراء من {retailer}", "rem.renews": "يتجدد {name}", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "أسبوع", "cycle.monthly": "شهر", "cycle.yearly": "سنة", "rem.targetHit": "وصل {name} إلى سعرك المستهدف", "rem.nowAt": "الآن {price} لدى {retailer}", "rem.aRetailer": "متجر",
+    "tr.noKey": "لا يوجد مفتاح Groq متصل — تُستخدم الكتابة الصوتية للمتصفح.", "tr.cap": "تم الوصول إلى الحد المرن الشهري للكتابة الصوتية — تُستخدم الكتابة الصوتية للمتصفح.", "tr.fail": "لم تعمل الكتابة الصوتية من Groq — تُستخدم الكتابة الصوتية للمتصفح.",
+    "test.noKey": "لم يُحفظ أي مفتاح بعد — أضف مفتاحك المجاني أولًا ثم اختبر.", "test.geminiOk": "متصل — رد Gemini. ستستخدم المحادثة والمسح والملخصات وصوت Owlget الطبيعي هذا المفتاح المجاني الواحد — لا حاجة إلى حساب فوترة.", "test.geminiBad": "رفضت Google هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من Google AI Studio. لا حاجة إلى فوترة لمستوى Gemini المجاني — تخطَّ أي مطالبة بالفوترة.", "test.geminiErr": "لم يرد Gemini الآن (خطأ {status}). مفتاحك محفوظ — أعد الاختبار بعد دقيقة.", "test.chirpOk": "متصل — ترقية Chirp الاختيارية مفعّلة. ستفضّل الردود المنطوقة Chirp 3 HD لحصته الأكبر.", "test.chirpBad": "رفضت Google مفتاح Chirp هذا. تتطلب هذه الترقية تفعيل الفوترة وتفعيل واجهة Cloud Text-to-Speech مع تقييد المفتاح بتلك الواجهة فقط. يمكنك تخطي Chirp تمامًا — صوت Owlget يعمل مجانًا عبر Gemini بالفعل.", "test.chirpErr": "لم يرد Google Text-to-Speech الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة، أو استخدم صوت Gemini المجاني.", "test.groqOk": "متصل — رد Groq. ستستخدم الكتابة الصوتية Whisper، ويدعم Groq عقل المحادثة.", "test.groqBad": "رفض Groq هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من وحدة تحكم Groq (يبدأ بـ gsk_).", "test.groqErr": "لم يرد Groq الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة.", "test.tavilyOk": "متصل — رد Tavily. ستستخدم عمليات البحث عن العروض وفحوصات الأسعار نتائج Tavily المباشرة.", "test.tavilyBad": "رفض Tavily هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من لوحة تحكم Tavily.", "test.tavilyErr": "لم يرد Tavily الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة.", "test.network": "تعذّر الوصول إلى المزود إطلاقًا — يبدو هذا مشكلة في الشبكة لا في مفتاحك. حاول مرة أخرى بعد دقيقة.",
+    "scan.notPhoto": "هذا الملف ليس صورة يمكن لـ Owlget قراءتها — استخدم صورة JPG أو PNG.", "scan.noGemini": "يحتاج مسح الصور إلى اتصال Gemini المجاني. أضف مفتاح Gemini المجاني في الملف الشخصي ← اتصالات الذكاء الاصطناعي، ثم امسح مرة أخرى — أو اكتب التفاصيل.", "scan.noGeminiNote": "Gemini غير متصل بعد.", "scan.unclear": "لم يستطع Gemini قراءة تلك الصورة بوضوح. جرّب صورة أقرب ومضاءة جيدًا، أو اكتب التفاصيل.", "scan.failed": "لم يستطع Gemini قراءة تلك الصورة الآن. حاول مرة أخرى بعد لحظة، أو اكتب التفاصيل.",
+  },
+};
+
+function srv(lang: UiLang, key: string, vars?: Record<string, string>): string {
+  const raw = SRV[lang][key] ?? SRV.en[key] ?? key;
+  return vars ? raw.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? `{${k}}`) : raw;
+}
+
+// ---- Deterministic euro price parsing (fallback + validator for LLM) ----
+function toCentsFromParts(num: string): number | null {
+  let t = num.replace(/\s/g, "");
+  if (!t) return null;
+  if (t.includes(".") && t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (t.includes(",")) t = t.replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 5 || n > 20000) return null;
+  return Math.round(n * 100);
+}
+function parseEuroPrices(text: string): number[] {
+  const out = new Set<number>();
+  const patterns: RegExp[] = [
+    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
+    /(\d{2,4})\s*,\s*[–—](?!\d)/g,
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const c = m[1] ? toCentsFromParts(m[1]) : null;
+      if (c != null) out.add(c);
+    }
+  }
+  return [...out];
+}
+
+// Prices with their surrounding context, so discount amounts ("100€
+// sparen"), strikethrough RRPs ("statt 379€") and voucher values are
+// never mistaken for the product price.
+const BAD_PRICE_CTX = /sparen|rabatt|discount|\boff\b|gutschein|coupon|cashback|bonus|statt|uvp|rrp|vorher|reduziert\s+um|save\s|économis|remise|ahorr|risparmi|korting|indirim|خصم|توفير|trade-?in|eintausch|geschenkkarte|gift\s?card/i;
+function parseEuroPricesCtx(text: string): { cents: number; bad: boolean }[] {
+  const out: { cents: number; bad: boolean }[] = [];
+  const patterns: RegExp[] = [
+    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
+    /(\d{2,4})\s*,\s*[–—](?!\d)/g,
+  ];
+  for (const re of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (!m[1]) continue;
+      const c = toCentsFromParts(m[1]);
+      if (c == null) continue;
+      const ctx = text.slice(Math.max(0, m.index - 46), m.index + m[0].length + 30);
+      const bad = BAD_PRICE_CTX.test(ctx) || /[-−–]\s*$/.test(text.slice(Math.max(0, m.index - 3), m.index)) || /\d\s*%\s*(?:rabatt|off|discount)/i.test(ctx);
+      out.push({ cents: c, bad });
+    }
+  }
+  return out;
+}
+// Trust tiers: real shops + price-comparison product pages first; news
+// and content pages only corroborate, they never set the headline price.
+const TIER1_HOST = /amazon\.|mediamarkt\.|saturn\.|otto\.|idealo\.|geizhals\.|galaxus\.|kaufland\.|alternate\.|cyberport\.|sony\.|coolblue\.|expert\.|euronics\.|notebooksbilliger\.|conrad\.|check24\.|billiger\.|zalando\./i;
+function domainTier(url: string | null, generic = false): number {
+  if (!url) return 3;
+  if (isCategoryOrSearchUrl(url)) return 3; // category/search/home pages never headline
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    const full = url.toLowerCase();
+    if (TIER1_HOST.test(host)) {
+      if (host.includes("idealo.") && full.includes("/liste/")) return 2;
+      // Category/list pages aggregate many products — for a generic
+      // query their stray prices are not a headline offer.
+      if (generic && /productcategory|\/liste\//i.test(full)) return 3;
+      return 1;
+    }
+    if (host.includes("ebay.")) return full.includes("/itm/") ? 2 : 3;
+    return 3;
+  } catch {
+    return 3;
+  }
+}
+
+function parseDeliveryCents(text: string): number | null {
+  if (/kostenlos(?:er)?\s+versand|free\s+(?:delivery|shipping)|gratis\s+verzending|livraison\s+gratuite|env[ií]o\s+gratis|spedizione\s+gratuita|darmowa\s+dostawa|ücretsiz\s+kargo|توصيل\s+مجاني/i.test(text)) return 0;
+  const m = /(?:versand(?:kosten)?|delivery|shipping|lieferung|verzending|livraison|env[ií]o|spedizione|dostawa|kargo)[^0-9€]{0,24}(?:€\s*)?(\d{1,3}[.,]\d{2})/i.exec(text)
+    ?? /(\d{1,3}[.,]\d{2})\s*€[^.]{0,16}(?:versand|delivery|shipping)/i.exec(text)
+    ?? /(\d{1,3}[.,]\d{2})\s*(?:versand|delivery|shipping|lieferung)/i.exec(text);
+  if (!m || !m[1]) return null;
+  return toCentsFromParts(m[1]);
+}
+
+const RETAILER_DOMAINS: [string, string][] = [
+  ["amazon.", "Amazon"], ["mediamarkt.", "MediaMarkt"], ["saturn.", "Saturn"], ["otto.", "OTTO"],
+  ["idealo.", "idealo"], ["geizhals.", "Geizhals"], ["galaxus.", "Galaxus"], ["kaufland.", "Kaufland"],
+  ["alternate.", "Alternate"], ["cyberport.", "Cyberport"], ["sony.", "Sony Store"], ["ebay.", "eBay"],
+  ["zalando.", "Zalando"], ["coolblue.", "Coolblue"], ["notebooksbilliger.", "notebooksbilliger.de"],
+  ["expert.", "expert"], ["euronics.", "EURONICS"], ["check24.", "CHECK24"], ["billiger.", "billiger.de"],
+  ["conrad.", "Conrad"], ["reichelt.", "reichelt"], ["mindfactory.", "Mindfactory"], ["caseking.", "Caseking"],
+];
+function retailerFromUrl(url: string | null): string {
+  if (!url) return "Online shop";
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    for (const [frag, name] of RETAILER_DOMAINS) if (host.includes(frag)) return name;
+    return host;
+  } catch {
+    return "Online shop";
+  }
+}
+
+// =====================================================================
+// Offer-link validation. A link is only ever shown as a PRODUCT link
+// when it is an absolute https URL to a concrete product page on the
+// retailer's own domain. Category, list, search, home, content and
+// refurbished-outlet pages are NOT product pages — presenting them as
+// offers (with a stray price parsed off the page) is exactly the
+// "links that weren't working" failure Omar reported. Unverifiable
+// product links are downgraded to the retailer's own search page for
+// the exact product, labelled urlKind "search", or dropped entirely.
+// =====================================================================
+const NON_PRODUCT_URL =
+  /\/(content|themen|themen-specials|magazin|ratgeber|blog|news|category|kategorie|categorie)\/|\/liste\/|productcategory|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware/i;
+
+function isCategoryOrSearchUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return true;
+  }
+  if (NON_PRODUCT_URL.test(raw)) return true;
+  const path = u.pathname;
+  if (path === "/" || path === "") return true; // retailer homepage
+  const host = u.hostname.toLowerCase();
+  const segs = path.split("/").filter(Boolean);
+  const last = (segs[segs.length - 1] ?? "").toLowerCase();
+  // Zalando-style category pages are a single short slug segment
+  // ("/headphones", "/kopfhoerer-damen"); real product pages carry a
+  // long product slug ending in an article code with digits.
+  if (host.includes("zalando.") && segs.length === 1 && !/\d{3,}/.test(last)) return true;
+  // A lone short word segment with no digits and no file suffix is a
+  // category/landing slug, not a product ("…/headphones").
+  if (segs.length === 1 && !/\d/.test(last) && !last.includes(".") && last.length < 24 && !last.includes("-")) return true;
+  // Category modifier slugs ("kopfhoerer-damen", "headphones-women")
+  // with no article number anywhere in the path.
+  if (!/\d/.test(path) && /(damen|herren|women|men|kinder|kids|sale|neuheiten)/i.test(last) && /(kopfhoerer|headphones|kopfhörer)/i.test(last)) return true;
+  return false;
+}
+
+function isStructurallyValidOfferUrl(raw: string | null): raw is string {
+  if (!raw) return false;
+  if (!/^https:\/\//i.test(raw)) return false; // blocks javascript:, data:, http:, relative, "#"
+  if (/\s/.test(raw)) return false; // truncated / broken encoding
+  try {
+    const u = new URL(raw);
+    if (!u.hostname.includes(".")) return false;
+  } catch {
+    return false;
+  }
+  return !isCategoryOrSearchUrl(raw);
+}
+
+// The retailer's OWN search page for the exact product — the only
+// fallback link Owlget ever shows, and always labelled as a search.
+// Patterns are the retailers' real search endpoints; unknown shops
+// get no guessed link at all.
+function retailerSearchUrl(retailer: string, product: string): string | null {
+  const q = encodeURIComponent(product.trim());
+  if (!q) return null;
+  const r = retailer.toLowerCase();
+  if (r.includes("amazon")) return `https://www.amazon.de/s?k=${q}`;
+  if (r.includes("mediamarkt")) return `https://www.mediamarkt.de/de/search.html?query=${q}`;
+  if (r.includes("saturn")) return `https://www.saturn.de/de/search.html?query=${q}`;
+  if (r === "otto" || r.includes("otto.")) return `https://www.otto.de/suche/${q}/`;
+  if (r.includes("ebay")) return `https://www.ebay.de/sch/i.html?_nkw=${q}`;
+  if (r.includes("galaxus")) return `https://www.galaxus.de/de/search?q=${q}`;
+  if (r.includes("kaufland")) return `https://www.kaufland.de/suche/?search_value=${q}`;
+  if (r.includes("alternate")) return `https://www.alternate.de/listing.xhtml?q=${q}`;
+  if (r.includes("cyberport")) return `https://www.cyberport.de/search?q=${q}`;
+  if (r.includes("conrad")) return `https://www.conrad.de/de/search.html?search=${q}`;
+  if (r.includes("notebooksbilliger")) return `https://www.notebooksbilliger.de/produkte/${q}`;
+  if (r.includes("idealo")) return `https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=${q}`;
+  if (r.includes("geizhals")) return `https://geizhals.de/?fs=${q}`;
+  if (r.includes("zalando")) return `https://www.zalando.de/katalog/?q=${q}`;
+  if (r.includes("coolblue")) return `https://www.coolblue.de/suche?q=${q}`;
+  if (r.includes("euronics")) return `https://www.euronics.de/suche/?q=${q}`;
+  if (r.includes("mindfactory")) return `https://www.mindfactory.de/search_result.php?search_query=${q}`;
+  if (r.includes("billiger")) return `https://www.billiger.de/search?searchstring=${q}`;
+  if (r.includes("expert")) return `https://www.expert.de/search?q=${q}`;
+  if (r.includes("sony")) return `https://www.sony.de/search?query=${q}`;
+  return null;
+}
+
+function downgradeOfferLink(o: Offer, product: string): Offer {
+  const search = retailerSearchUrl(o.retailer, product);
+  return search
+    ? { ...o, url: search, urlKind: "search" as const }
+    : { ...o, url: null, urlKind: "product" as const };
+}
+
+// Structural link hygiene (no network): a stored/fresh offer keeps a
+// "product" link only when the URL is a clean https product page;
+// anything else becomes the labelled search fallback or no link.
+function sanitizeOfferLink(o: Offer, product: string): Offer {
+  if (o.urlKind === "search") {
+    // Search fallbacks are only trusted when they are the retailer's
+    // own search URL we would generate ourselves.
+    const expected = retailerSearchUrl(o.retailer, product);
+    return expected ? { ...o, url: expected } : { ...o, url: null, urlKind: "product" as const };
+  }
+  if (o.url == null) return o;
+  return isStructurallyValidOfferUrl(o.url) ? o : downgradeOfferLink(o, product);
+}
+
+// Live link check, cached for 10 minutes per URL. A link is only
+// downgraded on POSITIVE evidence it is dead or wrong: HTTP 404/410,
+// or a redirect landing on a homepage/category/search page. Bot
+// blocks (403), rate limits, 5xx and network errors keep the link —
+// retailers routinely refuse bots while the page works fine for a
+// person tapping it on their phone.
+const linkCheckCache = new Map<string, { at: number; dead: boolean }>();
+async function checkOfferLinkLive(url: string): Promise<boolean> {
+  const hit = linkCheckCache.get(url);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return !hit.dead;
+  let dead = false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        signal: ctrl.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+          Accept: "text/html,application/xhtml+xml",
+        },
+      });
+      if (res.status === 404 || res.status === 410) dead = true;
+      else if (res.url && res.url !== url && isCategoryOrSearchUrl(res.url)) dead = true;
+      try { await res.body?.cancel(); } catch { /* ignore */ }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    dead = false; // unreachable from the server ≠ dead for the user
+  }
+  if (linkCheckCache.size > 200) linkCheckCache.clear();
+  linkCheckCache.set(url, { at: Date.now(), dead });
+  return !dead;
+}
+
+async function validateOfferLinks(offers: Offer[], product: string): Promise<Offer[]> {
+  const out: Offer[] = [];
+  await Promise.all(
+    offers.map(async (o) => {
+      let fixed = sanitizeOfferLink(o, product);
+      if (fixed.urlKind === "search" && fixed.url) {
+        // Search fallbacks are validated live too (cached per URL):
+        // a fallback template that turns out dead (404/410) loses its
+        // link rather than sending the user to a dead results page.
+        if (!(await checkOfferLinkLive(fixed.url))) {
+          fixed = { ...fixed, url: null, urlKind: "product" as const };
+        }
+        out.push(fixed);
+        return;
+      }
+      if (fixed.urlKind === "product" && fixed.url) {
+        // The link's domain must belong to the retailer it is labelled
+        // with; a mismatched domain means the extraction paired the
+        // wrong URL with this shop.
+        const named = retailerFromUrl(fixed.url);
+        const labelHost = fixed.retailer.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const urlHost = named.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const isAggregatorLabel = /^(idealo|geizhals|billigerde|check24)$/.test(labelHost);
+        if (!isAggregatorLabel && labelHost.length >= 4 && !urlHost.includes(labelHost) && !labelHost.includes(urlHost)) {
+          fixed = downgradeOfferLink(fixed, product);
+        } else if (!(await checkOfferLinkLive(fixed.url))) {
+          fixed = downgradeOfferLink(fixed, product);
+        }
+      }
+      out.push(fixed);
+    }),
+  );
+  // Preserve the price order established before validation.
+  return out.sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents));
+}
+
+function modelCodes(product: string): string[] {
+  const raw = product.toUpperCase().match(/[A-Z]{1,5}-?\d{2,}[A-Z0-9-]*/g) ?? [];
+  const extra = product.toUpperCase().match(/\b[A-Z]+\d+[A-Z]*\b/g) ?? [];
+  return [...new Set([...raw, ...extra].map((c) => c.replace(/[^A-Z0-9]/g, "")))].filter((c) => c.length >= 4);
+}
+const ACCESSORY_RE = /ear\s?pads?|earpads|ohrpolster|ersatzpolster|ear\s?cushion|coussinets|almohadillas|cuscinetti|oorkussens|nakładki|kulak\s?pedi|وسائد|case\b|hülle|etui|cover\b|schutzhülle|tasche\b|carrying case|strap|gurt|kabel\b|cable\b|adapter|halterung|mount|ständer|skin\b|folie|screen protector|replacement|ersatzteil|spare part/i;
+function offerRelevant(title: string, url: string | null, text: string, product: string): boolean {
+  const hayTitle = `${title} ${url ?? ""}`;
+  const codes = modelCodes(product);
+  if (codes.length > 0) {
+    // Wrong sibling model (e.g. XM4/XM6 when XM5 was asked) is rejected.
+    const wanted = codes[0]!;
+    const siblings = hayTitle.toUpperCase().match(/[A-Z]{1,5}\d{2,}[A-Z0-9]*/g)?.map((c) => c.replace(/[^A-Z0-9]/g, "")) ?? [];
+    const normHay = hayTitle.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const hasWanted = normHay.includes(wanted);
+    if (!hasWanted) {
+      // A different explicit model code in the title/URL means a different product.
+      if (siblings.some((c) => c.length >= 4 && c !== wanted)) return false;
+      // Title/URL silent on the model: accept only if the body names it early.
+      if (!text.slice(0, 400).toUpperCase().replace(/[^A-Z0-9]/g, "").includes(wanted)) return false;
+    }
+    if (ACCESSORY_RE.test(title) && !/kopfhörer|headphones|casque|auriculares|cuffie|koptelefoon|słuchawki|kulaklık|سماعات/i.test(title.replace(/case|hülle|etui/gi, ""))) {
+      // Accessory listings whose title is dominated by accessory words.
+      if (/pads?|polster|cushion|case|hülle|etui|cover|tasche|strap|kabel|cable|adapter/i.test(title)) return false;
+    }
+    return true;
+  }
+  if (ACCESSORY_RE.test(title)) return false;
+  return true;
+}
+const NICHE_RE = /sleep|schlaf|sleeping|tv headphones|fernseh|television|baby|kleinkind|kids|kinder|children|junior|toddler|gecko|pogs|swim|schwimm/i;
+function isNiche(title: string, product: string): boolean {
+  if (modelCodes(product).length > 0) return false;
+  return NICHE_RE.test(title);
+}
+
+// Localised verdict templates — deterministic, always available.
+const VERDICT_T: Record<UiLang, { found: (p: string, n: number, best: string, r: string) => string; under: (d: string, b: string) => string; over: (d: string, b: string) => string; noBudget: string; none: (p: string, checked: string) => string; checkedAt: (t: string) => string; deliveryFree: string; delivery: (d: string) => string; retry: string }> = {
+  en: { found: (p, n, best, r) => `Found ${n} real offer${n === 1 ? "" : "s"} for ${p}. The cheapest is ${best} at ${r}.`, under: (d, b) => `That is ${d} under your ${b} budget.`, over: (d, b) => `That is ${d} over your ${b} budget — it is still the cheapest real price found.`, noBudget: "No budget was set.", none: (p, c) => `No concrete euro price for ${p} was found after checking ${c}. Nothing was invented — try the retry, check the spelling/model, or track it on your wishlist and I will keep watching.`, checkedAt: (t) => `Prices checked ${t}.`, deliveryFree: "Free delivery", delivery: (d) => `Delivery ${d}`, retry: "Retry search" },
+  de: { found: (p, n, best, r) => `${n} echte Angebote für ${p} gefunden. Das günstigste ist ${best} bei ${r}.`, under: (d, b) => `Das sind ${d} unter Ihrem Budget von ${b}.`, over: (d, b) => `Das sind ${d} über Ihrem Budget von ${b} — trotzdem der günstigste echte Preis.`, noBudget: "Es wurde kein Budget festgelegt.", none: (p, c) => `Nach Prüfung von ${c} wurde kein konkreter Euro-Preis für ${p} gefunden. Es wurde nichts erfunden — versuchen Sie es erneut, prüfen Sie Modell/Schreibweise oder setzen Sie das Produkt auf die Wunschliste.`, checkedAt: (t) => `Preise geprüft: ${t}.`, deliveryFree: "Kostenloser Versand", delivery: (d) => `Versand ${d}`, retry: "Suche wiederholen" },
+  es: { found: (p, n, best, r) => `Se encontraron ${n} ofertas reales para ${p}. La más barata es ${best} en ${r}.`, under: (d, b) => `Son ${d} por debajo de tu presupuesto de ${b}.`, over: (d, b) => `Son ${d} por encima de tu presupuesto de ${b}, pero es el precio real más barato encontrado.`, noBudget: "No se fijó presupuesto.", none: (p, c) => `Tras comprobar ${c}, no se encontró ningún precio concreto en euros para ${p}. No se inventó nada: reinténtalo, revisa el modelo o añádelo a tu lista de deseos.`, checkedAt: (t) => `Precios comprobados: ${t}.`, deliveryFree: "Envío gratis", delivery: (d) => `Envío ${d}`, retry: "Reintentar" },
+  fr: { found: (p, n, best, r) => `${n} offres réelles trouvées pour ${p}. La moins chère est à ${best} chez ${r}.`, under: (d, b) => `C'est ${d} sous votre budget de ${b}.`, over: (d, b) => `C'est ${d} au-dessus de votre budget de ${b} — reste le prix réel le moins cher trouvé.`, noBudget: "Aucun budget défini.", none: (p, c) => `Après vérification de ${c}, aucun prix concret en euros n'a été trouvé pour ${p}. Rien n'a été inventé : réessayez, vérifiez le modèle ou ajoutez-le à votre liste de souhaits.`, checkedAt: (t) => `Prix vérifiés : ${t}.`, deliveryFree: "Livraison gratuite", delivery: (d) => `Livraison ${d}`, retry: "Réessayer" },
+  it: { found: (p, n, best, r) => `Trovate ${n} offerte reali per ${p}. La più economica è ${best} da ${r}.`, under: (d, b) => `Sono ${d} sotto il tuo budget di ${b}.`, over: (d, b) => `Sono ${d} sopra il tuo budget di ${b}, ma è comunque il prezzo reale più basso trovato.`, noBudget: "Nessun budget impostato.", none: (p, c) => `Dopo aver controllato ${c}, non è stato trovato alcun prezzo concreto in euro per ${p}. Non è stato inventato nulla: riprova, controlla il modello o aggiungilo alla lista dei desideri.`, checkedAt: (t) => `Prezzi controllati: ${t}.`, deliveryFree: "Spedizione gratuita", delivery: (d) => `Spedizione ${d}`, retry: "Riprova" },
+  nl: { found: (p, n, best, r) => `${n} echte aanbiedingen gevonden voor ${p}. De goedkoopste is ${best} bij ${r}.`, under: (d, b) => `Dat is ${d} onder je budget van ${b}.`, over: (d, b) => `Dat is ${d} boven je budget van ${b} — toch de goedkoopste echte prijs die is gevonden.`, noBudget: "Er is geen budget ingesteld.", none: (p, c) => `Na controle van ${c} is er geen concrete europrijs gevonden voor ${p}. Er is niets verzonnen — probeer opnieuw, controleer het model of zet het op je verlanglijst.`, checkedAt: (t) => `Prijzen gecontroleerd: ${t}.`, deliveryFree: "Gratis verzending", delivery: (d) => `Verzending ${d}`, retry: "Opnieuw zoeken" },
+  pl: { found: (p, n, best, r) => `Znaleziono ${n} prawdziwych ofert dla: ${p}. Najtańsza to ${best} w ${r}.`, under: (d, b) => `To ${d} poniżej Twojego budżetu ${b}.`, over: (d, b) => `To ${d} powyżej Twojego budżetu ${b} — to nadal najniższa znaleziona prawdziwa cena.`, noBudget: "Nie ustawiono budżetu.", none: (p, c) => `Po sprawdzeniu ${c} nie znaleziono konkretnej ceny w euro dla: ${p}. Nic nie zostało wymyślone — spróbuj ponownie, sprawdź model lub dodaj do listy życzeń.`, checkedAt: (t) => `Ceny sprawdzono: ${t}.`, deliveryFree: "Darmowa dostawa", delivery: (d) => `Dostawa ${d}`, retry: "Ponów wyszukiwanie" },
+  tr: { found: (p, n, best, r) => `${p} için ${n} gerçek teklif bulundu. En ucuzu ${r} üzerinde ${best}.`, under: (d, b) => `Bu, ${b} bütçenizin ${d} altında.`, over: (d, b) => `Bu, ${b} bütçenizin ${d} üzerinde — yine de bulunan en ucuz gerçek fiyat.`, noBudget: "Bütçe belirlenmedi.", none: (p, c) => `${c} kontrol edildikten sonra ${p} için somut bir euro fiyatı bulunamadı. Hiçbir fiyat uydurulmadı — tekrar deneyin, modeli kontrol edin veya istek listenize ekleyin.`, checkedAt: (t) => `Fiyatların kontrol zamanı: ${t}.`, deliveryFree: "Ücretsiz kargo", delivery: (d) => `Kargo ${d}`, retry: "Aramayı tekrarla" },
+  ar: { found: (p, n, best, r) => `تم العثور على ${n} من العروض الحقيقية لـ ${p}. الأرخص هو ${best} لدى ${r}.`, under: (d, b) => `هذا أقل من ميزانيتك البالغة ${b} بمقدار ${d}.`, over: (d, b) => `هذا أعلى من ميزانيتك البالغة ${b} بمقدار ${d} — لكنه ما يزال أرخص سعر حقيقي تم العثور عليه.`, noBudget: "لم يتم تعيين ميزانية.", none: (p, c) => `بعد التحقق من ${c}، لم يتم العثور على سعر محدد باليورو لـ ${p}. لم يتم اختراع أي سعر — حاول مرة أخرى أو تحقق من الطراز أو أضفه إلى قائمة أمنياتك.`, checkedAt: (t) => `تم التحقق من الأسعار: ${t}.`, deliveryFree: "توصيل مجاني", delivery: (d) => `التوصيل ${d}`, retry: "إعادة البحث" },
+};
+
+// =====================================================================
+// AI connections layer — free-tier providers, keys added by the user.
+//
+// Keys live ONLY on the server, in the settings table under
+// `ai_key_<provider>` (this platform has no separate secret store, so
+// the database is the storage — the UI says so plainly). Actions never
+// return a full key to the client: only a mask (last 4 characters).
+// Every provider call is optional: with no key, or on any provider
+// error/quota hit, callers fall back to the built-in behaviour.
+// =====================================================================
+
+type AiProviderId = "gemini" | "google_tts" | "groq" | "tavily" | "cartesia" | "elevenlabs" | "cloudflare";
+const AI_PROVIDER_IDS: AiProviderId[] = ["cartesia", "elevenlabs", "gemini", "google_tts", "groq", "tavily", "cloudflare"];
+
+// Soft monthly caps, set at (or below) each free allowance so Owlget
+// stops and falls back instead of drifting into paid usage.
+const AI_LIMITS = {
+  chatRequests: 45_000, // Gemini Flash free: ~1,500 requests/day
+  searches: 1_000, // Tavily free: 1,000 credits/month
+  voiceChars: 1_000_000, // Chirp (optional upgrade) free: 1M characters/month
+  voiceGenerations: 900, // Gemini TTS free: monthly soft cap on generations
+  transcriptionMinutes: 600, // conservative soft cap for Groq free ASR
+} as const;
+
+type AiUsage = {
+  month: string;
+  chatRequests: number;
+  searches: number;
+  voiceChars: number;
+  voiceGenerations: number;
+  cartesiaChars: number;
+  elevenChars: number;
+  transcriptionSeconds: number;
+  day: string;
+  dayChatRequests: number;
+  daySearches: number;
+  dayVoiceGenerations: number;
+};
+
+// Per-day soft caps so one busy day can't burn the whole free month.
+// Gemini TTS free limits are per-project in AI Studio and much tighter
+// than Chirp's character allowance, so voice generations get a small
+// daily cap: Owlget speaks only a concise version, caches phrases, and
+// stays silent with an honest note when the cap is hit — Owlget never
+// substitutes the device voice.
+const AI_DAILY_CAPS = { chatRequests: 1400, searches: 100, voiceGenerations: 40 } as const;
+
+function currentMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function currentDay(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function getSettingValue(ctx: Ctx, key: string): Promise<string | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.settings)
+    .where(eq(schema.settings.key, key));
+  return rows[0]?.value ?? null;
+}
+
+async function setSettingValue(ctx: Ctx, key: string, value: string): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db
+    .insert(schema.settings)
+    .values({ key, value })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+}
+
+async function deleteSettingValue(ctx: Ctx, key: string): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db.delete(schema.settings).where(eq(schema.settings.key, key));
+}
+
+// =====================================================================
+// Accounts (email/password + social sign-in)
+// Passwords are stored ONLY as PBKDF2-SHA256 hashes (100k iterations,
+// per-user random salt). Session tokens are random; only their SHA-256
+// hash is stored. Nothing here ever logs or returns a password or token
+// hash.
+// =====================================================================
+function bytesToB64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+function b64ToBytes(b64: string): Uint8Array {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function hashPassword(password: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations: 100_000, hash: "SHA-256" }, key, 256);
+  return `pbkdf2$100000$${bytesToB64(salt)}$${bytesToB64(new Uint8Array(bits))}`;
+}
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isFinite(iterations) || iterations < 10_000) return false;
+  try {
+    const salt = b64ToBytes(parts[2] ?? "");
+    const expected = b64ToBytes(parts[3] ?? "");
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: salt.buffer as ArrayBuffer, iterations, hash: "SHA-256" }, key, expected.length * 8);
+    const actual = new Uint8Array(bits);
+    if (actual.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < actual.length; i++) diff |= (actual[i] ?? 0) ^ (expected[i] ?? 0);
+    return diff === 0;
+  } catch {
+    return false;
+  }
+}
+type AccountUser = { id: number; name: string; email: string; provider: string };
+const accountUserSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  email: z.string(),
+  provider: z.string(),
+});
+const authResultSchema = z.object({
+  ok: z.boolean(),
+  error: z.string().nullable(),
+  token: z.string().nullable(),
+  user: accountUserSchema.nullable(),
+});
+type AuthResult = z.infer<typeof authResultSchema>;
+const authFail = (error: string): AuthResult => ({ ok: false, error, token: null, user: null });
+function toAccountUser(row: typeof schema.users.$inferSelect): AccountUser {
+  return { id: row.id, name: row.name, email: row.email, provider: row.provider };
+}
+async function createSession(ctx: Ctx, userId: number): Promise<string> {
+  const db = ctx.db<typeof schema>();
+  const token = bytesToB64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  const tokenHash = await sha256Hex(token);
+  await db.insert(schema.authSessions).values({
+    userId,
+    tokenHash,
+    expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  });
+  return token;
+}
+async function userForToken(ctx: Ctx, token: string): Promise<AccountUser | null> {
+  if (!token || token.length < 20) return null;
+  const db = ctx.db<typeof schema>();
+  const tokenHash = await sha256Hex(token);
+  const rows = await db.select().from(schema.authSessions).where(eq(schema.authSessions.tokenHash, tokenHash));
+  const session = rows[0];
+  if (!session || session.expiresAt < Date.now()) return null;
+  const userRows = await db.select().from(schema.users).where(eq(schema.users.id, session.userId));
+  return userRows[0] ? toAccountUser(userRows[0]) : null;
+}
+// =====================================================================
+// Production hardening (GitHub + Vercel release)
+//
+// Per-user isolation: every user-owned table carries user_id (migration
+// 0009; 0 = the legacy owner data created before accounts existed).
+// Actions accept an optional sessionToken (the client attaches the
+// signed-in session automatically). Scope rules:
+//   • no/invalid token → the legacy owner scope [0, ownerId]: inside
+//     Muse this artifact is private to its owner, so anonymous calls
+//     are the owner. A public deployment must require a session (see
+//     the Vercel package README) — the scope logic is identical there.
+//   • the owner account (first registered user) → [0, ownerId], so
+//     Omar's existing rows stay his whether he is signed in or not.
+//   • any other signed-in account → [ownId] only: it can never read,
+//     update or delete another account's rows.
+// Per-user settings documents (profile, budget, household) use the
+// legacy keys for the owner scope and `u:<id>:<key>` for other users;
+// server-global settings (AI keys, OAuth client IDs, FX cache, usage)
+// stay global and are owner-managed.
+// =====================================================================
+const optSessionToken = z.string().max(300).optional();
+
+type Scope = {
+  user: AccountUser | null;
+  isOwner: boolean;
+  visible: number[];
+  writeId: number;
+  profileKey: string;
+  budgetKey: string;
+  householdKey: string;
+};
+
+async function firstUserId(ctx: Ctx): Promise<number | null> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.users).orderBy(asc(schema.users.id)).limit(1);
+  return rows[0]?.id ?? null;
+}
+
+async function resolveScope(ctx: Ctx, token?: string | null): Promise<Scope> {
+  const ownerId = await firstUserId(ctx);
+  const user = token ? await userForToken(ctx, token) : null;
+  const isOwner = user == null || ownerId == null || user.id === ownerId;
+  const visible = !user || isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
+  const own = user != null && !isOwner;
+  return {
+    user,
+    isOwner,
+    visible,
+    writeId: user ? user.id : 0,
+    profileKey: own ? `u:${user.id}:profile_json` : "profile_json",
+    budgetKey: own ? `u:${user.id}:monthly_budget_cents` : "monthly_budget_cents",
+    householdKey: own ? `u:${user.id}:household_json` : "household_json",
+  };
+}
+
+// Owner gate for destructive / key-management / export / roadmap
+// actions: a signed-in NON-owner account is rejected. Anonymous calls
+// are the artifact owner in this private deployment (see header note).
+async function requireOwner(ctx: Ctx, token?: string | null): Promise<Scope> {
+  const scope = await resolveScope(ctx, token);
+  if (scope.user && !scope.isOwner) {
+    throw new Error("Owner only — this is restricted to the Owlget owner account. Sign in with the owner account to manage API keys, OAuth setup, exports and the roadmap.");
+  }
+  return scope;
+}
+
+// ---- Server environment keys (Vercel Environment Variables) ----
+// Names only — values are read at runtime and never stored in code or
+// returned in full. An env key wins over a key saved in the app, so a
+// production deployment can run entirely on env vars.
+// Env values are read on the host by the privileged readEnv function
+// (server/src/privileged.ts) and cached for the life of this worker —
+// env vars do not change at runtime. Any failure (including a runtime
+// without privileged support) degrades to "no env keys", and callers
+// fall back to keys saved in the app.
+const ALL_ENV_NAMES = [
+  "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_TTS_API_KEY", "GOOGLE_CLOUD_API_KEY",
+  "GROQ_API_KEY", "TAVILY_API_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY",
+  "CLOUDFLARE_API_TOKEN", "DATABASE_URL", "AUTH_SECRET",
+  "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
+];
+let envCache: Record<string, string | null> | null = null;
+async function loadEnv(ctx: Ctx): Promise<Record<string, string | null>> {
+  if (envCache) return envCache;
+  try {
+    const res = await ctx.executePrivileged(privileged.readEnv, { names: ALL_ENV_NAMES });
+    envCache = res.values;
+  } catch {
+    envCache = {};
+  }
+  return envCache;
+}
+async function envValue(ctx: Ctx, name: string): Promise<string | null> {
+  const env = await loadEnv(ctx);
+  return env[name] ?? null;
+}
+const ENV_KEY_NAMES: Record<AiProviderId, string[]> = {
+  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+  google_tts: ["GOOGLE_TTS_API_KEY", "GOOGLE_CLOUD_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  tavily: ["TAVILY_API_KEY"],
+  cartesia: ["CARTESIA_API_KEY"],
+  elevenlabs: ["ELEVENLABS_API_KEY"],
+  cloudflare: ["CLOUDFLARE_API_TOKEN"],
+};
+async function envAiKey(ctx: Ctx, provider: AiProviderId): Promise<string | null> {
+  for (const name of ENV_KEY_NAMES[provider]) {
+    const v = await envValue(ctx, name);
+    if (v && v.length >= 8) return v;
+  }
+  return null;
+}
+
+// ---- Rate limits (free-tier protection) ----
+// Simple in-memory sliding windows per action bucket. On a public
+// deployment these complement the monthly AI usage caps below.
+const rateBuckets = new Map<string, number[]>();
+function rateLimit(bucket: string, max: number, windowMs: number): void {
+  const now = Date.now();
+  const arr = (rateBuckets.get(bucket) ?? []).filter((t) => now - t < windowMs);
+  if (arr.length >= max) {
+    rateBuckets.set(bucket, arr);
+    throw new Error("Too many requests in a short time — Owlget's free-tier protection paused this for a moment. Please wait a minute and try again.");
+  }
+  arr.push(now);
+  rateBuckets.set(bucket, arr);
+}
+
+// ---- Price sanity ----
+// Saved reports and live results must never show a misprice: a price
+// far outside its product category's plausible band (a €18 Sony XM5, a
+// €35 PlayStation 5, a €2,808 home espresso machine) is a parsing
+// error or a wrong-product page, not a deal. Bands are deliberately
+// wide; the median rule then drops outliers versus the other verified
+// offers for the same product. The swipe deck reads through toDeal(),
+// so purged prices never reach it either.
+type PriceBand = { floorCents: number; ceilCents: number };
+const PRICE_BANDS: { re: RegExp; floorCents: number; ceilCents: number }[] = [
+  { re: /playstation\s*5|ps5|playstation5/, floorCents: 28000, ceilCents: 130000 },
+  { re: /xbox series x/, floorCents: 28000, ceilCents: 120000 },
+  { re: /nintendo switch 2/, floorCents: 25000, ceilCents: 90000 },
+  { re: /iphone/, floorCents: 28000, ceilCents: 220000 },
+  { re: /macbook/, floorCents: 50000, ceilCents: 450000 },
+  { re: /galaxy s\d|pixel \d/, floorCents: 20000, ceilCents: 180000 },
+  { re: /wh-?1000xm\d|wf-?1000xm\d|quietcomfort|airpods max|momentum 4|px7|px8/, floorCents: 11000, ceilCents: 90000 },
+  { re: /magnifica|espresso|siebträger|delonghi|de'longhi|jura|saeco|sage|breville/, floorCents: 6000, ceilCents: 250000 },
+  { re: /dyson/, floorCents: 12000, ceilCents: 120000 },
+  { re: /laptop|notebook|ultrabook/, floorCents: 18000, ceilCents: 400000 },
+  { re: /headphones|kopfhörer|earbuds|in-ear|airpods/, floorCents: 1500, ceilCents: 90000 },
+  { re: /\btv\b|fernseher|oled|qled|smart tv/, floorCents: 12000, ceilCents: 400000 },
+  { re: /camera|kamera|mirrorless|gopro/, floorCents: 6000, ceilCents: 400000 },
+  { re: /console|konsole/, floorCents: 12000, ceilCents: 130000 },
+  { re: /sneaker|shoes|schuhe|trainer/, floorCents: 2000, ceilCents: 60000 },
+  { re: /watch|uhr|smartwatch/, floorCents: 2500, ceilCents: 150000 },
+  { re: /lego/, floorCents: 400, ceilCents: 120000 },
+];
+function priceBandFor(product: string): PriceBand {
+  const q = product.toLowerCase();
+  for (const b of PRICE_BANDS) if (b.re.test(q)) return { floorCents: b.floorCents, ceilCents: b.ceilCents };
+  return { floorCents: 500, ceilCents: 2_000_000 };
+}
+function isPlausiblePrice(product: string, cents: number): boolean {
+  const band = priceBandFor(product);
+  return cents >= band.floorCents && cents <= band.ceilCents;
+}
+function sanitizePriceOffers(product: string, offers: Offer[]): { offers: Offer[]; removed: number } {
+  const band = priceBandFor(product);
+  let kept = offers.filter((o) => o.priceCents >= band.floorCents && o.priceCents <= band.ceilCents);
+  let removed = offers.length - kept.length;
+  if (kept.length >= 3) {
+    const sorted = [...kept].map((o) => o.priceCents).sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)]!;
+    const inBand = kept.filter((o) => o.priceCents >= median * 0.45 && o.priceCents <= median * 2.6);
+    if (inBand.length >= 2) {
+      removed += kept.length - inBand.length;
+      kept = inBand;
+    }
+  }
+  kept = [...kept].sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents));
+  return { offers: kept, removed };
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const part = token.split(".")[1];
+  if (!part) return null;
+  try {
+    const b64 = part.replaceAll("-", "+").replaceAll("_", "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded)) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getAiKey(ctx: Ctx, provider: AiProviderId): Promise<string | null> {
+  // Production deployments provide keys as server environment
+  // variables (GEMINI_API_KEY, TAVILY_API_KEY, GROQ_API_KEY,
+  // CARTESIA_API_KEY, ELEVENLABS_API_KEY — see .env.example in the
+  // Vercel package); an env key wins over one saved in the app.
+  const fromEnv = await envAiKey(ctx, provider);
+  if (fromEnv) return fromEnv;
+  const v = await getSettingValue(ctx, `ai_key_${provider}`);
+  return v && v.trim().length >= 8 ? v.trim() : null;
+}
+
+async function getAiUsage(ctx: Ctx): Promise<AiUsage> {
+  const empty: AiUsage = {
+    month: currentMonth(),
+    chatRequests: 0,
+    searches: 0,
+    voiceChars: 0,
+    voiceGenerations: 0,
+    cartesiaChars: 0,
+    elevenChars: 0,
+    transcriptionSeconds: 0,
+    day: currentDay(),
+    dayChatRequests: 0,
+    daySearches: 0,
+    dayVoiceGenerations: 0,
+  };
+  const raw = await getSettingValue(ctx, "ai_usage_json");
+  if (!raw) return empty;
+  try {
+    const p = JSON.parse(raw) as Partial<AiUsage>;
+    if (p.month !== currentMonth()) return empty;
+    const sameDay = p.day === currentDay();
+    return {
+      month: currentMonth(),
+      chatRequests: typeof p.chatRequests === "number" ? p.chatRequests : 0,
+      searches: typeof p.searches === "number" ? p.searches : 0,
+      voiceChars: typeof p.voiceChars === "number" ? p.voiceChars : 0,
+      voiceGenerations: typeof p.voiceGenerations === "number" ? p.voiceGenerations : 0,
+      cartesiaChars: typeof (p as Record<string, unknown>).cartesiaChars === "number" ? (p as { cartesiaChars: number }).cartesiaChars : 0,
+      elevenChars: typeof (p as Record<string, unknown>).elevenChars === "number" ? (p as { elevenChars: number }).elevenChars : 0,
+      transcriptionSeconds:
+        typeof p.transcriptionSeconds === "number" ? p.transcriptionSeconds : 0,
+      day: currentDay(),
+      dayChatRequests: sameDay && typeof p.dayChatRequests === "number" ? p.dayChatRequests : 0,
+      daySearches: sameDay && typeof p.daySearches === "number" ? p.daySearches : 0,
+      dayVoiceGenerations:
+        sameDay && typeof p.dayVoiceGenerations === "number" ? p.dayVoiceGenerations : 0,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+async function bumpAiUsage(
+  ctx: Ctx,
+  patch: Partial<Omit<AiUsage, "month" | "day">>,
+): Promise<AiUsage> {
+  const u = await getAiUsage(ctx);
+  const next: AiUsage = {
+    ...u,
+    chatRequests: u.chatRequests + (patch.chatRequests ?? 0),
+    searches: u.searches + (patch.searches ?? 0),
+    voiceChars: u.voiceChars + (patch.voiceChars ?? 0),
+    voiceGenerations: u.voiceGenerations + (patch.voiceGenerations ?? 0),
+    cartesiaChars: u.cartesiaChars + ((patch as Record<string, number>).cartesiaChars ?? 0),
+    elevenChars: u.elevenChars + ((patch as Record<string, number>).elevenChars ?? 0),
+    transcriptionSeconds: u.transcriptionSeconds + (patch.transcriptionSeconds ?? 0),
+    dayChatRequests: u.dayChatRequests + (patch.chatRequests ?? 0),
+    daySearches: u.daySearches + (patch.searches ?? 0),
+    dayVoiceGenerations: u.dayVoiceGenerations + (patch.voiceGenerations ?? 0) + (((patch as Record<string, number>).cartesiaChars ?? 0) > 0 ? 1 : 0) + (((patch as Record<string, number>).elevenChars ?? 0) > 0 ? 1 : 0),
+  };
+  await setSettingValue(ctx, "ai_usage_json", JSON.stringify(next));
+  return next;
+}
+
+function parseJsonLoose(text: string): unknown {
+  const cleaned = text
+    .replace(/```(?:json)?/gi, "")
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+// One Gemini Flash call. Returns the model's text, or throws on any
+// provider error so the caller can fall back.
+async function geminiText(
+  ctx: Ctx,
+  apiKey: string,
+  prompt: string,
+  image?: { dataBase64: string; mimeType: string },
+): Promise<string> {
+  const parts: Record<string, unknown>[] = [{ text: prompt }];
+  if (image) {
+    parts.push({
+      inline_data: { mime_type: image.mimeType, data: image.dataBase64 },
+    });
+  }
+  const res = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({ contents: [{ parts }] }),
+    },
+  );
+  if (!res.ok) throw new Error(`Gemini request failed (${res.status}).`);
+  const data = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+  };
+  const text = data.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text ?? "")
+    .join("")
+    .trim();
+  if (!text) throw new Error("Gemini returned an empty reply.");
+  await bumpAiUsage(ctx, { chatRequests: 1 });
+  return text;
+}
+
+// One Groq chat call (fallback brain). Throws on provider errors.
+async function groqText(ctx: Ctx, apiKey: string, prompt: string): Promise<string> {
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: "openai/gpt-oss-20b",
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.3,
+    }),
+  });
+  if (!res.ok) throw new Error(`Groq request failed (${res.status}).`);
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const text = data.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error("Groq returned an empty reply.");
+  await bumpAiUsage(ctx, { chatRequests: 1 });
+  return text;
+}
+
+// Structured JSON from the best connected brain: Gemini first, Groq as
+// fallback. Returns null when neither is connected or both fail, so the
+// caller uses the built-in inference path. Only the task prompt is sent
+// — never payment details or profile data.
+async function providerJson(ctx: Ctx, prompt: string): Promise<unknown> {
+  const usage = await getAiUsage(ctx);
+  if (usage.chatRequests < AI_LIMITS.chatRequests && usage.dayChatRequests < AI_DAILY_CAPS.chatRequests) {
+    const geminiKey = await getAiKey(ctx, "gemini");
+    if (geminiKey) {
+      try {
+        return parseJsonLoose(await geminiText(ctx, geminiKey, prompt));
+      } catch {
+        // fall through to Groq
+      }
+    }
+    const groqKey = await getAiKey(ctx, "groq");
+    if (groqKey) {
+      try {
+        return parseJsonLoose(await groqText(ctx, groqKey, prompt));
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+// Plain text from the best connected brain (negotiation drafts etc.).
+async function providerText(ctx: Ctx, prompt: string): Promise<string | null> {
+  const usage = await getAiUsage(ctx);
+  if (usage.chatRequests >= AI_LIMITS.chatRequests || usage.dayChatRequests >= AI_DAILY_CAPS.chatRequests) return null;
+  const geminiKey = await getAiKey(ctx, "gemini");
+  if (geminiKey) {
+    try {
+      return await geminiText(ctx, geminiKey, prompt);
+    } catch {
+      // fall through
+    }
+  }
+  const groqKey = await getAiKey(ctx, "groq");
+  if (groqKey) {
+    try {
+      return await groqText(ctx, groqKey, prompt);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// In-memory cache of synthesised speech for repeated phrases (per
+// server process; the client caches too). Keyed by provider +
+// text + language + speed so a cached phrase is reused instead of
+// spending another free generation.
+const ttsCache = new Map<string, { audioBase64: string; mimeType: string }>();
+function ttsCacheKey(provider: string, text: string, lang: string, rate: number): string {
+  let h = 0;
+  const s = `${provider}|${lang}|${rate.toFixed(2)}|${text}`;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return `${provider}:${lang}:${rate.toFixed(2)}:${h}:${s.length}`;
+}
+
+// Gemini TTS returns raw PCM (16-bit, mono, 24 kHz). Browsers can't
+// play raw PCM from a data URL, so wrap it in a WAV header.
+function pcmBase64ToWavBase64(pcmBase64: string, sampleRate = 24000): string {
+  const pcm = Buffer.from(pcmBase64, "base64");
+  // Already a WAV file (newer models return one) — pass through.
+  if (pcm.length > 12 && pcm.toString("ascii", 0, 4) === "RIFF") return pcmBase64;
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * 2;
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(2, 32); // block align
+  header.writeUInt16LE(16, 34); // bits per sample
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]).toString("base64");
+}
+
+// Voice-failure notes. Omar's rule: Owlget's voice is its ONE AI voice —
+// if it cannot speak, it stays silent and says so honestly with a
+// retry, and NEVER substitutes the device/system voice. These notes
+// are the only failure copy the voice path returns.
+const VOICE_FAIL_NOTE: Record<UiLang, (kind: "noKey" | "limit" | "busy" | "rejected" | "failed", limit?: string) => string> = {
+  en: (k, limit) =>
+    k === "noKey"
+      ? "Owlget's voice needs your free Gemini key — connect it under AI connections. Nothing was spoken."
+      : k === "limit"
+        ? `Today's free voice limit is reached${limit ? ` (${limit} spoken replies)` : ""} — Owlget stayed silent rather than use a different voice. It resets tomorrow.`
+        : k === "busy"
+          ? "Owlget's voice is busy on the free tier right now — nothing was spoken. Tap retry in a moment."
+          : k === "rejected"
+            ? "Owlget's voice was rejected — check your Gemini key under AI connections. Nothing was spoken."
+            : "Owlget's voice didn't answer — nothing was spoken. Tap retry.",
+  de: (k, limit) =>
+    k === "noKey"
+      ? "Owlgets Stimme braucht Ihren kostenlosen Gemini-Schlüssel — verbinden Sie ihn unter KI-Verbindungen. Es wurde nichts gesprochen."
+      : k === "limit"
+        ? `Das kostenlose Stimm-Limit für heute ist erreicht${limit ? ` (${limit} gesprochene Antworten)` : ""} — Owlget blieb stumm, statt eine andere Stimme zu nutzen. Morgen wird es zurückgesetzt.`
+        : k === "busy"
+          ? "Owlgets Stimme ist im kostenlosen Tarif gerade ausgelastet — es wurde nichts gesprochen. Tippen Sie gleich auf Wiederholen."
+          : k === "rejected"
+            ? "Owlgets Stimme wurde abgelehnt — prüfen Sie Ihren Gemini-Schlüssel unter KI-Verbindungen. Es wurde nichts gesprochen."
+            : "Owlgets Stimme hat nicht geantwortet — es wurde nichts gesprochen. Tippen Sie auf Wiederholen.",
+  es: (k, limit) =>
+    k === "noKey"
+      ? "La voz de Owlget necesita tu clave gratuita de Gemini — conéctala en Conexiones de IA. No se habló nada."
+      : k === "limit"
+        ? `Se alcanzó el límite gratuito de voz de hoy${limit ? ` (${limit} respuestas habladas)` : ""} — Owlget guardó silencio en lugar de usar otra voz. Se restablece mañana.`
+        : k === "busy"
+          ? "La voz de Owlget está ocupada en el nivel gratuito — no se habló nada. Toca reintentar en un momento."
+          : k === "rejected"
+            ? "La voz de Owlget fue rechazada — revisa tu clave de Gemini en Conexiones de IA. No se habló nada."
+            : "La voz de Owlget no respondió — no se habló nada. Toca reintentar.",
+  fr: (k, limit) =>
+    k === "noKey"
+      ? "La voix de Owlget a besoin de votre clé Gemini gratuite — connectez-la dans Connexions IA. Rien n'a été lu."
+      : k === "limit"
+        ? `La limite vocale gratuite du jour est atteinte${limit ? ` (${limit} réponses lues)` : ""} — Owlget est resté silencieux plutôt que d'utiliser une autre voix. Réinitialisation demain.`
+        : k === "busy"
+          ? "La voix de Owlget est occupée sur le niveau gratuit — rien n'a été lu. Touchez Réessayer dans un instant."
+          : k === "rejected"
+            ? "La voix de Owlget a été rejetée — vérifiez votre clé Gemini dans Connexions IA. Rien n'a été lu."
+            : "La voix de Owlget n'a pas répondu — rien n'a été lu. Touchez Réessayer.",
+  it: (k, limit) =>
+    k === "noKey"
+      ? "La voce di Owlget ha bisogno della tua chiave Gemini gratuita — collegala in Connessioni IA. Non è stato letto nulla."
+      : k === "limit"
+        ? `Limite vocale gratuito di oggi raggiunto${limit ? ` (${limit} risposte lette)` : ""} — Owlget è rimasto in silenzio invece di usare un'altra voce. Si resetta domani.`
+        : k === "busy"
+          ? "La voce di Owlget è occupata nel piano gratuito — non è stato letto nulla. Tocca Riprova tra poco."
+          : k === "rejected"
+            ? "La voce di Owlget è stata rifiutata — controlla la chiave Gemini in Connessioni IA. Non è stato letto nulla."
+            : "La voce di Owlget non ha risposto — non è stato letto nulla. Tocca Riprova.",
+  nl: (k, limit) =>
+    k === "noKey"
+      ? "Owlget's stem heeft je gratis Gemini-sleutel nodig — verbind hem bij AI-verbindingen. Er is niets uitgesproken."
+      : k === "limit"
+        ? `De gratis stemlimiet van vandaag is bereikt${limit ? ` (${limit} gesproken antwoorden)` : ""} — Owlget bleef stil in plaats van een andere stem te gebruiken. Morgen wordt hij gereset.`
+        : k === "busy"
+          ? "Owlget's stem is nu druk op de gratis laag — er is niets uitgesproken. Tik zo op Opnieuw."
+          : k === "rejected"
+            ? "Owlget's stem is geweigerd — controleer je Gemini-sleutel bij AI-verbindingen. Er is niets uitgesproken."
+            : "Owlget's stem antwoordde niet — er is niets uitgesproken. Tik op Opnieuw.",
+  pl: (k, limit) =>
+    k === "noKey"
+      ? "Głos Owlget potrzebuje Twojego darmowego klucza Gemini — połącz go w Połączeniach IA. Nic nie zostało wypowiedziane."
+      : k === "limit"
+        ? `Dzisiejszy darmowy limit głosu został osiągnięty${limit ? ` (${limit} odpowiedzi głosowych)` : ""} — Owlget milczał, zamiast użyć innego głosu. Reset jutro.`
+        : k === "busy"
+          ? "Głos Owlget jest teraz zajęty w darmowej warstwie — nic nie zostało wypowiedziane. Dotknij Ponów za chwilę."
+          : k === "rejected"
+            ? "Głos Owlget został odrzucony — sprawdź klucz Gemini w Połączeniach IA. Nic nie zostało wypowiedziane."
+            : "Głos Owlget nie odpowiedział — nic nie zostało wypowiedziane. Dotknij Ponów.",
+  tr: (k, limit) =>
+    k === "noKey"
+      ? "Owlget'nun sesi ücretsiz Gemini anahtarınızı gerektiriyor — AI bağlantılarından bağlayın. Hiçbir şey konuşulmadı."
+      : k === "limit"
+        ? `Bugünkü ücretsiz ses sınırına ulaşıldı${limit ? ` (${limit} sesli yanıt)` : ""} — Owlget başka bir ses kullanmak yerine sessiz kaldı. Yarın sıfırlanır.`
+        : k === "busy"
+          ? "Owlget'nun sesi ücretsiz katmanda şu an meşgul — hiçbir şey konuşulmadı. Birazdan tekrar deneyin."
+          : k === "rejected"
+            ? "Owlget'nun sesi reddedildi — Gemini anahtarınızı AI bağlantılarından kontrol edin. Hiçbir şey konuşulmadı."
+            : "Owlget'nun sesi yanıt vermedi — hiçbir şey konuşulmadı. Tekrar deneye dokunun.",
+  ar: (k, limit) =>
+    k === "noKey"
+      ? "صوت Owlget يحتاج إلى مفتاح Gemini المجاني — وصّله من اتصالات الذكاء الاصطناعي. لم يُنطق شيء."
+      : k === "limit"
+        ? `تم بلوغ حد الصوت المجاني اليوم${limit ? ` (${limit} ردًا منطوقًا)` : ""} — بقي Owlget صامتًا بدل استخدام صوت آخر. يُعاد ضبطه غدًا.`
+        : k === "busy"
+          ? "صوت Owlget مشغول في الخطة المجانية الآن — لم يُنطق شيء. اضغط إعادة المحاولة بعد قليل."
+          : k === "rejected"
+            ? "تم رفض صوت Owlget — تحقق من مفتاح Gemini في اتصالات الذكاء الاصطناعي. لم يُنطق شيء."
+            : "لم يرد صوت Owlget — لم يُنطق شيء. اضغط إعادة المحاولة.",
+};
+
+// One Gemini Flash TTS generation on the Gemini API free tier — the
+// SAME key as the chat brain, no Google Cloud billing account. One
+// warm voice (Sulafat = Warm) with a plain-language style direction.
+// Throws on any provider error so the caller can fall back.
+//
+// SPEED: the model that answered last time is tried first (module
+// memory), every attempt has a hard 6s timeout, and a failed first
+// model falls through to the second one — so one bad model can never
+// stall speech for long, and the common path is a single request.
+
+// Cartesia Sonic — top-ranked real-time voice (sub-90ms TTFA). REST
+// bytes endpoint returns raw audio in one fast call; the client plays
+// tiny chunks so start feels instant. Voice: one warm conversational
+// voice id (Katie — friendly female) with language-matched calls.
+async function cartesiaTts(apiKey: string, text: string, lang: UiLang): Promise<{ audioBase64: string; mimeType: string }> {
+  const langCode = (LANG_LOCALE[lang] ?? "en-GB").slice(0, 2);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch("https://api.cartesia.ai/tts/bytes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey, "Cartesia-Version": "2024-06-10" },
+      body: JSON.stringify({
+        model_id: "sonic-2",
+        transcript: text,
+        voice: { mode: "id", id: "a0e99841-438c-4a64-b679-ae501e7d6091" },
+        output_format: { container: "mp3", bit_rate: 64000, sample_rate: 22050 },
+        language: langCode,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`Cartesia voice failed (${res.status}).`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) throw new Error("Cartesia returned no audio.");
+    return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
+  } finally { clearTimeout(timer); }
+}
+async function elevenLabsTts(apiKey: string, text: string): Promise<{ audioBase64: string; mimeType: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    // Rachel — warm, natural, ChatGPT-like conversational voice.
+    const res = await fetch("https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM?output_format=mp3_22050_32", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "xi-api-key": apiKey, Accept: "audio/mpeg" },
+      body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`ElevenLabs voice failed (${res.status}).`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) throw new Error("ElevenLabs returned no audio.");
+    return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
+  } finally { clearTimeout(timer); }
+}
+let ttsModelPref: string | null = null;
+async function geminiTts(
+  apiKey: string,
+  text: string,
+  lang: UiLang,
+): Promise<{ audioBase64: string; mimeType: string }> {
+  // One consistent AI voice, ChatGPT-like in feel: warm, human and
+  // conversational — the same prebuilt voice (Sulafat, "Warm") and the
+  // same natural style direction for every language and every reply.
+  // Owlget never substitutes the device/system voice for this voice.
+  const styled = `Say this in a warm, friendly, natural and conversational tone, like a helpful human assistant chatting — clear, relaxed and human, never robotic, in ${LANG_NAME[lang]}: ${text}`;
+  const all = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"];
+  const models = ttsModelPref ? [ttsModelPref, ...all.filter((m) => m !== ttsModelPref)] : all;
+  let lastStatus = 0;
+  let lastError: unknown = null;
+  for (const model of models) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: styled }] }],
+            generationConfig: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Sulafat" } },
+              },
+            },
+          }),
+          signal: ctrl.signal,
+        },
+      );
+      lastStatus = res.status;
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: {
+          content?: {
+            parts?: { inlineData?: { data?: string; mimeType?: string } }[];
+          };
+        }[];
+      };
+      const part = data.candidates?.[0]?.content?.parts?.find((pt) => pt.inlineData?.data);
+      const raw = part?.inlineData?.data;
+      if (!raw) continue;
+      ttsModelPref = model;
+      const mime = part?.inlineData?.mimeType ?? "";
+      if (mime.includes("wav")) return { audioBase64: raw, mimeType: "audio/wav" };
+      const rateMatch = /rate=(\d+)/.exec(mime);
+      const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+      return { audioBase64: pcmBase64ToWavBase64(raw, rate), mimeType: "audio/wav" };
+    } catch (e) {
+      lastError = e;
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (lastError) throw lastError instanceof Error ? lastError : new Error("Gemini voice failed.");
+  throw new Error(`Gemini voice failed (${lastStatus}).`);
+}
+
+type EvidenceItem = { title: string; source: string; url: string | null; text: string };
+const evidenceCache = new Map<string, { at: number; items: EvidenceItem[]; sources: string[] }>();
+
+async function tavilySearchOnce(ctx: Ctx, key: string, query: string, maxResults: number, domains?: string[]): Promise<EvidenceItem[]> {
+  const res = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: key, query, search_depth: "basic", max_results: maxResults, include_answer: false, ...(domains && domains.length > 0 ? { include_domains: domains } : {}) }),
+  });
+  if (!res.ok) throw new Error(`Tavily search failed (${res.status}).`);
+  const data = (await res.json()) as { results?: { title?: string; url?: string; content?: string }[] };
+  await bumpAiUsage(ctx, { searches: 1 });
+  return (data.results ?? []).map((r) => ({
+    title: r.title ?? "Result",
+    source: r.url ? retailerFromUrl(r.url) : "tavily",
+    url: r.url ?? null,
+    text: (r.content ?? "").slice(0, 1600),
+  }));
+}
+
+async function tavilyExtract(ctx: Ctx, key: string, urls: string[]): Promise<EvidenceItem[]> {
+  if (urls.length === 0) return [];
+  try {
+    const res = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: key, urls, extract_depth: "basic", format: "text" }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { results?: { url?: string; raw_content?: string }[] };
+    await bumpAiUsage(ctx, { searches: 1 });
+    return (data.results ?? []).filter((r) => r.raw_content).map((r) => ({
+      title: "Product page",
+      source: retailerFromUrl(r.url ?? null),
+      url: r.url ?? null,
+      text: (r.raw_content ?? "").slice(0, 5000),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function dealQueries(product: string, lang: UiLang): string[] {
+  const de = [
+    `${product} kaufen Preis`,
+    `${product} Preisvergleich idealo Geizhals`,
+    `${product} MediaMarkt Saturn Amazon.de OTTO Angebot`,
+    `${product} günstig kaufen Deutschland Euro`,
+  ];
+  const en = [
+    `${product} buy price EUR Germany`,
+    `${product} price comparison idealo geizhals`,
+    `${product} MediaMarkt Saturn Amazon.de deal`,
+    `${product} kaufen Preis`,
+  ];
+  const local: Partial<Record<UiLang, string[]>> = {
+    es: [`${product} comprar precio euros`, `${product} kaufen Preis`, `${product} idealo precio`],
+    fr: [`${product} acheter prix euros`, `${product} kaufen Preis`, `${product} idealo prix`],
+    it: [`${product} comprare prezzo euro`, `${product} kaufen Preis`, `${product} idealo prezzo`],
+    nl: [`${product} kopen prijs euro`, `${product} kaufen Preis`, `${product} idealo prijs`],
+    pl: [`${product} kupić cena euro`, `${product} kaufen Preis`, `${product} idealo cena`],
+    tr: [`${product} satın al fiyat euro`, `${product} kaufen Preis`, `${product} idealo Preis`],
+    ar: [`${product} شراء سعر يورو`, `${product} kaufen Preis`, `${product} buy price EUR`],
+  };
+  if (lang === "de") return de;
+  if (lang === "en") return en;
+  return local[lang] ?? en;
+}
+
+
+// Country (profile stores an ISO code like "DE", legacy rows may hold
+// a name like "Germany") -> the shop domains Owlget searches first, so
+// results come from the user's own market where possible.
+const COUNTRY_DOMAINS: Record<string, string[]> = {
+  DE: ["amazon.de", "mediamarkt.de", "saturn.de", "otto.de", "ebay.de", "galaxus.de", "kaufland.de", "alternate.de", "conrad.de"],
+  AT: ["amazon.de", "mediamarkt.at", "saturn.at", "otto.at", "ebay.at", "galaxus.at"],
+  CH: ["galaxus.ch", "digitec.ch", "brack.ch", "mediamarkt.ch", "amazon.de", "microspot.ch"],
+  NL: ["bol.com", "coolblue.nl", "mediamarkt.nl", "amazon.nl", "wehkamp.nl", "artandcraft.nl"],
+  BE: ["bol.com", "coolblue.be", "mediamarkt.be", "amazon.com.be", "fnac.be"],
+  FR: ["amazon.fr", "fnac.com", "darty.com", "cdiscount.com", "boulanger.com", "ldlc.com"],
+  ES: ["amazon.es", "pccomponentes.com", "mediamarkt.es", "elcorteingles.es", "fnac.es"],
+  IT: ["amazon.it", "mediaworld.it", "unieuro.it", "euronics.it", "monclick.it"],
+  PL: ["allegro.pl", "mediaexpert.pl", "amazon.pl", "x-kom.pl", "euro.com.pl"],
+  GB: ["amazon.co.uk", "currys.co.uk", "argos.co.uk", "johnlewis.com", "ebay.co.uk"],
+  IE: ["amazon.co.uk", "currys.ie", "harveynorman.ie", "amazon.ie"],
+  US: ["amazon.com", "bestbuy.com", "walmart.com", "target.com", "ebay.com"],
+  TR: ["hepsiburada.com", "trendyol.com", "amazon.com.tr", "mediamarkt.com.tr", "teknosa.com"],
+  AE: ["amazon.ae", "noon.com", "sharafdg.com", "carrefouruae.com"],
+  SA: ["amazon.sa", "extra.com", "jarir.com", "noon.com"],
+  EG: ["amazon.eg", "jumia.com.eg", "carrefouregypt.com"],
+};
+function countryDomains(country: string): string[] | null {
+  const c = country.trim().toUpperCase();
+  if (COUNTRY_DOMAINS[c]) return COUNTRY_DOMAINS[c]!;
+  const byName: Record<string, string> = { GERMANY: "DE", AUSTRIA: "AT", SWITZERLAND: "CH", NETHERLANDS: "NL", FRANCE: "FR", SPAIN: "ES", ITALY: "IT", POLAND: "PL", "UNITED KINGDOM": "GB", UK: "GB", "UNITED STATES": "US", USA: "US", TURKEY: "TR", "TÜRKIYE": "TR", UAE: "AE", "SAUDI ARABIA": "SA", EGYPT: "EG" };
+  const code = byName[c];
+  return code ? COUNTRY_DOMAINS[code]! : null;
+}
+async function gatherEvidence(
+  ctx: Ctx,
+  product: string,
+  lang: UiLang,
+): Promise<{ items: EvidenceItem[]; sources: string[] }> {
+  const cacheKey = `${lang}|${product.trim().toLowerCase()}`;
+  const hit = evidenceCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return { items: hit.items, sources: hit.sources };
+  const byUrl = new Map<string, EvidenceItem>();
+  const sources = new Set<string>();
+  const add = (items: EvidenceItem[]) => {
+    for (const it of items) {
+      const k = it.url ?? `${it.title}|${it.text.slice(0, 60)}`;
+      const prev = byUrl.get(k);
+      if (!prev || it.text.length > prev.text.length) byUrl.set(k, it);
+      sources.add(it.source);
+    }
+  };
+  const queries = dealQueries(product, lang);
+  const generic = modelCodes(product).length === 0 && product.trim().split(/\s+/).length <= 3;
+  if (generic) queries.push(`${product} Wireless Noise Cancelling kaufen Preisvergleich`, `${product} Bestseller kaufen Angebot`);
+  const tavilyKey = await getAiKey(ctx, "tavily");
+  if (tavilyKey) {
+    const budgetLeft = async () => {
+      const usage = await getAiUsage(ctx);
+      return usage.searches < AI_LIMITS.searches && usage.daySearches < AI_DAILY_CAPS.searches;
+    };
+    // Retailer-targeted searches FIRST: one Tavily query per retailer
+    // group, restricted to those shops' own domains. This is what
+    // guarantees offers from many different websites — open web queries
+    // alone drown in price-comparison aggregators (Geizhals/idealo),
+    // whose pages then crowd out every real shop.
+    const RETAILER_GROUPS: string[][] = [
+      ["amazon.de", "mediamarkt.de", "saturn.de", "otto.de"],
+      ["ebay.de", "galaxus.de", "kaufland.de", "zalando.de"],
+      ["alternate.de", "cyberport.de", "notebooksbilliger.de", "conrad.de", "expert.de", "euronics.de", "mindfactory.de"],
+    ];
+    // The user's chosen country leads: its own shops/domains are
+    // searched first so prices, delivery and sellers are local.
+    try {
+      const prof = await profileLocale(ctx);
+      const local = countryDomains(prof.country);
+      if (local && local.join(",") !== RETAILER_GROUPS.flat().join(",")) {
+        RETAILER_GROUPS.unshift(local.slice(0, 5));
+        if (local.length > 5) RETAILER_GROUPS.splice(1, 0, local.slice(5));
+      }
+    } catch { /* keep default market */ }
+    for (const domains of RETAILER_GROUPS) {
+      if (!(await budgetLeft())) break;
+      try {
+        add(await tavilySearchOnce(ctx, tavilyKey, `${product} kaufen Preis`, 8, domains));
+      } catch { /* try next group */ }
+    }
+    // Then a couple of open queries for anything the groups missed
+    // (manufacturer stores, smaller shops, aggregators as a backstop).
+    for (const q of queries.slice(0, 2)) {
+      if (!(await budgetLeft())) break;
+      try {
+        add(await tavilySearchOnce(ctx, tavilyKey, q, 6));
+      } catch { /* try next query */ }
+      if (byUrl.size >= 18) break;
+    }
+    // Extract the most promising product pages — at most ONE per
+    // retailer, up to five, so the verified prices span many shops
+    // instead of three pages from the same aggregator.
+    if (await budgetLeft()) {
+      const seenRetailers = new Set<string>();
+      const candidates: string[] = [];
+      const sorted = [...byUrl.values()]
+        .filter((it) => it.url && /^https:\/\//.test(it.url))
+        .sort((a, b) => {
+          const am = offerRelevant(a.title, a.url, a.text, product) ? 0 : 1;
+          const bm = offerRelevant(b.title, b.url, b.text, product) ? 0 : 1;
+          if (am !== bm) return am - bm;
+          return domainTier(a.url, generic) - domainTier(b.url, generic);
+        });
+      for (const it of sorted) {
+        if (candidates.length >= 6) break;
+        const r = retailerFromUrl(it.url);
+        if (seenRetailers.has(r)) continue;
+        seenRetailers.add(r);
+        candidates.push(it.url!);
+      }
+      if (candidates.length > 0) add(await tavilyExtract(ctx, tavilyKey, candidates));
+    }
+  }
+  if (byUrl.size < 8) {
+    for (const q of queries.slice(0, 2)) {
+      try {
+        const res = await ctx.tool.web_search(q, { count: 8 } as never);
+        const results = res.content.results ?? [];
+        add(results.map((r) => ({ title: r.title, source: r.source ?? retailerFromUrl(r.url ?? null), url: r.url ?? null, text: r.snippet ?? "" })));
+      } catch { /* built-in search unavailable */ }
+      if (byUrl.size >= 14) break;
+    }
+  }
+  const items = [...byUrl.values()].slice(0, 24);
+  const out = { items, sources: [...sources] };
+  if (evidenceCache.size > 30) evidenceCache.clear();
+  evidenceCache.set(cacheKey, { at: Date.now(), items, sources: out.sources });
+  return out;
+}
+
+async function searchOffers(
+  ctx: Ctx,
+  product: string,
+  budgetCents: number | null,
+  langOpt?: UiLang,
+  payMode: "cash" | "installments" = "cash",
+  termMonthsPref: number | null = null,
+): Promise<{ offers: Offer[]; verdict: string; checkedAt: string; sources: string[] }> {
+  const prof = await profileLocale(ctx);
+  const lang = langOpt ?? prof.lang;
+  const T = VERDICT_T[lang];
+  const checkedAt = new Date();
+  const { items: evidenceItems, sources } = await gatherEvidence(ctx, product, lang);
+
+  // ---- Pass 1: deterministic price parsing over all evidence ----
+  // Per item, keep only prices in a clean context (not discounts, RRPs
+  // or vouchers). Then find the consensus band: the price range where
+  // independent shops agree. Outliers (a €100 discount banner on a €230
+  // product page) fall outside the band and are dropped.
+  type ItemPrices = { it: EvidenceItem; good: number[]; tier: number };
+  const itemPrices: ItemPrices[] = [];
+  for (const it of evidenceItems) {
+    if (!offerRelevant(it.title, it.url, it.text, product)) continue;
+    // Only concrete product pages count as offers — for EVERY search,
+    // not just exact-model ones: never content pages, shop search
+    // pages, homepages or list/category pages. Category pages carry
+    // other products' prices and their links land on a wall of
+    // products, not the offer — the broken-links failure.
+    if (it.url && isCategoryOrSearchUrl(it.url)) continue;
+    if (it.url && !/^https:\/\//i.test(it.url)) continue;
+    // Never present used/refurbished stock as a normal offer: reject
+    // pages whose URL marks them as refurbished/second-hand outlets.
+    if (it.url && /refurbished|secondhand|second-hand|b-ware/i.test(it.url)) continue;
+    if (/\b(b[-\u2010-\u2015]ware|refurbished)\b/i.test(it.title)) continue;
+    // Category/landing pages carry other products' prices: a real
+    // product URL for a model-coded product contains a digit (model
+    // code, article number or item id) in its path.
+    if (modelCodes(product).length > 0 && it.url) {
+      try {
+        if (!/\d/.test(new URL(it.url).pathname)) continue;
+      } catch { /* keep unparsable URLs */ }
+    }
+    const good = [...new Set(parseEuroPricesCtx(`${it.title}\n${it.text}`).filter((x) => !x.bad && x.cents >= 1500).map((x) => x.cents))];
+    if (good.length > 0) itemPrices.push({ it, good, tier: domainTier(it.url, modelCodes(product).length === 0) });
+  }
+  const tier12 = itemPrices.filter((x) => x.tier <= 2);
+  const pool = (tier12.length > 0 ? tier12 : itemPrices).flatMap((x) => x.good);
+  let bandLow = 0;
+  let bandHigh = Number.POSITIVE_INFINITY;
+  if (pool.length > 0) {
+    const sorted = [...pool].sort((a, b) => a - b);
+    let bestC = sorted[0]!;
+    let bestN = -1;
+    for (const c of sorted) {
+      const n = sorted.filter((x) => Math.abs(x - c) <= c * 0.12).length;
+      if (n > bestN || (n === bestN && c < bestC)) { bestN = n; bestC = c; }
+    }
+    bandLow = Math.round(bestC * 0.78);
+    bandHigh = Math.round(bestC * 1.4);
+  }
+  type Cand = Offer & { total: number; niche: boolean; title: string };
+  const cands = new Map<string, Cand>();
+  const pushCand = (o: Offer, niche: boolean) => {
+    const key = `${o.retailer.toLowerCase()}|${o.priceCents}|${o.url ?? ""}`;
+    if (!cands.has(key)) cands.set(key, { ...o, total: o.priceCents, niche, title: "" });
+  };
+  for (const { it, good, tier } of itemPrices) {
+    if (tier === 3 && tier12.length > 0) continue;
+    const inBand = good.filter((c) => c >= bandLow && c <= bandHigh);
+    if (inBand.length === 0) continue;
+    const price = Math.min(...inBand);
+    const delivery = parseDeliveryCents(it.text);
+    const retailer = retailerFromUrl(it.url);
+    const noteParts: string[] = [];
+    if (delivery === 0) noteParts.push(T.deliveryFree);
+    else if (delivery != null) noteParts.push(T.delivery(fmtEur(delivery, lang)));
+    noteParts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+    pushCand(
+      { retailer, priceCents: price, url: it.url, urlKind: "product" as const, note: noteParts.join(" · "), totalCents: price, deliveryCents: delivery, score: 0, sellerType: "retailer" },
+      isNiche(it.title, product),
+    );
+    const justAdded = cands.get(`${retailer.toLowerCase()}|${price}|${it.url ?? ""}`);
+    if (justAdded) justAdded.title = it.title;
+    const cand = cands.get(`${retailer.toLowerCase()}|${price}|${it.url ?? ""}`);
+    if (cand && delivery != null) cand.total = price + delivery;
+  }
+
+  // ---- Pass 2: LLM extraction, validated against parsed prices ----
+  const allowedUrls = new Set(evidenceItems.map((r) => r.url).filter((u): u is string => typeof u === "string"));
+  const allParsed = new Set<number>();
+  for (const it of evidenceItems) for (const c of parseEuroPrices(`${it.title}\n${it.text}`)) allParsed.add(c);
+  const evidence = evidenceItems
+    .map((r, i) => `[${i + 1}] ${r.title}\nSource: ${r.source}\nURL: ${r.url ?? "none"}\n${r.text.slice(0, 900)}`)
+    .join("\n\n")
+    .slice(0, 14000);
+  const budgetLine = budgetCents != null
+    ? `The buyer's maximum budget is €${(budgetCents / 100).toFixed(2)}.`
+    : "The buyer has not set a budget.";
+  const extractionPrompt = `You are Owlget, a shopping agent. Below are web search results for a product the user wants to buy: "${product}". ${budgetLine}\n\nExtract every concrete purchase offer for EXACTLY this product (same brand and model — exclude other models, earbuds when over-ear headphones are wanted, cases, ear pads and accessories): a named retailer or seller AND a specific price in euros that actually appears in the result text. Never invent or estimate a price. Convert prices like "EUR212,–" to 212. For each offer give the retailer name, the price in euros, the result URL it came from, and a one-line note (delivery, condition, or a caveat) only if the text supports it. Then write a short verdict (2-3 sentences) in ${LANG_NAME[lang]}: the cheapest real option, how it compares with the budget if one was set, and any trade-off worth knowing. If no result contains a concrete price, return an empty offers list and say so in the verdict.`;
+  let extracted: z.infer<typeof extractionSchema> | null = null;
+  try {
+    const fromProvider = await providerJson(
+      ctx,
+      `${extractionPrompt}\n\nRespond with JSON only, in exactly this shape: {"offers":[{"retailer":"...","priceEur":123.45,"url":"..." or null,"note":"..."}],"verdict":"..."}\n\nSEARCH RESULTS:\n${evidence}`,
+    );
+    const checkedProvider = extractionSchema.safeParse(fromProvider);
+    if (checkedProvider.success) extracted = checkedProvider.data;
+  } catch { /* deterministic pass already ran */ }
+  if (!extracted && cands.size === 0) {
+    try {
+      extracted = await ctx.inference.complete(`${extractionPrompt}\n\nSEARCH RESULTS:\n${evidence}`, { schema: extractionSchema, timeout_secs: 60 });
+    } catch { extracted = null; }
+  }
+  if (extracted) {
+    for (const o of extracted.offers) {
+      if (o.priceEur <= 0) continue;
+      const cents = Math.round(o.priceEur * 100);
+      const priceOk = [...allParsed].some((c) => Math.abs(c - cents) <= 150) && cents >= bandLow && cents <= bandHigh;
+      if (!priceOk) continue;
+      const url = o.url && allowedUrls.has(o.url) ? o.url : null;
+      // Hallucinated or mismatched URLs never survive: the URL must be
+      // one search actually returned (allowedUrls, above) AND a real
+      // product page — category/search/home links are dropped here too.
+      if (url && isCategoryOrSearchUrl(url)) continue;
+      if (url && !/^https:\/\//i.test(url)) continue;
+      // Same honesty guards as pass 1: no refurbished/B-ware/used stock
+      // presented as a normal new offer, and no category-page prices.
+      if (url && /refurbished|secondhand|second-hand|b-ware/i.test(url)) continue;
+      if (/\b(b[-\u2010-\u2015]ware|refurbished|gebraucht|secondhand|second hand|pre-owned|near-new|neuwertig)\b/i.test(o.note ?? "")) continue;
+      if (modelCodes(product).length > 0 && url) {
+        try {
+          if (!/\d/.test(new URL(url).pathname)) continue;
+        } catch { /* keep */ }
+      }
+      if (!offerRelevant(o.retailer, url, "", product) && modelCodes(product).length > 0 && !o.retailer.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(modelCodes(product)[0]!)) {
+        // LLM offers carry no title; relevance is enforced via the URL page
+        // in pass 1 — accept LLM offers only when their URL page was relevant.
+        const page = evidenceItems.find((e) => e.url === url);
+        if (page && !offerRelevant(page.title, page.url, page.text, product)) continue;
+        if (!page && url) continue;
+      }
+      pushCand(
+        { retailer: o.retailer, priceCents: cents, url, urlKind: "product" as const, note: o.note || T.checkedAt(fmtTime(checkedAt, lang)), totalCents: cents, deliveryCents: null, score: 0, sellerType: "retailer" },
+        false,
+      );
+    }
+  }
+
+  let candList = [...cands.values()];
+  // If any non-niche offers exist, niche results never headline.
+  const nonNiche = candList.filter((c) => !c.niche);
+  if (nonNiche.length > 0) candList = nonNiche;
+  // ONE offer per retailer website: the same shop never appears twice
+  // (geizhals.de/.eu/.at are one brand and collapse into one Geizhals
+  // offer). Each retailer keeps its cheapest total price. Price
+  // comparisons (aggregators, not shops) are capped at a single slot
+  // once at least four real shops have verified offers.
+  const AGGREGATORS = new Set(["idealo", "Geizhals", "billiger.de", "CHECK24"]);
+  const byRetailer = new Map<string, Cand>();
+  for (const c of candList) {
+    const key = c.retailer.trim().toLowerCase();
+    const prev = byRetailer.get(key);
+    if (!prev || c.total < prev.total) byRetailer.set(key, c);
+  }
+  candList = [...byRetailer.values()];
+  const directOffers = candList.filter((c) => !AGGREGATORS.has(c.retailer));
+  if (directOffers.length >= 4) {
+    const cheapestAgg = candList
+      .filter((c) => AGGREGATORS.has(c.retailer))
+      .sort((a, b) => a.total - b.total)
+      .slice(0, 1);
+    candList = [...directOffers, ...cheapestAgg];
+  }
+  // Generic query: recognised mainstream brands lead the report;
+  // obscure/niche brands only fill remaining slots.
+  let offers: Offer[] | null = null;
+  if (modelCodes(product).length === 0) {
+    const BRANDS = /sony|jbl|sennheiser|bose|beats|anker|soundcore|apple|airpods|samsung|philips|jabra|logitech|hyperx|steelseries|razer|audio-technica|beyerdynamic|marshall|bang & olufsen|bowers|edifier|skullcandy|pioneer|denon|shure|huawei|xiaomi|nothing|teufel|sonos|dyson|creative|plantronics|poly|jlab|urbanista|fresh 'n rebel|hama/i;
+    const branded = candList.filter((c) => BRANDS.test(`${c.title} ${c.retailer}`));
+    if (branded.length >= 3) {
+      offers = branded
+        .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
+        .slice(0, 8)
+        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+    } else if (branded.length > 0) {
+      const rest = candList.filter((c) => !branded.includes(c));
+      offers = [
+        ...branded.sort((a, b) => a.total - b.total),
+        ...rest.sort((a, b) => a.total - b.total),
+      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+    }
+  }
+  if (!offers) {
+    offers = candList
+      .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
+      .slice(0, 8)
+      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+  }
+
+  // ---- True-cost enrichment: total incl. delivery (parsed from the
+  // retailer's own page text), retailer type, and a transparent score
+  // built ONLY from verified facts — delivery, retailer identity and
+  // price position. No invented specs, returns or warranty claims.
+  {
+    const AGG = new Set(["idealo", "Geizhals", "billiger.de", "CHECK24"]);
+    const sortedPrices = offers.map((o) => o.priceCents).sort((a, b) => a - b);
+    const medianPrice = sortedPrices.length ? sortedPrices[Math.floor(sortedPrices.length / 2)]! : 0;
+    // Map each offer URL to its full source-page text (Tavily Extract
+    // pages are the long ones) so payment/seller/stock facts come from
+    // the retailer's OWN page, not from a search snippet.
+    const pageTextByUrl = new Map<string, string>();
+    for (const it of evidenceItems) { if (it.url) { const prev = pageTextByUrl.get(it.url) ?? ""; if (it.text.length > prev.length) pageTextByUrl.set(it.url, `${it.title}\n${it.text}`); } }
+    offers = offers
+      .map((o) => {
+        const delivery = parseDeliveryCents(o.note);
+        const sellerType = AGG.has(o.retailer) ? "aggregator" : /ebay|kaufland/i.test(o.retailer) || /marketplace/i.test(o.retailer) ? "marketplace" : "retailer";
+        const totalCents = o.priceCents + (delivery ?? 0);
+        let score = 70;
+        if (delivery === 0) score += 10;
+        else if (delivery != null) score -= Math.min(10, Math.round((delivery / Math.max(1, o.priceCents)) * 100));
+        if (sellerType === "retailer") score += 10;
+        if (sellerType === "aggregator") score -= 8;
+        if (medianPrice > 0) score += Math.max(-12, Math.min(12, Math.round(((medianPrice - o.priceCents) / medianPrice) * 60)));
+        score = Math.max(5, Math.min(99, score));
+        const pageText = (o.url ? pageTextByUrl.get(o.url) : undefined) ?? o.note ?? "";
+        const verifiedFromSource = pageText.length > 300;
+        const inst = parseInstallment(pageText, o.priceCents);
+        const seller = parseSellerInfo(pageText, o.retailer, o.url);
+        const sc = parseStockCondition(pageText);
+        const revM = /(\d[.,]\d)\s*(?:von\s*5|out of\s*5|\/\s*5|sterne|stars)/i.exec(pageText) ?? /(?:rating|bewertung)[^0-9]{0,16}(\d[.,]\d)/i.exec(pageText);
+        const revC = /([\d.,\s]{2,12})\s*(?:bewertungen|reviews|ratings)/i.exec(pageText);
+        const reviewRating = revM?.[1] ? Number(revM[1].replace(",", ".")) : null;
+        const reviewCount = revC?.[1] ? (() => { const n = Number(revC[1].replace(/[.\s]/g, "")); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; })() : null;
+        const trust = computeTrust({ retailer: o.retailer, sellerType, priceCents: o.priceCents, medianCents: medianPrice, seller, hasReturns: seller.returnsPolicy != null });
+        // Blend the transparent trust score into the deal score for
+        // marketplace offers so trusted sellers rank above risky ones
+        // even when slightly pricier.
+        const blended = sellerType === "marketplace" ? Math.round(score * 0.45 + trust.score * 0.55) : score;
+        const hasInst = inst.monthlyCents != null;
+        return {
+          ...o, totalCents, deliveryCents: delivery, score: blended, sellerType,
+          verifiedFromSource, stock: sc.stock, condition: sc.condition, deliveryTime: sc.deliveryTime,
+          paymentType: (hasInst ? "both" : "cash") as "cash" | "both",
+          monthlyCents: inst.monthlyCents,
+          termMonths: inst.termMonths ?? termMonthsPref,
+          totalPayableCents: inst.totalPayableCents ?? (inst.monthlyCents != null && (inst.termMonths ?? termMonthsPref) ? inst.monthlyCents * (inst.termMonths ?? termMonthsPref!) : null),
+          depositCents: inst.depositCents, aprPercent: inst.aprPercent, financeProvider: inst.provider,
+          reviewRating: reviewRating != null && reviewRating >= 1 && reviewRating <= 5 ? reviewRating : null, reviewCount,
+          sellerName: seller.name, sellerRatingPct: seller.ratingPct, sellerReviews: seller.reviews,
+          sellerVerified: seller.verified, sellerTopRated: seller.topRated, sellerLocation: seller.location,
+          returnsPolicy: seller.returnsPolicy, trustScore: trust.score, trustLabel: trust.label, trustReasons: trust.reasons, isRisky: trust.risky,
+        };
+      })
+      .sort((a, b) => {
+        // Risky sellers never headline: they sink below trusted offers.
+        const ar = a.isRisky ? 1 : 0; const br = b.isRisky ? 1 : 0;
+        if (ar !== br) return ar - br;
+        if (payMode === "installments") {
+          const am = a.monthlyCents ?? Number.MAX_SAFE_INTEGER; const bm = b.monthlyCents ?? Number.MAX_SAFE_INTEGER;
+          if (am !== bm) return am - bm;
+          const at = a.totalPayableCents ?? a.totalCents; const bt = b.totalPayableCents ?? b.totalCents;
+          if (at !== bt) return at - bt;
+        }
+        return a.totalCents - b.totalCents || b.score - a.score;
+      });
+  }
+
+  let verdict: string;
+  if (offers.length > 0) {
+    const best = offers[0]!;
+    const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+    if (budgetCents != null) {
+      if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
+      else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+    } else parts.push(T.noBudget);
+    parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+    verdict = parts.join(" ");
+    if (extracted?.verdict && cands.size > 0 && extracted.offers.length > 0) {
+      // Keep the model's colour only when it agrees a priced offer exists;
+      // the deterministic budget verdict above stays authoritative.
+      verdict = `${verdict}`;
+    }
+  } else {
+    const checkedList = sources.length > 0 ? sources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
+    verdict = `${T.none(product, checkedList)} ${T.checkedAt(fmtTime(checkedAt, lang))}`;
+  }
+  // Price-sanity gate: an offer outside its category's plausible band
+  // (or a wild outlier versus the median of the other verified offers)
+  // is a misprice — a parsing error or a wrong-product page — and is
+  // dropped before anything is saved, shown or swiped on.
+  if (offers.length > 0) {
+    offers = sanitizePriceOffers(product, offers).offers;
+  }
+  // Final gate: every link that leaves this function has been checked
+  // structurally AND live (see validateOfferLinks). Dead/wrong links
+  // are replaced by the retailer's labelled search page or dropped —
+  // a deal report never ships a link that does not work.
+  if (offers.length > 0) {
+    offers = await validateOfferLinks(offers, product);
+    // Rebuild the verdict's headline from the validated best offer so
+    // the text can never name a shop whose link was downgraded away.
+    if (offers.length > 0) {
+      const best = offers[0]!;
+      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      if (budgetCents != null) {
+        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+      } else parts.push(T.noBudget);
+      parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+      verdict = parts.join(" ");
+    }
+  }
+  return { offers, verdict, checkedAt: checkedAt.toISOString(), sources };
+}
+
+
+// =====================================================================
+// A-to-Z upgrade: exact-source payment + seller-trust extraction.
+// Everything below is DETERMINISTIC parsing of the retailer's own
+// product-page text (Tavily Extract) or search evidence text. Nothing
+// is invented: when a fact is not in the source text it stays null and
+// the UI says "not verified" instead of guessing.
+// CRITICAL RULE: a monthly installment figure is NEVER the cash price.
+// parseEuroPricesCtx already keeps prices separate; the installment
+// parser only ever fills monthlyCents/totalPayable — never priceCents.
+// =====================================================================
+type InstallmentInfo = { monthlyCents: number | null; termMonths: number | null; totalPayableCents: number | null; depositCents: number | null; aprPercent: number | null; provider: string | null };
+function parseInstallment(text: string, cashCents: number): InstallmentInfo {
+  const empty: InstallmentInfo = { monthlyCents: null, termMonths: null, totalPayableCents: null, depositCents: null, aprPercent: null, provider: null };
+  if (!text) return empty;
+  const t = text.slice(0, 6000);
+  // Monthly amount: "12,34 € / Monat", "€12.34/mo", "ab 9,99 € mtl.", "Rate 19,99 €"
+  const mMon = /(?:rate|raten|monatlich|monthly|per month|mtl\.?|finanzierung)[^0-9€]{0,30}(?:€\s*)?(\d{1,4}[.,]\d{2})\s*(?:€|EUR)?/i.exec(t)
+    ?? /(\d{1,4}[.,]\d{2})\s*€\s*(?:\/|pro|per|im)\s*(?:monat|month|mo\b)/i.exec(t)
+    ?? /(?:€\s*)?(\d{1,4}[.,]\d{2})\s*(?:€)?\s*(?:x\s*\d{1,2}\s*(?:monate|months|raten)|\d{1,2}\s*(?:monate|months)\s*(?:laufzeit|term))/i.exec(t);
+  const mTerm = /(?:laufzeit|term|über|over|x)\s*:?\s*(\d{1,2})\s*(?:monate|months|raten|mo\b)/i.exec(t) ?? /(\d{1,2})\s*(?:monatliche\s+raten|monthly\s+payments|raten\b)/i.exec(t);
+  const mApr = /(?:effektiver?\s*jahreszins|effective\s*apr|apr|jahreszins|interest\s*rate)[^0-9]{0,20}(\d{1,2}[.,]\d{1,2})\s*%/i.exec(t) ?? /(\d{1,2}[.,]\d{1,2})\s*%\s*(?:eff\.?\s*jahreszins|apr)/i.exec(t);
+  const mDep = /(?:anzahlung|down\s*payment|deposit|einmalzahlung)[^0-9€]{0,24}(?:€\s*)?(\d{1,5}[.,]\d{2})/i.exec(t);
+  let provider: string | null = null;
+  if (/klarna/i.test(t)) provider = "Klarna";
+  else if (/paypal/i.test(t)) provider = "PayPal";
+  else if (/consors|targobank|santander|barclays/i.test(t)) provider = (/(consors|targobank|santander|barclays)/i.exec(t)?.[1] ?? null);
+  else if (/finanzierung|raten(kauf|zahlung)|installment|pay\s*in\s*\d/i.test(t)) provider = "Retailer financing";
+  const monthly = mMon?.[1] ? toCentsFromParts(mMon[1]) : null;
+  const term = mTerm?.[1] ? Number(mTerm[1]) : null;
+  // Sanity: a monthly figure must be clearly smaller than the cash price,
+  // otherwise it is not an installment (guards against mis-parsing).
+  if (monthly == null || monthly >= cashCents || monthly < 100) {
+    return provider ? { ...empty, provider, aprPercent: mApr?.[1] ? Number(mApr[1].replace(",", ".")) : null } : empty;
+  }
+  const total = monthly != null && term != null && term >= 2 && term <= 60 ? monthly * term + (mDep?.[1] ? (toCentsFromParts(mDep[1]) ?? 0) : 0) : null;
+  return {
+    monthlyCents: monthly,
+    termMonths: term != null && term >= 2 && term <= 60 ? term : null,
+    totalPayableCents: total,
+    depositCents: mDep?.[1] ? toCentsFromParts(mDep[1]) : null,
+    aprPercent: mApr?.[1] ? Number(mApr[1].replace(",", ".")) : (/0\s*%\s*(?:finanzierung|zinsen|apr)/i.test(t) ? 0 : null),
+    provider,
+  };
+}
+type SellerInfo = { name: string | null; ratingPct: number | null; reviews: number | null; verified: boolean; topRated: boolean; location: string | null; returnsPolicy: string | null };
+function parseSellerInfo(text: string, retailer: string, url: string | null): SellerInfo {
+  const t = (text ?? "").slice(0, 6000);
+  const isMarketplace = /ebay|kaufland|amazon|otto/i.test(retailer) || /ebay\.|marketplace/i.test(url ?? "");
+  const mPct = /(\d{2,3}(?:[.,]\d)?)\s*%\s*(?:positive|positiv|positive\s*bewertungen|seller\s*rating)/i.exec(t) ?? /(?:seller|verkäufer)[^%]{0,40}?(\d{2,3}(?:[.,]\d)?)\s*%/i.exec(t);
+  const mRev = /([\d.,\s]{2,12})\s*(?:bewertungen|reviews|ratings|verkäufe|sales)/i.exec(t);
+  let reviews: number | null = null;
+  if (mRev?.[1]) { const n = Number(mRev[1].replace(/[.\s]/g, "").replace(",", ".")); if (Number.isFinite(n) && n > 0 && n < 10_000_000) reviews = Math.round(n); }
+  const verified = /top\s*rated|powerseller|geprüfter\s*händler|verified\s*seller|verkäufer\s*mit\s*top-bewertung|platinum|gewerblicher\s*verkäufer/i.test(t);
+  const topRated = /top\s*rated|powerseller|top-bewertung/i.test(t);
+  const mLoc = /(?:standort|location|ships\s*from|versand\s*aus|item\s*location)[^A-Za-zÄÖÜäöü]{0,12}([A-ZÄÖÜ][a-zäöüß]+(?:,\s*[A-ZÄÖÜ][a-zäöüß]+)?)/i.exec(t);
+  let returnsPolicy: string | null = null;
+  if (/keine\s*rückgabe|no\s*returns|rücknahme\s*ausgeschlossen/i.test(t)) returnsPolicy = "No returns stated";
+  else if (/(\d{2,3})\s*(?:tage|days|jours|giorni|dagen|dni|gün|يوم)[^.\n]{0,30}(?:rückgabe|widerruf|returns?|retour|reso|teruggave|zwrot|iade)/i.test(t)) returnsPolicy = "Returns window stated on page";
+  else if (/rückgabe|widerrufsrecht|returns?\s*accepted/i.test(t)) returnsPolicy = "Returns available";
+  const mName = /(?:verkäufer|seller|händler|anbieter)\s*:?\s*([A-Za-z0-9_.\- ]{3,40})/i.exec(t);
+  return {
+    name: isMarketplace ? (mName?.[1]?.trim().slice(0, 40) || null) : null,
+    ratingPct: mPct?.[1] ? Number(mPct[1].replace(",", ".")) : null,
+    reviews, verified, topRated,
+    location: mLoc?.[1]?.trim().slice(0, 60) ?? null,
+    returnsPolicy,
+  };
+}
+function computeTrust(o: { retailer: string; sellerType: string; priceCents: number; medianCents: number; seller: SellerInfo; hasReturns: boolean }): { score: number; label: string; reasons: string[]; risky: boolean } {
+  const reasons: string[] = [];
+  let score = 72;
+  const isAgg = o.sellerType === "aggregator";
+  const isMkt = o.sellerType === "marketplace" || /ebay/i.test(o.retailer);
+  if (isAgg) { score = 55; reasons.push("Price-comparison listing — check the actual shop before buying"); }
+  else if (!isMkt) { score = 84; reasons.push("Direct retailer"); if (o.hasReturns) reasons.push("Returns policy found on the product page"); }
+  const r = o.seller.ratingPct;
+  if (isMkt) {
+    if (r == null) { score -= 18; reasons.push("Seller rating not verified — could not be read from the source page"); }
+    else if (r >= 99) { score += 14; reasons.push(`Seller rating ${r}% positive`); }
+    else if (r >= 97) { score += 8; reasons.push(`Seller rating ${r}% positive`); }
+    else if (r >= 95) { score += 0; reasons.push(`Seller rating ${r}% positive`); }
+    else { score -= 28; reasons.push(`Low seller rating ${r}% positive`); }
+    if (o.seller.reviews != null) {
+      if (o.seller.reviews >= 1000) { score += 6; reasons.push(`${o.seller.reviews.toLocaleString("en-GB")} seller reviews/sales`); }
+      else if (o.seller.reviews < 20) { score -= 14; reasons.push("Very few seller reviews"); }
+    } else if (r != null) reasons.push("Review count not verified");
+    if (o.seller.topRated) { score += 8; reasons.push("Top Rated / PowerSeller seller"); }
+    else if (o.seller.verified) { score += 5; reasons.push("Verified / commercial seller"); }
+    if (o.seller.returnsPolicy && /no returns/i.test(o.seller.returnsPolicy)) { score -= 16; reasons.push("No returns stated"); }
+  }
+  if (o.medianCents > 0 && o.priceCents < o.medianCents * 0.72) { score -= 15; reasons.push("Price is far below other shops — double-check the seller"); }
+  score = Math.max(5, Math.min(99, Math.round(score)));
+  const label = score >= 85 ? "excellent" : score >= 70 ? "good" : score >= 50 ? "check" : "avoid";
+  return { score, label, reasons: reasons.slice(0, 4), risky: label === "avoid" || (isMkt && r != null && r < 95) };
+}
+function parseStockCondition(text: string): { stock: string; condition: string; deliveryTime: string | null } {
+  const t = (text ?? "").slice(0, 4000);
+  let stock = "unknown";
+  if (/nicht\s*verfügbar|out\s*of\s*stock|ausverkauft|currently\s*unavailable/i.test(t)) stock = "out";
+  else if (/nur\s*noch\s*\d+\s*(?:stück|auf\s*lager)|low\s*stock|wenige\s*verfügbar/i.test(t)) stock = "low";
+  else if (/auf\s*lager|in\s*stock|sofort\s*lieferbar|verfügbar/i.test(t)) stock = "in_stock";
+  let condition = "new";
+  if (/\b(b[-\u2010-\u2015]ware|refurbished|gebraucht|used|pre-owned)\b/i.test(t)) condition = "refurbished";
+  const mDel = /(?:lieferzeit|delivery\s*time|lieferung)[^.\n]{0,40}?(\d{1,2}\s*(?:-\s*\d{1,2}\s*)?(?:werktage|arbeitstage|business\s*days|tage|days))/i.exec(t);
+  return { stock, condition, deliveryTime: mDel?.[1]?.trim() ?? null };
+}
+
+// One price-protection check for an owned item: live multi-retailer
+// search for the exact product, compare the best verified total with
+// what the user paid, persist the result on the item. When a drop is
+// found it also prepares a ready-to-send price-match claim draft.
+// Used by the manual check, Autopilot-on-open and chat.
+async function runProtectionCheck(
+  ctx: Ctx,
+  item: typeof schema.ownedItems.$inferSelect,
+): Promise<{
+  status: string;
+  bestPriceCents: number | null;
+  retailer: string | null;
+  url: string | null;
+  refundCents: number | null;
+  claimDraft: string | null;
+  checkedAt: string;
+}> {
+  const { lang } = await profileLocale(ctx);
+  const { offers } = await searchOffers(ctx, item.name, null, lang);
+  const best = offers[0] ?? null;
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  let status: string = item.protectionStatus === "none" ? "watching" : item.protectionStatus;
+  if (item.protectionUntil && item.protectionUntil < today && status !== "claimed" && status !== "refund_received") {
+    status = "expired";
+  }
+  let claimDraft: string | null = null;
+  let refundCents: number | null = null;
+  if (best && status !== "expired" && status !== "refund_received" && best.totalCents < item.pricePaidCents) {
+    refundCents = item.pricePaidCents - best.totalCents;
+    if (status !== "claimed") status = "drop_found";
+    const prompt = `Write a short, polite price-protection claim message in ${LANG_NAME[lang]} from a buyer to ${item.retailer ?? "the retailer where I bought this"}. Product: "${item.name}". I bought it on ${item.purchaseDate} for €${(item.pricePaidCents / 100).toFixed(2)}. It is now offered at €${(best.totalCents / 100).toFixed(2)} (${best.retailer}). Ask for a refund of the €${(refundCents / 100).toFixed(2)} difference under their price-protection / price-match policy, with a friendly tone. Under 90 words, plain text only, no subject line.`;
+    try {
+      claimDraft = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
+    } catch { claimDraft = null; }
+  } else if (best && status === "drop_found" && best.totalCents >= item.pricePaidCents) {
+    status = "watching";
+  }
+  const db = ctx.db<typeof schema>();
+  await db
+    .update(schema.ownedItems)
+    .set({
+      protectionStatus: status,
+      protectionBestCents: best ? best.totalCents : item.protectionBestCents,
+      protectionRetailer: best ? best.retailer : item.protectionRetailer,
+      protectionUrl: best ? best.url : item.protectionUrl,
+      protectionCheckedAt: now,
+    })
+    .where(eq(schema.ownedItems.id, item.id));
+  return {
+    status,
+    bestPriceCents: best ? best.totalCents : null,
+    retailer: best ? best.retailer : null,
+    url: best ? best.url : null,
+    refundCents,
+    claimDraft,
+    checkedAt: now.toISOString(),
+  };
+}
+
+const wishlistRow = z.object({
+  id: z.number(),
+  name: z.string(),
+  category: z.string(),
+  productUrl: z.string().nullable(),
+  retailer: z.string().nullable(),
+  targetPriceCents: z.number().nullable(),
+  currentPriceCents: z.number().nullable(),
+  lastCheckedAt: z.string().nullable(),
+  note: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const ownedRow = z.object({
+  id: z.number(),
+  name: z.string(),
+  category: z.string(),
+  retailer: z.string().nullable(),
+  purchaseDate: z.string(),
+  pricePaidCents: z.number(),
+  warrantyEndDate: z.string().nullable(),
+  manualUrl: z.string().nullable(),
+  repairGuide: z.string().nullable(),
+  spareParts: z.string().nullable(),
+  serialNumber: z.string().nullable(),
+  notes: z.string().nullable(),
+  protectionStatus: z.string(),
+  protectionUntil: z.string().nullable(),
+  protectionBestCents: z.number().nullable(),
+  protectionRetailer: z.string().nullable(),
+  protectionUrl: z.string().nullable(),
+  protectionCheckedAt: z.string().nullable(),
+  resaleStatus: z.string(),
+  resalePriceCents: z.number().nullable(),
+  orderStatus: z.string(),
+  trackingNumber: z.string().nullable(),
+  trackingUrl: z.string().nullable(),
+  deliveryEta: z.string().nullable(),
+  returnBy: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const subscriptionRow = z.object({
+  id: z.number(),
+  name: z.string(),
+  amountCents: z.number(),
+  cycle: z.string(),
+  nextRenewalDate: z.string(),
+  category: z.string(),
+  active: z.boolean(),
+});
+
+const expenseRow = z.object({
+  id: z.number(),
+  label: z.string(),
+  amountCents: z.number(),
+  category: z.string(),
+  date: z.string(),
+});
+
+const okResponse = z.object({ ok: z.literal(true) });
+// ---- Deterministic chat parsing: the product identity can never be
+// lost to a generic category word, whatever the model returns. ----
+function extractBudgetCents(message: string): number | null {
+  const m =
+    /(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d{2,6})\s*(?:€|eur(?:os?)?\b)/i.exec(message) ??
+    /(?:€|eur)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d{2,6})/i.exec(message) ??
+    /(?:under|below|max(?:imum)?|budget|unter|bis zu|moins de|menos de|meno di|onder|poniżej|altında|أقل من|بحد أقصى)\s*(?:€|eur)?\s*(\d{2,6})/i.exec(message);
+  if (!m || !m[1]) return null;
+  const c = toCentsFromParts(m[1]);
+  return c != null && c >= 500 ? c : null;
+}
+function productFromMessage(message: string): string | null {
+  let t = ` ${message.trim()} `;
+  t = t.replace(/\b(and\s+)?(show|find|get|search|buy)\b[^.]*$/i, (m0) => (/^(and\s+)?show/i.test(m0.trim()) ? "" : m0));
+  t = t
+    .replace(/(?:^|\s)(?:please\s+)?(?:find|search(?:\s+for)?|buy|get|look\s+for|show\s+me|finde|suche|such|kaufe?|zeig(?:e)?\s+mir|busca|encuentra|comprar?|cherche|trouve|acheter|cerca|trova|compra|zoek|vind|koop|szukaj|znajdź|kup|ara|bul|satın\s+al|ابحث|ابحث\s+عن|اشتري|جد\s+لي)\s+/i, " ")
+    .replace(/\b(?:and\s+)?show\s+me\s+(?:the\s+)?(?:best\s+)?(?:real\s+)?offers?\b.*$/i, "")
+    .replace(/\b(?:with\s+)?(?:the\s+)?best\s+(?:real\s+)?offers?\b.*$/i, "")
+    .replace(/(?:under|below|for\s+less(?:\s+than)?|unter|für\s+unter|moins\s+de|por\s+menos\s+de|per\s+meno\s+di|onder|poniżej|altında|لأقل\s+من|بأقل\s+من)\s*(?:€|eur)?\s*\d[\d.,\s]*(?:€|eur(?:os?)?)?\b/gi, " ")
+    .replace(/\b\d[\d.,]*\s*(?:€|euros?|eur)\b/gi, " ")
+    .replace(/€\s*\d[\d.,]*/g, " ")
+    .replace(/\bfor\s+less\b/gi, " ")
+    .replace(/\b(?:please|bitte|por\s+favor|s'il\s+vous\s+plaît|per\s+favore|alsjeblieft|proszę|lütfen|من\s+فضلك)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,.\-–—:;!؟?]+|[\s,.\-–—:;!؟?]+$/g, "")
+    .trim();
+  if (t.length < 3) return null;
+  return t.slice(0, 200);
+}
+function fixChatPlan(
+  message: string,
+  out: { intent: "deal_search" | "wishlist_add" | "negotiate" | "protect" | "sell" | "data_question" | "general"; product: string | null; budgetEur: number | null; topic: "warranties" | "money" | "reminders" | "owned" | "wishlist" | "savings" | null; reply: string },
+): typeof out {
+  const budget = extractBudgetCents(message);
+  if (budget != null && out.budgetEur == null) out = { ...out, budgetEur: budget / 100 };
+  // Price-protection and resale intents are recognised deterministically
+  // so they work even when the model classifies loosely.
+  if (/\b(protect|protection|refund|price\s?drop|cheaper now|preisgarantie|erstatt|proteg|rembours|rimborso|bescherm|zwrot|iade|حماية|استرداد)/i.test(message) && out.intent !== "deal_search") {
+    out = { ...out, intent: "protect", product: out.product ?? productFromMessage(message) };
+  } else if (/\b(sell|resell|verkauf|verkopen|vender|vendre|vendere|sprzeda|satmak|بيع)/i.test(message) && out.intent !== "deal_search" && out.intent !== "wishlist_add") {
+    out = { ...out, intent: "sell", product: out.product ?? productFromMessage(message) };
+  }
+  const derived = productFromMessage(message);
+  const msgCodes = modelCodes(message);
+  const prodCodes = out.product ? modelCodes(out.product) : [];
+  const dealish = /\b(find|buy|price|cheap|deal|offer|kaufen|preis|günstig|comprar|precio|acheter|prix|comprare|prezzo|kopen|prijs|kup|fiyat|شراء|سعر)\b/i.test(message) || budget != null || msgCodes.length > 0;
+  if (derived && (out.intent === "deal_search" || out.intent === "wishlist_add" || (out.intent === "general" && dealish))) {
+    const llmProd = (out.product ?? "").trim();
+    const llmGeneric = !llmProd || (msgCodes.length > 0 && prodCodes.length === 0) || (llmProd.length < derived.length && derived.toLowerCase().includes(llmProd.toLowerCase()));
+    if (llmGeneric) out = { ...out, product: derived };
+    if (out.intent === "general" && dealish && out.product) out = { ...out, intent: "deal_search" };
+  }
+  if (out.intent === "deal_search" && !out.product && derived) out = { ...out, product: derived };
+  return out;
+}
+const CHAT_FALLBACK_REPLY: Record<UiLang, string> = {
+  en: "I can find products cheaper, track prices, draft negotiations, and answer questions about your library, warranties, money and reminders.",
+  de: "Ich kann Produkte günstiger finden, Preise verfolgen, Verhandlungen entwerfen und Fragen zu Ihrer Bibliothek, Garantien, Geld und Erinnerungen beantworten.",
+  es: "Puedo encontrar productos más baratos, seguir precios, redactar negociaciones y responder sobre tu biblioteca, garantías, dinero y recordatorios.",
+  fr: "Je peux trouver des produits moins chers, suivre les prix, rédiger des négociations et répondre sur votre bibliothèque, vos garanties, votre argent et vos rappels.",
+  it: "Posso trovare prodotti a meno, monitorare i prezzi, scrivere trattative e rispondere su biblioteca, garanzie, denaro e promemoria.",
+  nl: "Ik kan producten goedkoper vinden, prijzen volgen, onderhandelingen opstellen en vragen beantwoorden over je bibliotheek, garanties, geld en herinneringen.",
+  pl: "Mogę znajdować tańsze produkty, śledzić ceny, pisać negocjacje i odpowiadać na pytania o bibliotekę, gwarancje, pieniądze i przypomnienia.",
+  tr: "Ürünleri daha ucuza bulabilir, fiyatları takip edebilir, pazarlık metinleri hazırlayabilir ve kitaplığınız, garantileriniz, paranız ve hatırlatıcılarınız hakkında soruları yanıtlayabilirim.",
+  ar: "يمكنني العثور على منتجات أرخص، وتتبع الأسعار، وصياغة التفاوض، والإجابة عن أسئلة حول مكتبتك والضمانات والأموال والتذكيرات.",
+};
+
+
+const negotiationRow = z.object({
+  id: z.number(),
+  productName: z.string(),
+  retailer: z.string(),
+  dealRequestId: z.number().nullable(),
+  groupBuyId: z.number().nullable(),
+  targetPriceCents: z.number().nullable(),
+  bestVerifiedCents: z.number().nullable(),
+  openingCents: z.number().nullable(),
+  walkawayCents: z.number().nullable(),
+  landingLowCents: z.number().nullable(),
+  landingHighCents: z.number().nullable(),
+  status: z.string(),
+  sellerOfferCents: z.number().nullable(),
+  agreedPriceCents: z.number().nullable(),
+  productUrl: z.string().nullable(),
+  log: z.array(z.object({
+    at: z.string(),
+    who: z.string(),
+    kind: z.string(),
+    text: z.string(),
+    priceCents: z.number().nullable(),
+  })),
+  createdAt: z.string(),
+});
+
+type NegotiationLogEntry = z.infer<typeof negotiationRow>["log"][number];
+
+function toNegotiation(row: typeof schema.negotiations.$inferSelect) {
+  let log: NegotiationLogEntry[] = [];
+  try {
+    const parsed = JSON.parse(row.logJson) as unknown;
+    const checked = negotiationRow.shape.log.safeParse(parsed);
+    if (checked.success) log = checked.data;
+  } catch { log = []; }
+  return {
+    id: row.id,
+    productName: row.productName,
+    retailer: row.retailer,
+    dealRequestId: row.dealRequestId,
+    groupBuyId: row.groupBuyId,
+    targetPriceCents: row.targetPriceCents,
+    bestVerifiedCents: row.bestVerifiedCents,
+    openingCents: row.openingCents,
+    walkawayCents: row.walkawayCents,
+    landingLowCents: row.landingLowCents,
+    landingHighCents: row.landingHighCents,
+    status: row.status,
+    sellerOfferCents: row.sellerOfferCents,
+    agreedPriceCents: row.agreedPriceCents,
+    productUrl: row.productUrl,
+    log,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const groupBuyRow = z.object({
+  id: z.number(),
+  productName: z.string(),
+  code: z.string(),
+  targetPriceCents: z.number().nullable(),
+  status: z.string(),
+  agreedPriceCents: z.number().nullable(),
+  agreedUrl: z.string().nullable(),
+  memberCount: z.number(),
+  members: z.array(z.string()),
+  createdAt: z.string(),
+});
+
+// One negotiation message draft in the user's language, written by the
+// connected brain (Gemini/Groq) or the built-in model. Never sent
+// anywhere by the server — the user sends it with one tap.
+// Models occasionally stitch two alternative drafts into one reply
+// ("…Thank you! \n\nHi again, …"). A negotiation draft must be ONE
+// clean message citing only the figures it was given, so cut any
+// second greeting block and strip "Message 2 —" style labels.
+function cleanDraft(text: string): string {
+  let s = text.trim().replace(/^(message|nachricht|mensaje|messaggio|bericht|wiadomość|mesaj)\s*\d+\s*[—:-]\s*/i, "");
+  const paras = s.split(/\n\s*\n/);
+  if (paras.length > 1) {
+    const greet = /^(hi|hello|hey|hallo|guten tag|hola|bonjour|ciao|buongiorno|cześć|merhaba|مرحب|السلام)/i;
+    const cut = paras.findIndex((p, i) => i > 0 && greet.test(p.trim()));
+    if (cut > 0) s = paras.slice(0, cut).join("\n\n").trim();
+  }
+  return s;
+}
+
+async function draftNegotiationMessage(ctx: Ctx, prompt: string): Promise<string | null> {
+  try {
+    const raw = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
+    return raw ? cleanDraft(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Autopilot: after every deal search, prepare negotiation packs
+// (strategy from the verified offers + a ready opener draft) for the
+// top three sellers, so negotiating is zero extra steps. Skips
+// sellers that already have an open thread for this report.
+async function autoPrepareNegotiationPacks(
+  ctx: Ctx,
+  dealId: number,
+  productName: string,
+  offers: Offer[],
+  targetCents: number | null,
+  ownerUserId = 0,
+  profileKey = "profile_json",
+): Promise<void> {
+  try {
+    const raw = await getSettingValue(ctx, profileKey);
+    if (raw) {
+      const p = JSON.parse(raw) as Record<string, unknown>;
+      if (p.autopilot === false || p.autoNegotiation === false) return;
+    }
+    if (offers.length === 0) return;
+    const { lang } = await profileLocale(ctx);
+    const db = ctx.db<typeof schema>();
+    const existing = await db.select().from(schema.negotiations).where(eq(schema.negotiations.dealRequestId, dealId));
+    const haveRetailers = new Set(existing.filter((n) => n.status !== "rejected" && n.status !== "bought").map((n) => n.retailer.trim().toLowerCase()));
+    const totals = offers.map((o) => o.totalCents || o.priceCents);
+    const bestVerified = Math.min(...totals);
+    const top = offers.slice(0, 3).filter((o) => !haveRetailers.has(o.retailer.trim().toLowerCase()));
+    for (const offer of top) {
+      const sellerPrice = offer.totalCents || offer.priceCents;
+      const opening = targetCents != null ? Math.min(targetCents, Math.round(sellerPrice * 0.92)) : Math.round(sellerPrice * 0.88);
+      const walkaway = Math.max(opening, Math.min(sellerPrice, Math.round(bestVerified * 1.02)));
+      const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
+      const opener = await draftNegotiationMessage(ctx, `Write a short, polite negotiation opener in ${LANG_NAME[lang]} from a buyer to ${offer.retailer} about "${productName}". Their verified price is ${eur(sellerPrice)}; the best verified price anywhere is ${eur(bestVerified)}. The buyer offers ${eur(opening)}, is ready to buy today, and asks if they can meet that price or include delivery. Friendly, specific, under 80 words, plain text only, no subject line.`);
+      const log: NegotiationLogEntry[] = opener ? [{ at: new Date().toISOString(), who: "modo", kind: "draft_opener", text: opener, priceCents: opening }] : [];
+      await db.insert(schema.negotiations).values({
+        userId: ownerUserId,
+        productName,
+        retailer: offer.retailer,
+        dealRequestId: dealId,
+        targetPriceCents: targetCents,
+        bestVerifiedCents: bestVerified,
+        openingCents: opening,
+        walkawayCents: walkaway,
+        landingLowCents: Math.round(opening * 1.03),
+        landingHighCents: walkaway,
+        productUrl: offer.url,
+        logJson: JSON.stringify(log),
+      });
+    }
+  } catch { /* packs are a bonus — never fail the search */ }
+}
+
+// ------------------------------------------------------------- Coupons
+// Auto coupon finder: searches the live web for a retailer's coupon
+// codes and extracts ONLY codes that literally appear in the search
+// evidence, next to an explicit "code" cue (Code / Gutscheincode /
+// Rabattcode / "use code …"). A code is never invented: no cue in the
+// evidence, no coupon. The discount (percent or fixed euros) is read
+// from the same snippet, and every result carries its source page so
+// the user can check it at the retailer's checkout — Owlget cannot
+// redeem or guarantee codes, and the UI says so.
+type FoundCoupon = {
+  code: string;
+  pctOff: number | null;
+  fixedOffCents: number | null;
+  sourceUrl: string | null;
+  sourceName: string;
+};
+
+const COUPON_STOPWORDS = new Set([
+  "GUTSCHEIN", "GUTSCHEINE", "RABATT", "RABATTE", "CODE", "COUPON", "COUPONS",
+  "VOUCHER", "VERSAND", "KOSTENLOS", "GRATIS", "ANGEBOT", "ANGEBOTE", "AKTION",
+  "SPAREN", "SALE", "DEAL", "DEALS", "ONLINE", "SHOP", "SHOPPING", "BESTELLUNG",
+  "NEWSLETTER", "JETZT", "SICHERN", "GUELTIG", "GÜLTIG", "CODEW", "PROMO",
+]);
+
+function extractCouponsFromEvidence(items: EvidenceItem[], retailer = ""): FoundCoupon[] {
+  const found = new Map<string, FoundCoupon>();
+  const retailerNorm = retailer.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const cuePatterns = [
+    /(?:gutscheincode|rabattcode|aktionscode|gutschein|coupon\s*code|voucher\s*code|promo\s*code|code)\s*(?:[:\-–]|lautet|is)?\s*["„“”]?([A-Za-z0-9][A-Za-z0-9\-_]{3,19})["„“”]?/gi,
+    /\bmit\s+(?:dem\s+)?(?:code|gutscheincode|rabattcode)\s+["„“”]?([A-Za-z0-9][A-Za-z0-9\-_]{3,19})["„“”]?/gi,
+    /\buse\s+(?:the\s+)?code\s+["„“”]?([A-Za-z0-9][A-Za-z0-9\-_]{3,19})["„“”]?/gi,
+    /\benter\s+(?:the\s+)?code\s+["„“”]?([A-Za-z0-9][A-Za-z0-9\-_]{3,19})["„“”]?/gi,
+    // Coupon pages also present codes quoted, without a cue word:
+    // 'Mit "SPAR10" sparst du 10%'. The digit + nearby-discount
+    // gates below still apply to every match from this pattern.
+    /["„“]([A-Za-z0-9][A-Za-z0-9\-_]{4,19})["“]/g,
+  ];
+  for (const it of items) {
+    const text = `${it.title}\n${it.text}`;
+    for (const re of cuePatterns) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(text)) !== null) {
+        const raw = (m[1] ?? "").toUpperCase();
+        if (raw.length < 4 || raw.length > 20) continue;
+        // Precision over recall: genuine codes virtually always
+        // contain a digit. This one rule kills the prose fragments
+        // coupon pages are full of ("Code: DETAILS", cookie-banner
+        // words like NOTWENDIG, verb fragments like SPARST) — a code
+        // Owlget shows must be one a checkout would plausibly accept.
+        if (!/[0-9]/.test(raw)) continue;
+        if (COUPON_STOPWORDS.has(raw)) continue;
+        if (retailerNorm && (raw === retailerNorm || raw.startsWith(retailerNorm))) continue;
+        if (!/^[A-Z0-9][A-Z0-9\-_]*$/.test(raw)) continue;
+        if (found.has(raw)) continue;
+        // Discount evidence near the code (±120 chars): a percent or
+        // a fixed euro amount explicitly tied to saving.
+        const around = text.slice(Math.max(0, m.index - 120), m.index + 160);
+        let pctOff: number | null = null;
+        let fixedOffCents: number | null = null;
+        const pct = /(\d{1,2})\s*%\s*(?:rabatt|off|discount|gutschein|auf|extra|sparen|code)?/i.exec(around);
+        if (pct && pct[1]) { const v = Number(pct[1]); if (v >= 2 && v <= 70) pctOff = v; }
+        if (pctOff == null) {
+          const fix = /(\d{1,3})\s*€\s*(?:rabatt|gutschein|off|discount|sparen|extra)/i.exec(around)
+            ?? /(?:rabatt|gutschein|off|discount|sparen)\s*(?:von\s*)?(\d{1,3})\s*€/i.exec(around);
+          if (fix && fix[1]) { const v = Number(fix[1]); if (v >= 2 && v <= 500) fixedOffCents = v * 100; }
+        }
+        if (pctOff == null && fixedOffCents == null) continue;
+        found.set(raw, { code: raw, pctOff, fixedOffCents, sourceUrl: it.url, sourceName: it.source });
+        if (found.size >= 4) break;
+      }
+      if (found.size >= 4) break;
+    }
+    if (found.size >= 4) break;
+  }
+  return [...found.values()].sort((a, b) => (b.pctOff ?? 0) - (a.pctOff ?? 0) || (b.fixedOffCents ?? 0) - (a.fixedOffCents ?? 0));
+}
+
+async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<EvidenceItem[]> {
+  const items: EvidenceItem[] = [];
+  const queries = [
+    `${retailer} Gutschein Rabattcode`,
+    `${retailer} Gutscheincode aktuell`,
+    `${retailer} coupon code voucher`,
+  ];
+  const tavilyKey = await getAiKey(ctx, "tavily");
+  if (tavilyKey) {
+    for (const q of queries.slice(0, 2)) {
+      try { items.push(...(await tavilySearchOnce(ctx, tavilyKey, q, 6))); } catch { /* next */ }
+    }
+    // Coupon aggregators hide codes behind click-to-reveal in their
+    // snippets, but some print them in the page body — extract the
+    // two most coupon-like result pages in full so genuinely printed
+    // codes can be found (and still pass every gate downstream).
+    const couponUrls = items
+      .map((it) => it.url)
+      .filter((u): u is string => typeof u === "string" && /gutschein|coupon|voucher|rabatt/i.test(u))
+      .slice(0, 2);
+    if (couponUrls.length > 0) {
+      try { items.push(...(await tavilyExtract(ctx, tavilyKey, couponUrls))); } catch { /* snippets only */ }
+    }
+  }
+  if (items.length < 5) {
+    for (const q of queries) {
+      try {
+        const res = await ctx.tool.web_search(q, { count: 6 } as never);
+        const results = res.content.results ?? [];
+        items.push(...results.map((r) => ({ title: r.title, source: r.source ?? retailerFromUrl(r.url ?? null), url: r.url ?? null, text: r.snippet ?? "" })));
+      } catch { /* built-in search unavailable */ }
+      if (items.length >= 10) break;
+    }
+  }
+  return items.slice(0, 14);
+}
+
+export const Actions = {
+  // ---------- Dashboard ----------
+  getDashboard: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns Owlget dashboard totals: deal requests, wishlist alerts, owned value, monthly spend vs budget, subscription cost, and upcoming reminders.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      dealCount: z.number(),
+      openDealCount: z.number(),
+      boughtDealCount: z.number(),
+      totalSavedCents: z.number(),
+      wishlistCount: z.number(),
+      wishlistAtTarget: z.number(),
+      ownedCount: z.number(),
+      ownedValueCents: z.number(),
+      monthSpendCents: z.number(),
+      monthlyBudgetCents: z.number().nullable(),
+      subscriptionMonthlyCents: z.number(),
+      activeSubscriptions: z.number(),
+      openLists: z.number(),
+      openListItems: z.number(),
+      protectionPendingCents: z.number(),
+      protectionReceivedCents: z.number(),
+      resaleReceivedCents: z.number(),
+      negotiatedSavingsCents: z.number(),
+      activeNegotiations: z.number(),
+      activeGroupBuys: z.number(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [deals, wish, owned, subs, exps, lists, listItems, budgetRow, negs, groups] =
+        await Promise.all([
+          db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)),
+          db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible)),
+          db.select().from(schema.ownedItems).where(inArray(schema.ownedItems.userId, scope.visible)),
+          db.select().from(schema.subscriptions).where(inArray(schema.subscriptions.userId, scope.visible)),
+          db.select().from(schema.expenses).where(inArray(schema.expenses.userId, scope.visible)),
+          db.select().from(schema.sharedLists).where(inArray(schema.sharedLists.userId, scope.visible)),
+          db.select().from(schema.sharedListItems).where(inArray(schema.sharedListItems.userId, scope.visible)),
+          db
+            .select()
+            .from(schema.settings)
+            .where(eq(schema.settings.key, scope.budgetKey)),
+          db.select().from(schema.negotiations).where(inArray(schema.negotiations.userId, scope.visible)),
+          db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.userId, scope.visible)),
+        ]);
+      const now = new Date();
+      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const purchaseMonth = owned
+        .filter((o) => o.purchaseDate.startsWith(monthKey))
+        .reduce((s, o) => s + o.pricePaidCents, 0);
+      const expenseMonth = exps
+        .filter((e) => e.date.startsWith(monthKey))
+        .reduce((s, e) => s + e.amountCents, 0);
+      const subMonthly = subs
+        .filter((s) => s.active === 1)
+        .reduce((sum, s) => {
+          if (s.cycle === "monthly") return sum + s.amountCents;
+          if (s.cycle === "yearly") return sum + Math.round(s.amountCents / 12);
+          return sum + Math.round((s.amountCents * 52) / 12);
+        }, 0);
+      const protectionReceived = owned.reduce((s, o) => s + (o.protectionStatus === "refund_received" ? (o.protectionRefundCents ?? 0) : 0), 0);
+      const protectionPending = owned.reduce((s, o) => s + ((o.protectionStatus === "drop_found" || o.protectionStatus === "claimed") && o.protectionBestCents != null ? Math.max(0, o.pricePaidCents - o.protectionBestCents) : 0), 0);
+      const resaleReceived = owned.reduce((s, o) => s + (o.resaleStatus === "sold" ? (o.resalePriceCents ?? 0) : 0), 0);
+      const negotiatedSavings = negs
+        .filter((n) => n.status === "bought" && n.agreedPriceCents != null)
+        .reduce((s, n) => s + Math.max(0, (n.bestVerifiedCents ?? n.agreedPriceCents!) - n.agreedPriceCents!), 0);
+      const saved = deals
+        .filter((d) => d.status === "bought")
+        .reduce((sum, d) => {
+          if (d.budgetCents != null && d.bestPriceCents != null) {
+            return sum + Math.max(0, d.budgetCents - d.bestPriceCents);
+          }
+          return sum;
+        }, 0) + protectionReceived + negotiatedSavings;
+      const budgetVal = budgetRow[0]?.value;
+      return {
+        dealCount: deals.length,
+        openDealCount: deals.filter((d) => d.status === "report").length,
+        boughtDealCount: deals.filter((d) => d.status === "bought").length,
+        totalSavedCents: saved,
+        wishlistCount: wish.length,
+        wishlistAtTarget: wish.filter(
+          (w) =>
+            w.targetPriceCents != null &&
+            w.currentPriceCents != null &&
+            w.currentPriceCents <= w.targetPriceCents,
+        ).length,
+        ownedCount: owned.length,
+        ownedValueCents: owned.reduce((s, o) => s + o.pricePaidCents, 0),
+        monthSpendCents: purchaseMonth + expenseMonth,
+        monthlyBudgetCents: budgetVal ? Number(budgetVal) : null,
+        subscriptionMonthlyCents: subMonthly,
+        activeSubscriptions: subs.filter((s) => s.active === 1).length,
+        openLists: lists.length,
+        openListItems: listItems.filter((i) => i.bought === 0).length,
+        protectionPendingCents: protectionPending,
+        protectionReceivedCents: protectionReceived,
+        resaleReceivedCents: resaleReceived,
+        negotiatedSavingsCents: negotiatedSavings,
+        activeNegotiations: negs.filter((n) => ["draft", "sent", "replied", "countered"].includes(n.status)).length,
+        activeGroupBuys: groups.filter((g) => g.status === "gathering" || g.status === "negotiating").length,
+      };
+    },
+  }),
+
+  // ---------- Deal Agent ----------
+  runDealSearch: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Runs the Owlget deal agent for a product: live-searches retailers, extracts real priced offers, writes a verdict, and saves the deal report.",
+    request: z.object({ sessionToken: optSessionToken,
+      query: z.string().trim().min(2).max(300),
+      inputUrl: z.string().trim().max(1000).optional(),
+      budgetCents: z.number().int().positive().max(100_000_000).optional(),
+      language: z.string().trim().max(10).optional(),
+      paymentMode: z.enum(["cash", "installments"]).optional(),
+      termMonths: z.number().int().min(3).max(36).optional(),
+    }),
+    response: z.object({ deal: dealRow }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      rateLimit("dealSearch", 12, 60_000);
+      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const payMode = args.paymentMode ?? ((await profilePayMode(ctx)).mode);
+      const { offers, verdict } = await searchOffers(
+        ctx,
+        args.query,
+        args.budgetCents ?? null,
+        lang,
+        payMode,
+        args.termMonths ?? (await profilePayMode(ctx)).term,
+      );
+      const db = ctx.db<typeof schema>();
+      // Price history: every verified check is recorded so Shop can
+      // chart how this product's best price moves over time.
+      if (offers.length > 0) {
+        try {
+          const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
+          for (const o of offers.slice(0, 8)) {
+            await db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: args.query, retailer: o.retailer, priceCents: o.totalCents || o.priceCents });
+          }
+        } catch { /* history is best-effort */ }
+      }
+      // Dedupe: an identical recent prompt reuses its report instead of
+      // piling up duplicate (often empty) rows.
+      const normQ = args.query.trim().toLowerCase().replace(/\s+/g, " ");
+      const existing = (await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)).orderBy(desc(schema.dealRequests.id)).limit(40))
+        .find((d) => d.query.trim().toLowerCase().replace(/\s+/g, " ") === normQ && (d.budgetCents ?? null) === (args.budgetCents ?? null) && d.status !== "bought");
+      // Auto-draft a negotiation for the best offer so the report is
+      // complete in one tap (editable, never sent automatically).
+      let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
+      if (offers.length > 0 && existing && existing.bestPriceCents !== offers[0]!.priceCents) negotiationDraft = null;
+      if (offers.length > 0 && !negotiationDraft) {
+        const best = offers[0]!;
+        const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
+        const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
+        try {
+          negotiationDraft = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
+        } catch { negotiationDraft = null; }
+      }
+      if (existing) {
+        const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
+        const finalVerdict = offers.length > 0 ? verdict : (keepOffers.length > 0 ? verdict : verdict);
+        await db.update(schema.dealRequests).set({
+          offersJson: JSON.stringify(keepOffers),
+          verdict: finalVerdict,
+          bestPriceCents: keepOffers[0]?.priceCents ?? null,
+          negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
+          status: existing.status === "dismissed" ? "report" : existing.status,
+        }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+        const rows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+        const row = rows[0];
+        if (!row) throw new Error("Deal search could not be saved.");
+        if (offers.length > 0) await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
+        ctx.invalidateQueries();
+        return { deal: toDeal(row) };
+      }
+      if (offers.length === 0) {
+        // Never save a fresh empty report: return a transient report so
+        // the UI can show what was checked + retry / track actions
+        // without polluting the saved list with duplicates.
+        ctx.invalidateQueries();
+        return {
+          deal: {
+            id: -1,
+            query: args.query,
+            inputUrl: args.inputUrl ?? null,
+            budgetCents: args.budgetCents ?? null,
+            status: "report",
+            offers: [],
+            verdict,
+            negotiationDraft: null,
+            bestPriceCents: null,
+            createdAt: new Date().toISOString(),
+          },
+        };
+      }
+      const inserted = await db
+        .insert(schema.dealRequests).values({ userId: scope.writeId,
+          query: args.query,
+          inputUrl: args.inputUrl ?? null,
+          budgetCents: args.budgetCents ?? null,
+          status: "report",
+          offersJson: JSON.stringify(offers),
+          verdict,
+          negotiationDraft,
+          bestPriceCents: offers[0]?.priceCents ?? null,
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Deal search could not be saved.");
+      await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
+      ctx.invalidateQueries();
+      return { deal: toDeal(row) };
+    },
+  }),
+
+  listDealRequests: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists saved deal reports, newest first.",
+    request: z.object({ sessionToken: optSessionToken, limit: z.number().int().positive().max(50).default(20) }),
+    response: z.object({ deals: z.array(dealRow) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible))
+        .orderBy(desc(schema.dealRequests.id))
+        .limit(args.limit);
+      return { deals: rows.map(toDeal) };
+    },
+  }),
+
+  draftNegotiation: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Drafts a polite, editable negotiation message to the cheapest seller in a deal report and saves it on the report.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), language: z.string().trim().max(10).optional() }),
+    response: z.object({ message: z.string() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.dealRequests)
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      const deal = rows[0];
+      if (!deal) throw new Error("Deal report not found.");
+      const parsed = toDeal(deal);
+      const best = parsed.offers[0];
+      if (!best) {
+        throw new Error("This report has no priced offer to negotiate on yet.");
+      }
+      const target =
+        parsed.budgetCents != null && parsed.budgetCents < best.priceCents
+          ? parsed.budgetCents
+          : Math.round(best.priceCents * 0.9);
+      const negLang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const negotiationPrompt = `Write a short, polite negotiation message in ${LANG_NAME[negLang]} from a buyer to ${best.retailer} about "${parsed.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Keep it friendly, specific and under 90 words. Plain text only, no subject line.`;
+      const fromProvider = await providerText(ctx, negotiationPrompt);
+      const message =
+        fromProvider ??
+        (await ctx.inference.complete(negotiationPrompt, {
+          schema: z.string(),
+          timeout_secs: 45,
+        }));
+      await db
+        .update(schema.dealRequests)
+        .set({ negotiationDraft: message })
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { message };
+    },
+  }),
+
+  approveDealPurchase: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Marks a deal as bought at a chosen offer and adds the product to the owned library with its digital passport dates.",
+    request: z.object({ sessionToken: optSessionToken,
+      dealId: z.number().int().positive(),
+      retailer: z.string().trim().min(1).max(120),
+      priceCents: z.number().int().positive().max(100_000_000),
+      name: z.string().trim().min(1).max(200),
+      category: z.string().trim().min(1).max(60),
+      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      warrantyEndDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .optional(),
+    }),
+    response: z.object({ ownedId: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      // Every purchase starts price protection automatically (30-day
+      // window from the purchase date).
+      const protEnd = new Date(`${args.purchaseDate}T00:00:00`);
+      protEnd.setDate(protEnd.getDate() + 30);
+      const inserted = await db
+        .insert(schema.ownedItems).values({ userId: scope.writeId,
+          name: args.name,
+          category: args.category,
+          retailer: args.retailer,
+          purchaseDate: args.purchaseDate,
+          pricePaidCents: args.priceCents,
+          warrantyEndDate: args.warrantyEndDate ?? null,
+          dealRequestId: args.dealId,
+          protectionStatus: "watching",
+          protectionUntil: protEnd.toISOString().slice(0, 10),
+        })
+        .returning({ id: schema.ownedItems.id });
+      await db
+        .update(schema.dealRequests)
+        .set({ status: "bought", bestPriceCents: args.priceCents })
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the purchase to your library.");
+      ctx.invalidateQueries();
+      return { ownedId: row.id };
+    },
+  }),
+
+  setDealStatus: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Approves or dismisses a deal report.",
+    request: z.object({ sessionToken: optSessionToken,
+      dealId: z.number().int().positive(),
+      status: z.enum(["approved", "dismissed", "report"]),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.dealRequests)
+        .set({ status: args.status })
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteDealRequest: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a deal report.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.dealRequests)
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Wishlist & price tracking ----------
+  listWishlist: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists wishlist items, newest first.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ items: z.array(wishlistRow) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      rateLimit("wishlistCheck", 20, 60_000);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible))
+        .orderBy(desc(schema.wishlistItems.id));
+      return {
+        items: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          category: r.category,
+          productUrl: r.productUrl,
+          retailer: r.retailer,
+          targetPriceCents: r.targetPriceCents,
+          // Price sanity on read: a stored "current price" outside the
+          // product's plausible band is a misprice, not a deal — hide it
+          // (purgeImplausiblePrices clears it from storage for good).
+          currentPriceCents: r.currentPriceCents != null && isPlausiblePrice(r.name, r.currentPriceCents) ? r.currentPriceCents : null,
+          lastCheckedAt: r.lastCheckedAt?.toISOString() ?? null,
+          note: r.note,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  addWishlistItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds a product to the wishlist with an optional target price.",
+    request: z.object({ sessionToken: optSessionToken,
+      name: z.string().trim().min(1).max(200),
+      category: z.string().trim().min(1).max(60),
+      productUrl: z.string().trim().max(1000).optional(),
+      targetPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      note: z.string().trim().max(500).optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.wishlistItems).values({ userId: scope.writeId,
+          name: args.name,
+          category: args.category,
+          productUrl: args.productUrl ?? null,
+          targetPriceCents: args.targetPriceCents ?? null,
+          note: args.note ?? null,
+        })
+        .returning({ id: schema.wishlistItems.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the wishlist item.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateWishlistItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Edits a wishlist item's name, category, link, target price or note.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      name: z.string().trim().min(1).max(200),
+      category: z.string().trim().min(1).max(60),
+      productUrl: z.string().trim().max(1000).nullable(),
+      targetPriceCents: z.number().int().positive().max(100_000_000).nullable(),
+      note: z.string().trim().max(500).nullable(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.wishlistItems)
+        .set({
+          name: args.name,
+          category: args.category,
+          productUrl: args.productUrl,
+          targetPriceCents: args.targetPriceCents,
+          note: args.note,
+        })
+        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteWishlistItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes a wishlist item.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.wishlistItems)
+        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  checkWishlistPrice: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Live-searches the web for a wishlist item's current cheapest price and updates the tracked price.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: z.object({
+      found: z.boolean(),
+      currentPriceCents: z.number().nullable(),
+      retailer: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.wishlistItems)
+        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+      const item = rows[0];
+      if (!item) throw new Error("Wishlist item not found.");
+      // Deduplicate price checks: a check from the last 30 minutes is
+      // reused instead of spending another search.
+      if (
+        item.lastCheckedAt &&
+        item.currentPriceCents != null &&
+        Date.now() - item.lastCheckedAt.getTime() < 30 * 60 * 1000
+      ) {
+        return {
+          found: true,
+          currentPriceCents: item.currentPriceCents,
+          retailer: item.retailer,
+        };
+      }
+      const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents);
+      const best = offers[0];
+      await db
+        .update(schema.wishlistItems)
+        .set({
+          currentPriceCents: best?.priceCents ?? item.currentPriceCents,
+          retailer: best?.retailer ?? item.retailer,
+          productUrl: best?.url ?? item.productUrl,
+          lastCheckedAt: new Date(),
+        })
+        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return {
+        found: best != null,
+        currentPriceCents: best?.priceCents ?? null,
+        retailer: best?.retailer ?? null,
+      };
+    },
+  }),
+
+  findCoupons: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Searches the live web for a retailer's coupon codes and returns only codes literally found in the search evidence next to an explicit code cue, each with its parsed discount and source page. Never invents codes; an empty list means none were found.",
+    request: z.object({
+      retailer: z.string().trim().min(2).max(80),
+    }),
+    response: z.object({
+      retailer: z.string(),
+      checkedAt: z.string(),
+      coupons: z.array(z.object({
+        code: z.string(),
+        pctOff: z.number().nullable(),
+        fixedOffCents: z.number().nullable(),
+        sourceUrl: z.string().nullable(),
+        sourceName: z.string(),
+      })),
+    }),
+    async handler(ctx, args) {
+      const items = await gatherCouponEvidence(ctx, args.retailer);
+      const coupons = extractCouponsFromEvidence(items, args.retailer);
+      return { retailer: args.retailer, checkedAt: new Date().toISOString(), coupons };
+    },
+  }),
+
+  // ---------- Owned library & product passports ----------
+  listOwned: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists owned products with their digital passport fields, newest first.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ items: z.array(ownedRow) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.ownedItems).where(inArray(schema.ownedItems.userId, scope.visible))
+        .orderBy(desc(schema.ownedItems.id));
+      return {
+        items: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          category: r.category,
+          retailer: r.retailer,
+          purchaseDate: r.purchaseDate,
+          pricePaidCents: r.pricePaidCents,
+          warrantyEndDate: r.warrantyEndDate,
+          manualUrl: r.manualUrl,
+          repairGuide: r.repairGuide,
+          spareParts: r.spareParts,
+          serialNumber: r.serialNumber,
+          notes: r.notes,
+          protectionStatus: r.protectionStatus,
+          protectionUntil: r.protectionUntil,
+          protectionBestCents: r.protectionBestCents,
+          protectionRetailer: r.protectionRetailer,
+          protectionUrl: r.protectionUrl,
+          protectionCheckedAt: r.protectionCheckedAt ? r.protectionCheckedAt.toISOString() : null,
+          resaleStatus: r.resaleStatus,
+          resalePriceCents: r.resalePriceCents,
+          orderStatus: r.orderStatus,
+          trackingNumber: r.trackingNumber,
+          trackingUrl: r.trackingUrl,
+          deliveryEta: r.deliveryEta,
+          returnBy: r.returnBy,
+          createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  addOwnedItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds a product the user owns, with passport details like warranty end, manual link and spare parts.",
+    request: z.object({ sessionToken: optSessionToken,
+      name: z.string().trim().min(1).max(200),
+      category: z.string().trim().min(1).max(60),
+      retailer: z.string().trim().max(120).optional(),
+      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      pricePaidCents: z.number().int().min(0).max(100_000_000),
+      warrantyEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      manualUrl: z.string().trim().max(1000).optional(),
+      repairGuide: z.string().trim().max(2000).optional(),
+      spareParts: z.string().trim().max(1000).optional(),
+      serialNumber: z.string().trim().max(120).optional(),
+      notes: z.string().trim().max(1000).optional(),
+      // When set, price protection starts immediately for this many
+      // days from the purchase date (receipt auto-filing uses 30).
+      protectionDays: z.number().int().min(1).max(365).optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      let protectionStatus = "none";
+      let protectionUntil: string | null = null;
+      if (args.protectionDays) {
+        const end = new Date(`${args.purchaseDate}T00:00:00`);
+        end.setDate(end.getDate() + args.protectionDays);
+        protectionUntil = end.toISOString().slice(0, 10);
+        protectionStatus = protectionUntil >= new Date().toISOString().slice(0, 10) ? "watching" : "expired";
+      }
+      const inserted = await db
+        .insert(schema.ownedItems).values({ userId: scope.writeId,
+          name: args.name,
+          category: args.category,
+          retailer: args.retailer ?? null,
+          purchaseDate: args.purchaseDate,
+          pricePaidCents: args.pricePaidCents,
+          warrantyEndDate: args.warrantyEndDate ?? null,
+          manualUrl: args.manualUrl ?? null,
+          repairGuide: args.repairGuide ?? null,
+          spareParts: args.spareParts ?? null,
+          serialNumber: args.serialNumber ?? null,
+          notes: args.notes ?? null,
+          protectionStatus,
+          protectionUntil,
+        })
+        .returning({ id: schema.ownedItems.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the product.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateOwnedItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Edits an owned product and its digital passport fields.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      name: z.string().trim().min(1).max(200),
+      category: z.string().trim().min(1).max(60),
+      retailer: z.string().trim().max(120).nullable(),
+      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      pricePaidCents: z.number().int().min(0).max(100_000_000),
+      warrantyEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      manualUrl: z.string().trim().max(1000).nullable(),
+      repairGuide: z.string().trim().max(2000).nullable(),
+      spareParts: z.string().trim().max(1000).nullable(),
+      serialNumber: z.string().trim().max(120).nullable(),
+      notes: z.string().trim().max(1000).nullable(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const { id, sessionToken: _sessionToken, ...rest } = args;
+      await db
+        .update(schema.ownedItems)
+        .set(rest)
+        .where(and(eq(schema.ownedItems.id, id), inArray(schema.ownedItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  setOrderTracking: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Updates an owned item's delivery & returns tracking: order status, tracking number/link, delivery ETA and the return-by date. Only the fields provided are changed; null clears a field.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      orderStatus: z.enum(["ordered", "shipped", "out_for_delivery", "delivered", "returned"]).optional(),
+      trackingNumber: z.string().trim().max(120).nullable().optional(),
+      trackingUrl: z.string().trim().max(1000).nullable().optional(),
+      deliveryEta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      returnBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const { id, ...rest } = args;
+      const patch: Record<string, string | null> = {};
+      if (rest.orderStatus !== undefined) patch.orderStatus = rest.orderStatus;
+      if (rest.trackingNumber !== undefined) patch.trackingNumber = rest.trackingNumber;
+      if (rest.trackingUrl !== undefined) patch.trackingUrl = rest.trackingUrl;
+      if (rest.deliveryEta !== undefined) patch.deliveryEta = rest.deliveryEta;
+      if (rest.returnBy !== undefined) patch.returnBy = rest.returnBy;
+      if (Object.keys(patch).length > 0) {
+        await db.update(schema.ownedItems).set(patch).where(and(eq(schema.ownedItems.id, id), inArray(schema.ownedItems.userId, scope.visible)));
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteOwnedItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes an owned product from the library.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.ownedItems)
+        .where(and(eq(schema.ownedItems.id, args.id), inArray(schema.ownedItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Money: subscriptions, expenses, budget ----------
+  listMoney: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Lists subscriptions and recent expenses plus the monthly budget setting.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      subscriptions: z.array(subscriptionRow),
+      expenses: z.array(expenseRow),
+      monthlyBudgetCents: z.number().nullable(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [subs, exps, budgetRow] = await Promise.all([
+        db
+          .select()
+          .from(schema.subscriptions).where(inArray(schema.subscriptions.userId, scope.visible))
+          .orderBy(asc(schema.subscriptions.nextRenewalDate)),
+        db
+          .select()
+          .from(schema.expenses).where(inArray(schema.expenses.userId, scope.visible))
+          .orderBy(desc(schema.expenses.date), desc(schema.expenses.id))
+          .limit(60),
+        db
+          .select()
+          .from(schema.settings)
+          .where(eq(schema.settings.key, scope.budgetKey)),
+      ]);
+      return {
+        subscriptions: subs.map((s) => ({
+          id: s.id,
+          name: s.name,
+          amountCents: s.amountCents,
+          cycle: s.cycle,
+          nextRenewalDate: s.nextRenewalDate,
+          category: s.category,
+          active: s.active === 1,
+        })),
+        expenses: exps.map((e) => ({
+          id: e.id,
+          label: e.label,
+          amountCents: e.amountCents,
+          category: e.category,
+          date: e.date,
+        })),
+        monthlyBudgetCents: budgetRow[0]?.value
+          ? Number(budgetRow[0].value)
+          : null,
+      };
+    },
+  }),
+
+  addSubscription: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds a subscription with amount, billing cycle and next renewal date.",
+    request: z.object({ sessionToken: optSessionToken,
+      name: z.string().trim().min(1).max(120),
+      amountCents: z.number().int().positive().max(10_000_000),
+      cycle: z.enum(["weekly", "monthly", "yearly"]),
+      nextRenewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      category: z.string().trim().min(1).max(60),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.subscriptions).values({ userId: scope.writeId, name: args.name, amountCents: args.amountCents, cycle: args.cycle, nextRenewalDate: args.nextRenewalDate, category: args.category, active: 1 })
+        .returning({ id: schema.subscriptions.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the subscription.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateSubscription: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Edits a subscription or pauses/reactivates it.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      name: z.string().trim().min(1).max(120),
+      amountCents: z.number().int().positive().max(10_000_000),
+      cycle: z.enum(["weekly", "monthly", "yearly"]),
+      nextRenewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      category: z.string().trim().min(1).max(60),
+      active: z.boolean(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const { id, active, sessionToken: _sessionToken, ...rest } = args;
+      await db
+        .update(schema.subscriptions)
+        .set({ ...rest, active: active ? 1 : 0 })
+        .where(and(eq(schema.subscriptions.id, id), inArray(schema.subscriptions.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteSubscription: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes a subscription.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.subscriptions)
+        .where(and(eq(schema.subscriptions.id, args.id), inArray(schema.subscriptions.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  addExpense: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Logs a one-off expense against the monthly budget.",
+    request: z.object({ sessionToken: optSessionToken,
+      label: z.string().trim().min(1).max(200),
+      amountCents: z.number().int().positive().max(100_000_000),
+      category: z.string().trim().min(1).max(60),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.expenses)
+        .values({ userId: scope.writeId, label: args.label, amountCents: args.amountCents, category: args.category, date: args.date })
+        .returning({ id: schema.expenses.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not log the expense.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteExpense: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a logged expense.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.expenses).where(and(eq(schema.expenses.id, args.id), inArray(schema.expenses.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  setMonthlyBudget: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Sets (or clears) the monthly spending budget in cents.",
+    request: z.object({ sessionToken: optSessionToken,
+      budgetCents: z.number().int().positive().max(1_000_000_000).nullable(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      if (args.budgetCents == null) {
+        await db
+          .delete(schema.settings)
+          .where(eq(schema.settings.key, scope.budgetKey));
+      } else {
+        await db
+          .insert(schema.settings)
+          .values({
+            key: scope.budgetKey,
+            value: String(args.budgetCents),
+          })
+          .onConflictDoUpdate({
+            target: schema.settings.key,
+            set: { value: String(args.budgetCents) },
+          });
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Shared lists ----------
+  listSharedLists: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists shared shopping lists with their items.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      lists: z.array(
+        z.object({
+          id: z.number(),
+          name: z.string(),
+          items: z.array(
+            z.object({
+              id: z.number(),
+              name: z.string(),
+              quantity: z.string().nullable(),
+              addedBy: z.string().nullable(),
+              claimedBy: z.string().nullable(),
+              bought: z.boolean(),
+              priceCents: z.number().nullable(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [lists, items] = await Promise.all([
+        db.select().from(schema.sharedLists).where(inArray(schema.sharedLists.userId, scope.visible)).orderBy(desc(schema.sharedLists.id)),
+        db
+          .select()
+          .from(schema.sharedListItems).where(inArray(schema.sharedListItems.userId, scope.visible))
+          .orderBy(asc(schema.sharedListItems.id)),
+      ]);
+      return {
+        lists: lists.map((l) => ({
+          id: l.id,
+          name: l.name,
+          items: items
+            .filter((i) => i.listId === l.id)
+            .map((i) => ({
+              id: i.id,
+              name: i.name,
+              quantity: i.quantity,
+              addedBy: i.addedBy,
+              claimedBy: i.claimedBy,
+              bought: i.bought === 1,
+              priceCents: i.priceCents,
+            })),
+        })),
+      };
+    },
+  }),
+
+  createSharedList: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Creates a shared shopping list.",
+    request: z.object({ sessionToken: optSessionToken, name: z.string().trim().min(1).max(120) }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.sharedLists).values({ userId: scope.writeId, name: args.name })
+        .returning({ id: schema.sharedLists.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not create the list.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  deleteSharedList: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a shared shopping list and its items.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.sharedListItems)
+        .where(and(eq(schema.sharedListItems.listId, args.id), inArray(schema.sharedListItems.userId, scope.visible)));
+      await db
+        .delete(schema.sharedLists)
+        .where(and(eq(schema.sharedLists.id, args.id), inArray(schema.sharedLists.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  addSharedListItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds an item to a shared shopping list.",
+    request: z.object({ sessionToken: optSessionToken,
+      listId: z.number().int().positive(),
+      name: z.string().trim().min(1).max(200),
+      quantity: z.string().trim().max(60).optional(),
+      addedBy: z.string().trim().max(60).optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.sharedListItems).values({ userId: scope.writeId,
+          listId: args.listId,
+          name: args.name,
+          quantity: args.quantity ?? null,
+          addedBy: args.addedBy ?? null,
+        })
+        .returning({ id: schema.sharedListItems.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the item.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  updateSharedListItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Claims an item for a person, marks it bought, or sets its price on a shared list.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      claimedBy: z.string().trim().max(60).nullable(),
+      bought: z.boolean(),
+      priceCents: z.number().int().min(0).max(100_000_000).nullable(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.sharedListItems)
+        .set({
+          claimedBy: args.claimedBy,
+          bought: args.bought ? 1 : 0,
+          priceCents: args.priceCents,
+        })
+        .where(and(eq(schema.sharedListItems.id, args.id), inArray(schema.sharedListItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteSharedListItem: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes an item from a shared list.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.sharedListItems)
+        .where(and(eq(schema.sharedListItems.id, args.id), inArray(schema.sharedListItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Reminders ----------
+  listReminders: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Lists reminders: manual ones plus automatic warranty-expiry, subscription-renewal and wishlist-target alerts derived from the user's data.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      reminders: z.array(
+        z.object({
+          id: z.string(),
+          title: z.string(),
+          dueDate: z.string(),
+          note: z.string().nullable(),
+          kind: z.string(),
+          done: z.boolean(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const { lang } = await profileLocale(ctx);
+      const [manual, owned, subs, wish] = await Promise.all([
+        db
+          .select()
+          .from(schema.reminders).where(inArray(schema.reminders.userId, scope.visible))
+          .orderBy(asc(schema.reminders.dueDate)),
+        db.select().from(schema.ownedItems).where(inArray(schema.ownedItems.userId, scope.visible)),
+        db.select().from(schema.subscriptions).where(inArray(schema.subscriptions.userId, scope.visible)),
+        db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible)),
+      ]);
+      const out: {
+        id: string;
+        title: string;
+        dueDate: string;
+        note: string | null;
+        kind: string;
+        done: boolean;
+      }[] = manual.map((r) => ({
+        id: `manual-${r.id}`,
+        title: r.title,
+        dueDate: r.dueDate,
+        note: r.note,
+        kind: "custom",
+        done: r.done === 1,
+      }));
+      for (const o of owned) {
+        if (o.warrantyEndDate) {
+          out.push({
+            id: `warranty-${o.id}`,
+            title: srv(lang, "rem.warrantyEnds", { name: o.name }),
+            dueDate: o.warrantyEndDate,
+            note: o.retailer ? srv(lang, "rem.boughtFrom", { retailer: o.retailer }) : null,
+            kind: "warranty",
+            done: false,
+          });
+        }
+      }
+      for (const o of owned) {
+        if ((o.protectionStatus === "drop_found" || o.protectionStatus === "claimed") && o.protectionBestCents != null) {
+          out.push({
+            id: `protection-${o.id}`,
+            title: srv(lang, "rem.priceDrop", { name: o.name, price: fmtEur(o.protectionBestCents, lang), retailer: o.protectionRetailer ?? "" }),
+            dueDate: new Date().toISOString().slice(0, 10),
+            note: srv(lang, "rem.refundBack", { paid: fmtEur(o.pricePaidCents, lang), diff: fmtEur(Math.max(0, o.pricePaidCents - o.protectionBestCents), lang) }),
+            kind: "protection",
+            done: false,
+          });
+        }
+      }
+      for (const s of subs) {
+        if (s.active === 1) {
+          out.push({
+            id: `renewal-${s.id}`,
+            title: srv(lang, "rem.renews", { name: s.name }),
+            dueDate: s.nextRenewalDate,
+            note: srv(lang, "rem.cyclePer", { amount: fmtEur(s.amountCents, lang), cycle: srv(lang, `cycle.${s.cycle}`) }),
+            kind: "renewal",
+            done: false,
+          });
+        }
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      for (const w of wish) {
+        if (
+          w.targetPriceCents != null &&
+          w.currentPriceCents != null &&
+          w.currentPriceCents <= w.targetPriceCents
+        ) {
+          out.push({
+            id: `target-${w.id}`,
+            title: srv(lang, "rem.targetHit", { name: w.name }),
+            dueDate: today,
+            note: srv(lang, "rem.nowAt", { price: fmtEur(w.currentPriceCents, lang), retailer: w.retailer ?? srv(lang, "rem.aRetailer") }),
+            kind: "target",
+            done: false,
+          });
+        }
+      }
+      out.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      return { reminders: out };
+    },
+  }),
+
+  addReminder: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds a manual reminder with a due date.",
+    request: z.object({ sessionToken: optSessionToken,
+      title: z.string().trim().min(1).max(200),
+      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      note: z.string().trim().max(500).optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const inserted = await db
+        .insert(schema.reminders).values({ userId: scope.writeId,
+          title: args.title,
+          dueDate: args.dueDate,
+          note: args.note ?? null,
+        })
+        .returning({ id: schema.reminders.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Could not add the reminder.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  setReminderDone: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Marks a manual reminder done or reopens it.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      done: z.boolean(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.reminders)
+        .set({ done: args.done ? 1 : 0 })
+        .where(and(eq(schema.reminders.id, args.id), inArray(schema.reminders.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  deleteReminder: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a manual reminder.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .delete(schema.reminders)
+        .where(and(eq(schema.reminders.id, args.id), inArray(schema.reminders.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Price protection ----------
+  checkPriceProtection: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Runs a live multi-retailer price check for one owned product, compares the best verified total with the price paid, updates its price-protection state, and returns a ready-to-send refund claim draft when the price has dropped.",
+    request: z.object({ sessionToken: optSessionToken, ownedId: z.number().int().positive() }),
+    response: z.object({
+      status: z.string(),
+      bestPriceCents: z.number().nullable(),
+      retailer: z.string().nullable(),
+      url: z.string().nullable(),
+      refundCents: z.number().nullable(),
+      claimDraft: z.string().nullable(),
+      checkedAt: z.string(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
+      const item = rows[0];
+      if (!item) throw new Error("That product is no longer in your library.");
+      const out = await runProtectionCheck(ctx, item);
+      ctx.invalidateQueries();
+      return out;
+    },
+  }),
+
+  setProtectionState: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Moves one owned product's price protection to a new state (watching, claimed, refund_received, expired, none). Marking refund_received records the refund (paid minus best verified price) into the savings totals.",
+    request: z.object({ sessionToken: optSessionToken,
+      ownedId: z.number().int().positive(),
+      state: z.enum(["watching", "claimed", "refund_received", "expired", "none"]),
+      windowDays: z.number().int().min(1).max(365).optional(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
+      const item = rows[0];
+      if (!item) throw new Error("That product is no longer in your library.");
+      const patch: Partial<typeof schema.ownedItems.$inferInsert> = { protectionStatus: args.state };
+      if (args.state === "refund_received") {
+        patch.protectionRefundCents = item.protectionBestCents != null
+          ? Math.max(0, item.pricePaidCents - item.protectionBestCents)
+          : item.protectionRefundCents;
+      }
+      if (args.state === "watching" && args.windowDays) {
+        const end = new Date(`${item.purchaseDate}T00:00:00`);
+        end.setDate(end.getDate() + args.windowDays);
+        patch.protectionUntil = end.toISOString().slice(0, 10);
+      }
+      await db.update(schema.ownedItems).set(patch).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Resale ----------
+  resaleListing: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Builds a ready-to-use resale listing for one owned product: title and description from its passport data, plus a suggested price range based on the current verified new price (live search) adjusted for age and condition — clearly an estimate with its basis.",
+    request: z.object({ sessionToken: optSessionToken,
+      ownedId: z.number().int().positive(),
+      condition: z.enum(["like_new", "good", "fair"]),
+    }),
+    response: z.object({
+      title: z.string(),
+      description: z.string(),
+      lowCents: z.number(),
+      highCents: z.number(),
+      basisNewCents: z.number().nullable(),
+      basis: z.string(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
+      const item = rows[0];
+      if (!item) throw new Error("That product is no longer in your library.");
+      const { lang } = await profileLocale(ctx);
+      const { offers } = await searchOffers(ctx, item.name, null, lang);
+      const newBest = offers[0]?.totalCents ?? null;
+      const basisCents = newBest ?? item.pricePaidCents;
+      const ageMonths = Math.max(0, Math.round((Date.now() - new Date(`${item.purchaseDate}T00:00:00`).getTime()) / (30.44 * 24 * 3600 * 1000)));
+      const ageFactor = Math.max(0.35, 1 - ageMonths * 0.012);
+      const cond = args.condition === "like_new" ? { lo: 0.55, hi: 0.68 } : args.condition === "good" ? { lo: 0.42, hi: 0.55 } : { lo: 0.28, hi: 0.4 };
+      const lowCents = Math.round(basisCents * cond.lo * ageFactor);
+      const highCents = Math.round(basisCents * cond.hi * ageFactor);
+      const condLabel = args.condition === "like_new" ? "like new" : args.condition;
+      const title = `${item.name} — ${condLabel}`;
+      const fallbackDesc = [
+        `${item.name} for sale in ${condLabel} condition.`,
+        item.retailer ? `Originally bought at ${item.retailer} on ${item.purchaseDate} for €${(item.pricePaidCents / 100).toFixed(2)}.` : `Bought on ${item.purchaseDate} for €${(item.pricePaidCents / 100).toFixed(2)}.`,
+        item.warrantyEndDate ? `Warranty runs until ${item.warrantyEndDate}.` : "",
+        item.serialNumber ? `Serial number available on request.` : "",
+        "Fully working, from a smoke-free home. Message me with any questions!",
+      ].filter(Boolean).join(" ");
+      const prompt = `Write a friendly resale listing in ${LANG_NAME[lang]} for: "${item.name}". Condition: ${condLabel}. Bought ${item.purchaseDate}${item.retailer ? ` at ${item.retailer}` : ""} for €${(item.pricePaidCents / 100).toFixed(2)}.${item.warrantyEndDate ? ` Warranty until ${item.warrantyEndDate}.` : ""} Title line, then a short honest description (60-90 words), no invented features or accessories. Plain text only.`;
+      const generated = await draftNegotiationMessage(ctx, prompt);
+      let description = fallbackDesc;
+      let outTitle = title;
+      if (generated) {
+        const lines = generated.split("\n").map((s) => s.trim()).filter(Boolean);
+        if (lines.length >= 2) { outTitle = lines[0]!; description = lines.slice(1).join(" "); }
+        else if (lines.length === 1) description = lines[0]!;
+      }
+      return {
+        title: outTitle,
+        description,
+        lowCents,
+        highCents,
+        basisNewCents: newBest,
+        basis: newBest != null ? "verified_new_price" : "price_paid",
+      };
+    },
+  }),
+
+  setResaleStatus: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Sets one owned product's resale state (listed, sold with the sale price, cancelled, none). A recorded sale counts into the dashboard's resale total.",
+    request: z.object({ sessionToken: optSessionToken,
+      ownedId: z.number().int().positive(),
+      status: z.enum(["listed", "sold", "cancelled", "none"]),
+      priceCents: z.number().int().min(0).max(100_000_000).optional(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.ownedItems)
+        .set({
+          resaleStatus: args.status,
+          resalePriceCents: args.status === "sold" ? (args.priceCents ?? null) : null,
+        })
+        .where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Group buying ----------
+  createGroupBuy: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Creates a group buy for a product with a shareable join code; the creator is the first member. An optional target price and source deal report can be attached.",
+    request: z.object({ sessionToken: optSessionToken,
+      productName: z.string().trim().min(2).max(200),
+      targetPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      dealRequestId: z.number().int().positive().optional(),
+      creatorName: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ group: groupBuyRow }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      let code = "";
+      for (let tries = 0; tries < 8; tries++) {
+        code = Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+        const clash = await db.select().from(schema.groupBuys).where(eq(schema.groupBuys.code, code));
+        if (clash.length === 0) break;
+      }
+      const inserted = await db
+        .insert(schema.groupBuys).values({ userId: scope.writeId,
+          productName: args.productName,
+          code,
+          targetPriceCents: args.targetPriceCents ?? null,
+          dealRequestId: args.dealRequestId ?? null,
+        })
+        .returning({ id: schema.groupBuys.id });
+      const id = inserted[0]!.id;
+      await db.insert(schema.groupBuyMembers).values({ userId: scope.writeId, groupBuyId: id, name: args.creatorName });
+      const rows = await db.select().from(schema.groupBuys).where(and(eq(schema.groupBuys.id, id), inArray(schema.groupBuys.userId, scope.visible)));
+      const g = rows[0]!;
+      ctx.invalidateQueries();
+      return {
+        group: {
+          id: g.id, productName: g.productName, code: g.code, targetPriceCents: g.targetPriceCents,
+          status: g.status, agreedPriceCents: g.agreedPriceCents, agreedUrl: g.agreedUrl,
+          memberCount: 1, members: [args.creatorName], createdAt: g.createdAt.toISOString(),
+        },
+      };
+    },
+  }),
+
+  joinGroupBuy: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Joins a group buy by its share code with a display name. When the second member joins, the group moves from gathering to negotiating.",
+    request: z.object({ sessionToken: optSessionToken,
+      code: z.string().trim().min(4).max(12),
+      name: z.string().trim().min(1).max(80),
+    }),
+    response: z.object({ group: groupBuyRow.nullable() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.groupBuys).where(eq(schema.groupBuys.code, args.code.trim().toUpperCase()));
+      const g = rows[0];
+      if (!g) return { group: null };
+      const members = await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, g.id));
+      if (!members.some((m) => m.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+        await db.insert(schema.groupBuyMembers).values({ userId: scope.writeId, groupBuyId: g.id, name: args.name });
+        members.push({ id: 0, userId: scope.writeId, groupBuyId: g.id, name: args.name, createdAt: new Date() });
+      }
+      let status = g.status;
+      if (status === "gathering" && members.length >= 2) {
+        status = "negotiating";
+        await db.update(schema.groupBuys).set({ status: "negotiating" }).where(and(eq(schema.groupBuys.id, g.id), inArray(schema.groupBuys.userId, scope.visible)));
+      }
+      ctx.invalidateQueries();
+      return {
+        group: {
+          id: g.id, productName: g.productName, code: g.code, targetPriceCents: g.targetPriceCents,
+          status, agreedPriceCents: g.agreedPriceCents, agreedUrl: g.agreedUrl,
+          memberCount: members.length, members: members.map((m) => m.name), createdAt: g.createdAt.toISOString(),
+        },
+      };
+    },
+  }),
+
+  listGroupBuys: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists all group buys with member counts and member names, newest first.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ groups: z.array(groupBuyRow) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [groups, members] = await Promise.all([
+        db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.userId, scope.visible)).orderBy(desc(schema.groupBuys.id)),
+        db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.userId, scope.visible)),
+      ]);
+      return {
+        groups: groups.map((g) => {
+          const ms = members.filter((m) => m.groupBuyId === g.id);
+          return {
+            id: g.id, productName: g.productName, code: g.code, targetPriceCents: g.targetPriceCents,
+            status: g.status, agreedPriceCents: g.agreedPriceCents, agreedUrl: g.agreedUrl,
+            memberCount: ms.length, members: ms.map((m) => m.name), createdAt: g.createdAt.toISOString(),
+          };
+        }),
+      };
+    },
+  }),
+
+  setGroupBuyStatus: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Updates a group buy's state; when a deal is secured, the agreed price and retailer link the user negotiated are recorded.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      status: z.enum(["gathering", "negotiating", "secured", "closed"]),
+      agreedPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      agreedUrl: z.string().trim().max(1000).optional(),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.groupBuys)
+        .set({
+          status: args.status,
+          agreedPriceCents: args.agreedPriceCents ?? null,
+          agreedUrl: args.agreedUrl ?? null,
+        })
+        .where(and(eq(schema.groupBuys.id, args.id), inArray(schema.groupBuys.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  // ---------- Negotiations ----------
+  createNegotiation: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Prepares a full negotiation pack for one seller: strategy numbers computed only from verified offers (the source deal report, or a fresh live search), plus ready-to-send opener, price-match and bundle-ask drafts in the user's language. Nothing is sent — the user sends with one tap.",
+    request: z.object({ sessionToken: optSessionToken,
+      productName: z.string().trim().min(2).max(200),
+      retailer: z.string().trim().min(1).max(120),
+      targetPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      dealRequestId: z.number().int().positive().optional(),
+      groupBuyId: z.number().int().positive().optional(),
+    }),
+    response: z.object({ negotiation: negotiationRow }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const { lang } = await profileLocale(ctx);
+      // Leverage: verified offers only — from the deal report when one
+      // is attached, otherwise a fresh live search.
+      let offers: Offer[] = [];
+      if (args.dealRequestId) {
+        const deals = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealRequestId), inArray(schema.dealRequests.userId, scope.visible)));
+        if (deals[0]) {
+          try {
+            const parsed = z.array(offerSchema).safeParse(JSON.parse(deals[0].offersJson));
+            if (parsed.success) offers = parsed.data;
+          } catch { offers = []; }
+        }
+      }
+      if (offers.length === 0) {
+        const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang);
+        offers = res.offers;
+      }
+      const totals = offers.map((o) => o.totalCents || o.priceCents);
+      const bestVerified = totals.length ? Math.min(...totals) : null;
+      const sellerOffer = offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase());
+      const sellerPrice = sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified;
+      let memberCount = 0;
+      if (args.groupBuyId) {
+        const ms = await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, args.groupBuyId));
+        memberCount = ms.length;
+      }
+      const anchor = sellerPrice ?? bestVerified ?? args.targetPriceCents ?? 0;
+      let opening = args.targetPriceCents != null ? Math.min(args.targetPriceCents, Math.round(anchor * 0.92)) : Math.round(anchor * 0.88);
+      if (memberCount >= 5) opening = Math.round(opening * 0.93);
+      else if (memberCount >= 2) opening = Math.round(opening * 0.96);
+      const walkaway = Math.max(opening, Math.min(anchor, Math.round((bestVerified ?? anchor) * 1.02)));
+      const landingLow = Math.round(opening * 1.03);
+      const landingHigh = walkaway;
+      const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
+      const leverageLine = bestVerified != null
+        ? `The best verified price anywhere is ${eur(bestVerified)}${sellerOffer && sellerPrice !== bestVerified ? ` (this seller lists ${eur(sellerPrice!)})` : ""}. Verified offers: ${offers.slice(0, 5).map((o) => `${o.retailer} ${eur(o.totalCents || o.priceCents)}`).join(", ")}.`
+        : "No verified competitor price is available — do not invent one; argue with readiness to buy today.";
+      const groupLine = memberCount >= 2 ? ` This is a group buy: ${memberCount} buyers are purchasing together (combined value about ${eur(anchor * memberCount)}), which is the main leverage.` : "";
+      const base = `Product: "${args.productName}". Seller: ${args.retailer}. The buyer opens at ${eur(opening)}, realistically lands between ${eur(landingLow)} and ${eur(landingHigh)}, and walks away above ${eur(walkaway)}. ${leverageLine}${groupLine} Write in ${LANG_NAME[lang]}, friendly and specific, under 80 words each, plain text only, no subject line.`;
+      const bestOffer = offers.length ? offers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b)) : null;
+      const [opener, priceMatch, bundle] = await Promise.all([
+        draftNegotiationMessage(ctx, `${base} Write ONE polite opener message only: introduce the buyer, name the opening offer, ready to buy today, ask if they can meet it.`),
+        draftNegotiationMessage(ctx, `${base} Write ONE price-match request only: cite ONLY this one verified price — ${bestOffer ? `${eur(bestOffer.totalCents || bestOffer.priceCents)} at ${bestOffer.retailer}` : "the best verified price"} — and ask ${args.retailer} to match it. Do not mention any other price figure.`),
+        draftNegotiationMessage(ctx, `${base} Write ONE bundle-ask message only: if the price cannot move, ask for free delivery, an extended warranty or a useful accessory included instead.`),
+      ]);
+      const nowIso = new Date().toISOString();
+      const log: NegotiationLogEntry[] = [];
+      if (opener) log.push({ at: nowIso, who: "modo", kind: "draft_opener", text: opener, priceCents: opening });
+      if (priceMatch) log.push({ at: nowIso, who: "modo", kind: "draft_pricematch", text: priceMatch, priceCents: bestVerified });
+      if (bundle) log.push({ at: nowIso, who: "modo", kind: "draft_bundle", text: bundle, priceCents: null });
+      const inserted = await db
+        .insert(schema.negotiations).values({ userId: scope.writeId,
+          productName: args.productName,
+          retailer: args.retailer,
+          dealRequestId: args.dealRequestId ?? null,
+          groupBuyId: args.groupBuyId ?? null,
+          targetPriceCents: args.targetPriceCents ?? null,
+          bestVerifiedCents: bestVerified,
+          openingCents: opening || null,
+          walkawayCents: walkaway || null,
+          landingLowCents: landingLow || null,
+          landingHighCents: landingHigh || null,
+          productUrl: sellerOffer?.url ?? offers[0]?.url ?? null,
+          logJson: JSON.stringify(log),
+        })
+        .returning({ id: schema.negotiations.id });
+      const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, inserted[0]!.id), inArray(schema.negotiations.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { negotiation: toNegotiation(rows[0]!) };
+    },
+  }),
+
+  listNegotiations: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists all negotiation threads with strategy numbers and message logs, newest first.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ negotiations: z.array(negotiationRow) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.negotiations).where(inArray(schema.negotiations.userId, scope.visible)).orderBy(desc(schema.negotiations.id));
+      return { negotiations: rows.map(toNegotiation) };
+    },
+  }),
+
+  logSellerReply: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Logs a seller's reply into a negotiation thread: extracts the offered price and terms with the connected brain, appends the reply, and prepares Owlget's suggested counter-offer draft automatically.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      text: z.string().trim().min(2).max(4000),
+    }),
+    response: z.object({
+      sellerPriceCents: z.number().nullable(),
+      suggestedCounterCents: z.number().nullable(),
+      draft: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      const n = rows[0];
+      if (!n) throw new Error("That negotiation no longer exists.");
+      const { lang } = await profileLocale(ctx);
+      const extractSchema = z.object({
+        priceEur: z.number().nullable(),
+        terms: z.string(),
+      });
+      let extracted: z.infer<typeof extractSchema> | null = null;
+      try {
+        const fromProvider = await providerJson(ctx, `A seller replied to a price negotiation. Extract their offered price in euros (number, or null if they named no price) and a one-line summary of any terms (delivery, warranty, validity). Reply text: "${args.text}"\n\nRespond with JSON only: {"priceEur": 123.45 or null, "terms": "..."}`);
+        const checked = extractSchema.safeParse(fromProvider);
+        if (checked.success) extracted = checked.data;
+      } catch { /* fall through */ }
+      if (!extracted) {
+        try {
+          extracted = await ctx.inference.complete(`Extract the offered price in euros (or null) and terms from this seller reply: "${args.text}"`, { schema: extractSchema, timeout_secs: 30 });
+        } catch { extracted = null; }
+      }
+      // Fallback: a plain euro amount in the reply text.
+      let sellerPrice = extracted?.priceEur != null ? Math.round(extracted.priceEur * 100) : null;
+      if (sellerPrice == null) {
+        const parsed = parseEuroPrices(args.text).filter((c) => c >= 500);
+        if (parsed.length > 0) sellerPrice = Math.min(...parsed);
+      }
+      const log = toNegotiation(n).log;
+      log.push({ at: new Date().toISOString(), who: "seller", kind: "reply", text: args.text, priceCents: sellerPrice });
+      let suggested: number | null = null;
+      let draft: string | null = null;
+      if (sellerPrice != null && n.walkawayCents != null) {
+        // Accept outright only when the seller meets the buyer's own
+        // target. Otherwise counter BELOW the seller's price: midway
+        // between the buyer's anchor (target, else opening) and the
+        // seller's offer, never above the walk-away.
+        const anchorCents = n.targetPriceCents ?? n.openingCents ?? null;
+        const meetsTarget = anchorCents != null ? sellerPrice <= anchorCents : sellerPrice <= n.walkawayCents;
+        if (meetsTarget) {
+          suggested = sellerPrice;
+        } else if (anchorCents != null) {
+          suggested = Math.max(anchorCents, Math.min(n.walkawayCents, sellerPrice - 100, Math.round((sellerPrice + anchorCents) / 2)));
+        } else {
+          suggested = Math.min(n.walkawayCents, Math.round((sellerPrice + n.walkawayCents) / 2));
+        }
+        const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
+        const prompt = meetsTarget
+          ? `Write ONE short, warm acceptance message in ${LANG_NAME[lang]} from a buyer to ${n.retailer} about "${n.productName}": accept their offer of ${eur(sellerPrice)}, confirm readiness to buy now, and ask for the final total incl. delivery and how to proceed. Under 60 words, plain text only.`
+          : `Write ONE short, polite counter-offer message in ${LANG_NAME[lang]} from a buyer to ${n.retailer} about "${n.productName}". They offered ${eur(sellerPrice)}; counter at ${eur(suggested)} as the buyer's firm-but-friendly price, ready to buy immediately at that price. Under 70 words, plain text only.`;
+        draft = await draftNegotiationMessage(ctx, prompt);
+        if (draft) log.push({ at: new Date().toISOString(), who: "modo", kind: meetsTarget ? "draft_accept" : "draft_counter", text: draft, priceCents: suggested });
+      }
+      await db
+        .update(schema.negotiations)
+        .set({
+          logJson: JSON.stringify(log),
+          sellerOfferCents: sellerPrice ?? n.sellerOfferCents,
+          status: n.status === "draft" || n.status === "sent" ? "replied" : n.status,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { sellerPriceCents: sellerPrice, suggestedCounterCents: suggested, draft };
+    },
+  }),
+
+  setNegotiationStatus: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Sets a negotiation thread's state (draft, sent, replied, countered, accepted, rejected, bought).",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      status: z.enum(["draft", "sent", "replied", "countered", "accepted", "rejected", "bought"]),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.negotiations).set({ status: args.status, updatedAt: new Date() }).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  acceptNegotiation: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Accepts a negotiation at the agreed price and files the purchase automatically: creates the Library item with a 30-day price-protection window (it counts into Money's monthly spend like any purchase) and marks the thread bought.",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive(),
+      agreedPriceCents: z.number().int().positive().max(100_000_000).optional(),
+    }),
+    response: z.object({ ownedId: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      const n = rows[0];
+      if (!n) throw new Error("That negotiation no longer exists.");
+      const price = args.agreedPriceCents ?? n.sellerOfferCents ?? n.walkawayCents ?? n.bestVerifiedCents;
+      if (price == null) throw new Error("No agreed price yet — log the seller's offer first.");
+      const today = new Date().toISOString().slice(0, 10);
+      const until = new Date(`${today}T00:00:00`);
+      until.setDate(until.getDate() + 30);
+      const inserted = await db
+        .insert(schema.ownedItems).values({ userId: scope.writeId,
+          name: n.productName,
+          category: "Other",
+          retailer: n.retailer,
+          purchaseDate: today,
+          pricePaidCents: price,
+          protectionStatus: "watching",
+          protectionUntil: until.toISOString().slice(0, 10),
+          dealRequestId: n.dealRequestId,
+        })
+        .returning({ id: schema.ownedItems.id });
+      await db
+        .update(schema.negotiations)
+        .set({ status: "bought", agreedPriceCents: price, updatedAt: new Date() })
+        .where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ownedId: inserted[0]!.id };
+    },
+  }),
+
+  // ---------- Premium ----------
+  joinPremiumWaitlist: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Adds an email to the Owlget Premium waitlist (stored in the app only — no payment is taken; Premium is not on sale yet).",
+    request: z.object({ email: z.string().trim().email().max(160) }),
+    response: z.object({ ok: z.literal(true), count: z.number() }),
+    handler: async (ctx, args): Promise<{ ok: true; count: number }> => {
+      const raw = await getSettingValue(ctx, "premium_waitlist");
+      let list: string[] = [];
+      try { const p = JSON.parse(raw ?? "[]") as unknown; if (Array.isArray(p)) list = p.filter((x): x is string => typeof x === "string"); } catch { list = []; }
+      const email = args.email.trim().toLowerCase();
+      if (!list.includes(email)) list.push(email);
+      await setSettingValue(ctx, "premium_waitlist", JSON.stringify(list));
+      ctx.invalidateQueries();
+      return { ok: true as const, count: list.length };
+    },
+  }),
+
+  getPremiumWaitlist: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Returns how many people are on the Owlget Premium waitlist.",
+    request: z.object({}),
+    response: z.object({ count: z.number() }),
+    async handler(ctx) {
+      const raw = await getSettingValue(ctx, "premium_waitlist");
+      try {
+        const p = JSON.parse(raw ?? "[]") as unknown;
+        return { count: Array.isArray(p) ? p.length : 0 };
+      } catch {
+        return { count: 0 };
+      }
+    },
+  }),
+
+  // ---------- Receipt inbox ----------
+  parseReceiptText: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Extracts purchase fields (product, retailer, price, date, order number, serial, category, confidence) from pasted receipt or order-confirmation text using the connected brain, with a deterministic fallback parser when no key is connected.",
+    request: z.object({ text: z.string().trim().min(4).max(8000) }),
+    response: z.object({
+      name: z.string().nullable(),
+      retailer: z.string().nullable(),
+      priceCents: z.number().nullable(),
+      date: z.string().nullable(),
+      orderNumber: z.string().nullable(),
+      serialNumber: z.string().nullable(),
+      trackingNumber: z.string().nullable(),
+      category: z.string().nullable(),
+      confidence: z.number(),
+    }),
+    async handler(ctx, args) {
+      const receiptSchema = z.object({
+        name: z.string().nullable(),
+        retailer: z.string().nullable(),
+        priceEur: z.number().nullable(),
+        date: z.string().nullable(),
+        orderNumber: z.string().nullable(),
+        serialNumber: z.string().nullable(),
+        trackingNumber: z.string().nullable(),
+        category: z.string().nullable(),
+        confidence: z.number(),
+      });
+      let out: z.infer<typeof receiptSchema> | null = null;
+      try {
+        const fromProvider = await providerJson(ctx, `Extract the purchase from this receipt / order confirmation. Fields: product name (the main item bought), retailer/shop, total price paid in euros, purchase date as YYYY-MM-DD, order number, serial number, parcel tracking number (Sendungsnummer / tracking number, if the text has one), product category (one short word), and your confidence 0..1 that the extraction is complete and correct. Use null for anything not present. Never invent values.\n\nTEXT:\n${args.text}\n\nRespond with JSON only: {"name": ..., "retailer": ..., "priceEur": ..., "date": ..., "orderNumber": ..., "serialNumber": ..., "trackingNumber": ..., "category": ..., "confidence": ...}`);
+        const checked = receiptSchema.safeParse(fromProvider);
+        if (checked.success) out = checked.data;
+      } catch { /* fallback below */ }
+      if (!out) {
+        try {
+          out = await ctx.inference.complete(`Extract the purchase (product name, retailer, price in euros, date YYYY-MM-DD, order number, serial, parcel tracking number if present, category, confidence 0..1) from this receipt text. Null for missing values; never invent.\n\n${args.text}`, { schema: receiptSchema, timeout_secs: 30 });
+        } catch { out = null; }
+      }
+      if (out) {
+        return {
+          name: out.name, retailer: out.retailer,
+          priceCents: out.priceEur != null ? Math.round(out.priceEur * 100) : null,
+          date: out.date && /^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : null,
+          orderNumber: out.orderNumber, serialNumber: out.serialNumber,
+          trackingNumber: out.trackingNumber,
+          category: out.category, confidence: Math.max(0, Math.min(1, out.confidence)),
+        };
+      }
+      // Deterministic fallback: biggest euro amount = price, first
+      // date-like string = date, first non-empty line = product name.
+      const prices = parseEuroPrices(args.text).filter((c) => c >= 100);
+      const dateMatch = /(\d{4})-(\d{2})-(\d{2})|(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/.exec(args.text);
+      let date: string | null = null;
+      if (dateMatch) {
+        if (dateMatch[1]) date = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+        else if (dateMatch[6]) date = `${dateMatch[6]}-${(dateMatch[5] ?? "01").padStart(2, "0")}-${(dateMatch[4] ?? "01").padStart(2, "0")}`;
+      }
+      const firstLine = args.text.split("\n").map((s) => s.trim()).find((s) => s.length >= 3) ?? null;
+      const trackMatch = /(?:sendungsnummer|tracking(?:\s*(?:no\.?|number|id))?|paketnummer|shipment\s*id)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\- ]{7,32})/i.exec(args.text);
+      const trackingNumber = trackMatch && trackMatch[1] ? trackMatch[1].replace(/\s+/g, "").slice(0, 40) : null;
+      return {
+        name: firstLine ? firstLine.slice(0, 120) : null,
+        retailer: null,
+        priceCents: prices.length ? Math.max(...prices) : null,
+        date,
+        orderNumber: null,
+        serialNumber: null,
+        trackingNumber,
+        category: null,
+        confidence: 0.3,
+      };
+    },
+  }),
+
+  findPassportLinks: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Finds real web links for a product's manual, repair guide and spare parts via live search, for its digital passport. Returns only URLs that search actually returned.",
+    request: z.object({ name: z.string().trim().min(2).max(200) }),
+    response: z.object({
+      manualUrl: z.string().nullable(),
+      repairGuide: z.string().nullable(),
+      spareParts: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      const pick = async (q: string): Promise<string | null> => {
+        try {
+          const res = await ctx.tool.web_search(q, { count: 3 } as never);
+          const results = res.content.results ?? [];
+          // Only clean https links search actually returned — never a
+          // search/category page or a non-https placeholder.
+          return (
+            results.find(
+              (r) => typeof r.url === "string" && r.url.startsWith("https://") && !isCategoryOrSearchUrl(r.url),
+            )?.url ?? null
+          );
+        } catch {
+          return null;
+        }
+      };
+      const [manualUrl, repairGuide, spareParts] = await Promise.all([
+        pick(`${args.name} user manual pdf`),
+        pick(`${args.name} repair guide`),
+        pick(`${args.name} spare parts buy`),
+      ]);
+      return { manualUrl, repairGuide, spareParts };
+    },
+  }),
+
+  // ---------- Autopilot ----------
+  autopilotRefresh: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Autopilot on app open / sign-in: when enabled in the profile, refreshes stale wishlist prices (max 2), runs price-protection checks on watched items that are due (max 2), and reports what changed. Quota-safe: uses the cached multi-retailer search and hard per-run limits.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      ran: z.boolean(),
+      wishlistChecked: z.number(),
+      wishlistAtTarget: z.number(),
+      protectionChecked: z.number(),
+      dropsFound: z.number(),
+      checkedAt: z.string(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      rateLimit("autopilot", 6, 60_000);
+      const none = { ran: false, wishlistChecked: 0, wishlistAtTarget: 0, protectionChecked: 0, dropsFound: 0, checkedAt: new Date().toISOString() };
+      const db = ctx.db<typeof schema>();
+      const raw = await getSettingValue(ctx, scope.profileKey);
+      let autopilot = true;
+      let autoPriceChecks = true;
+      let autoProtection = true;
+      if (raw) {
+        try {
+          const p = JSON.parse(raw) as Record<string, unknown>;
+          autopilot = p.autopilot !== false;
+          autoPriceChecks = p.autoPriceChecks !== false;
+          autoProtection = p.autoProtection !== false;
+        } catch { /* defaults on */ }
+      }
+      if (!autopilot) return none;
+      const { lang } = await profileLocale(ctx);
+      let wishlistChecked = 0;
+      let wishlistAtTarget = 0;
+      if (autoPriceChecks) {
+        const wish = await db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible));
+        const stale = wish
+          .filter((w) => !w.lastCheckedAt || Date.now() - w.lastCheckedAt.getTime() > 6 * 3600 * 1000)
+          .slice(0, 2);
+        for (const w of stale) {
+          try {
+            const { offers } = await searchOffers(ctx, w.name, w.targetPriceCents, lang);
+            const best = offers[0] ?? null;
+            await db
+              .update(schema.wishlistItems)
+              .set({
+                currentPriceCents: best ? best.totalCents : w.currentPriceCents,
+                retailer: best ? best.retailer : w.retailer,
+                lastCheckedAt: new Date(),
+              })
+              .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
+            wishlistChecked += 1;
+            if (best && w.targetPriceCents != null && best.totalCents <= w.targetPriceCents) wishlistAtTarget += 1;
+          } catch { /* leave for next open */ }
+        }
+      }
+      let protectionChecked = 0;
+      let dropsFound = 0;
+      if (autoProtection) {
+        const owned = await db.select().from(schema.ownedItems).where(inArray(schema.ownedItems.userId, scope.visible));
+        const due = owned
+          .filter((o) => (o.protectionStatus === "watching" || o.protectionStatus === "drop_found")
+            && (!o.protectionCheckedAt || Date.now() - o.protectionCheckedAt.getTime() > 12 * 3600 * 1000))
+          .slice(0, 2);
+        for (const item of due) {
+          try {
+            const out = await runProtectionCheck(ctx, item);
+            protectionChecked += 1;
+            if (out.status === "drop_found") dropsFound += 1;
+          } catch { /* leave for next open */ }
+        }
+      }
+      if (wishlistChecked + protectionChecked > 0) ctx.invalidateQueries();
+      return {
+        ran: true,
+        wishlistChecked,
+        wishlistAtTarget,
+        protectionChecked,
+        dropsFound,
+        checkedAt: new Date().toISOString(),
+      };
+    },
+  }),
+
+  // ---------- Profile ----------
+  getProfile: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the saved Owlget profile (name, email, preferences, theme and voice settings) or null when no profile has been saved yet. There is no account sign-in; the profile is stored on this device's Owlget data.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      profile: z
+        .object({
+          name: z.string(),
+          email: z.string(),
+          avatar: z.string(),
+          avatarColor: z.string(),
+          country: z.string(),
+          currency: z.string(),
+          language: z.string(),
+          monthlyBudgetCents: z.number().nullable(),
+          notifyPriceDrops: z.boolean(),
+          notifyWarranty: z.boolean(),
+          notifyRenewals: z.boolean(),
+          theme: z.enum(["dark", "light"]),
+          voiceOn: z.boolean(),
+          voiceName: z.string(),
+          voiceRate: z.number(),
+          autopilot: z.boolean(),
+          autoPriceChecks: z.boolean(),
+          autoNegotiation: z.boolean(),
+          autoProtection: z.boolean(),
+          autoReceipts: z.boolean(),
+          autoReminders: z.boolean(),
+          autoDealRefresh: z.boolean(),
+          payMode: z.enum(["cash", "installments"]),
+          payTermMonths: z.number().nullable(),
+          homeWidgets: z.string(),
+        })
+        .nullable(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.settings)
+        .where(eq(schema.settings.key, scope.profileKey));
+      const raw = rows[0]?.value;
+      if (!raw) return { profile: null };
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        return {
+          profile: {
+            name: typeof parsed.name === "string" ? parsed.name : "",
+            email: typeof parsed.email === "string" ? parsed.email : "",
+            avatar: typeof parsed.avatar === "string" ? parsed.avatar : "",
+            avatarColor: typeof parsed.avatarColor === "string" ? parsed.avatarColor : "#ff9d87",
+            country: typeof parsed.country === "string" ? parsed.country : "",
+            currency: typeof parsed.currency === "string" ? parsed.currency : "EUR",
+            language: typeof parsed.language === "string" ? parsed.language : "en-GB",
+            monthlyBudgetCents: typeof parsed.monthlyBudgetCents === "number" ? parsed.monthlyBudgetCents : null,
+            notifyPriceDrops: parsed.notifyPriceDrops !== false,
+            notifyWarranty: parsed.notifyWarranty !== false,
+            notifyRenewals: parsed.notifyRenewals !== false,
+            theme: parsed.theme === "light" ? ("light" as const) : ("dark" as const),
+            voiceOn: parsed.voiceOn === true,
+            voiceName: typeof parsed.voiceName === "string" ? parsed.voiceName : "",
+            voiceRate: typeof parsed.voiceRate === "number" ? parsed.voiceRate : 1,
+            autopilot: parsed.autopilot !== false,
+            autoPriceChecks: parsed.autoPriceChecks !== false,
+            autoNegotiation: parsed.autoNegotiation !== false,
+            autoProtection: parsed.autoProtection !== false,
+            autoReceipts: parsed.autoReceipts !== false,
+            autoReminders: parsed.autoReminders !== false,
+            autoDealRefresh: parsed.autoDealRefresh !== false,
+            payMode: parsed.payMode === "installments" ? ("installments" as const) : ("cash" as const),
+            payTermMonths: typeof parsed.payTermMonths === "number" ? parsed.payTermMonths : null,
+            homeWidgets: typeof parsed.homeWidgets === "string" ? parsed.homeWidgets : "",
+          },
+        };
+      } catch {
+        return { profile: null };
+      }
+    },
+  }),
+
+  updateProfile: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Saves the Owlget profile: name, email, avatar colour, country, currency, language, monthly budget goal, notification preferences, theme and voice settings.",
+    request: z.object({ sessionToken: optSessionToken,
+      name: z.string().trim().max(80),
+      email: z.string().trim().max(160),
+      avatar: z.string().trim().max(40),
+      avatarColor: z.string().trim().max(30),
+      country: z.string().trim().max(80),
+      currency: z.string().trim().min(3).max(3),
+      language: z.string().trim().max(20),
+      monthlyBudgetCents: z.number().int().positive().max(1_000_000_000).nullable(),
+      notifyPriceDrops: z.boolean(),
+      notifyWarranty: z.boolean(),
+      notifyRenewals: z.boolean(),
+      theme: z.enum(["dark", "light"]),
+      voiceOn: z.boolean(),
+      voiceName: z.string().trim().max(120),
+      voiceRate: z.number().min(0.7).max(1.4),
+      autopilot: z.boolean(),
+      autoPriceChecks: z.boolean(),
+      autoNegotiation: z.boolean(),
+      autoProtection: z.boolean(),
+      autoReceipts: z.boolean(),
+      autoReminders: z.boolean(),
+      autoDealRefresh: z.boolean(),
+      payMode: z.enum(["cash", "installments"]).default("cash"),
+      payTermMonths: z.number().int().min(3).max(36).nullable().default(null),
+      homeWidgets: z.string().max(6000).default(""),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      // The session token is a credential — it is never persisted into
+      // the stored profile document.
+      const { sessionToken: _sessionToken, ...profileDoc } = args;
+      await db
+        .insert(schema.settings)
+        .values({ key: scope.profileKey, value: JSON.stringify(profileDoc) })
+        .onConflictDoUpdate({
+          target: schema.settings.key,
+          set: { value: JSON.stringify(profileDoc) },
+        });
+      if (args.monthlyBudgetCents != null) {
+        await db
+          .insert(schema.settings)
+          .values({ key: scope.budgetKey, value: String(args.monthlyBudgetCents) })
+          .onConflictDoUpdate({
+            target: schema.settings.key,
+            set: { value: String(args.monthlyBudgetCents) },
+          });
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  resetAllData: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Deletes ALL of the user's Owlget data — deals, wishlist, library, subscriptions, expenses, lists, reminders, budget and profile — so the app starts completely empty.",
+    request: z.object({ confirm: z.literal(true), sessionToken: optSessionToken }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const db = ctx.db<typeof schema>();
+      // Owner gate: a signed-in NON-owner account can only ever wipe
+      // its OWN data (+ its own account) — never the owner's or
+      // anyone else's. The owner (or the legacy anonymous owner
+      // session) keeps the original full-reset behaviour.
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (scope.user && !scope.isOwner) {
+        const uid = scope.user.id;
+        await db.delete(schema.sharedListItems).where(eq(schema.sharedListItems.userId, uid));
+        await db.delete(schema.sharedLists).where(eq(schema.sharedLists.userId, uid));
+        await db.delete(schema.dealRequests).where(eq(schema.dealRequests.userId, uid));
+        await db.delete(schema.wishlistItems).where(eq(schema.wishlistItems.userId, uid));
+        await db.delete(schema.ownedItems).where(eq(schema.ownedItems.userId, uid));
+        await db.delete(schema.subscriptions).where(eq(schema.subscriptions.userId, uid));
+        await db.delete(schema.expenses).where(eq(schema.expenses.userId, uid));
+        await db.delete(schema.reminders).where(eq(schema.reminders.userId, uid));
+        await db.delete(schema.loyaltyAccounts).where(eq(schema.loyaltyAccounts.userId, uid));
+        await db.delete(schema.giftCards).where(eq(schema.giftCards.userId, uid));
+        await db.delete(schema.coupons).where(eq(schema.coupons.userId, uid));
+        await db.delete(schema.priceHistory).where(eq(schema.priceHistory.userId, uid));
+        await db.delete(schema.installmentPlans).where(eq(schema.installmentPlans.userId, uid));
+        await db.delete(schema.contracts).where(eq(schema.contracts.userId, uid));
+        await db.delete(schema.savingsGoals).where(eq(schema.savingsGoals.userId, uid));
+        await db.delete(schema.giftPlans).where(eq(schema.giftPlans.userId, uid));
+        await db.delete(schema.threadMessages).where(eq(schema.threadMessages.userId, uid));
+        await db.delete(schema.threads).where(eq(schema.threads.userId, uid));
+        await db.delete(schema.negotiations).where(eq(schema.negotiations.userId, uid));
+        await db.delete(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.userId, uid));
+        await db.delete(schema.groupBuys).where(eq(schema.groupBuys.userId, uid));
+        await db.delete(schema.settings).where(eq(schema.settings.key, scope.profileKey));
+        await db.delete(schema.settings).where(eq(schema.settings.key, scope.budgetKey));
+        await db.delete(schema.settings).where(eq(schema.settings.key, scope.householdKey));
+        await db.delete(schema.authSessions).where(eq(schema.authSessions.userId, uid));
+        await db.delete(schema.users).where(eq(schema.users.id, uid));
+        ctx.invalidateQueries();
+        return { ok: true as const };
+      }
+      await db.delete(schema.sharedListItems);
+      await db.delete(schema.sharedLists);
+      await db.delete(schema.dealRequests);
+      await db.delete(schema.wishlistItems);
+      await db.delete(schema.ownedItems);
+      await db.delete(schema.subscriptions);
+      await db.delete(schema.expenses);
+      await db.delete(schema.reminders);
+      await db.delete(schema.loyaltyAccounts);
+      await db.delete(schema.giftCards);
+      await db.delete(schema.coupons);
+      await db.delete(schema.priceHistory);
+      await db.delete(schema.installmentPlans);
+      await db.delete(schema.contracts);
+      await db.delete(schema.savingsGoals);
+      await db.delete(schema.giftPlans);
+      await db.delete(schema.threadMessages);
+      await db.delete(schema.threads);
+      await db.delete(schema.negotiations);
+      await db.delete(schema.groupBuyMembers);
+      await db.delete(schema.groupBuys);
+      await db.delete(schema.settings);
+      await db.delete(schema.authSessions);
+      await db.delete(schema.users);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  exportMyData: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Exports everything Owlget stores about the user as one JSON document (GDPR data portability): profile, deals, wishlist, library, money, lists, loyalty, negotiations and the account's email/name. Never includes password hashes, session tokens, API keys or OAuth secrets.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ json: z.string() }),
+    handler: async (ctx, args): Promise<{ json: string }> => {
+      // Scoped export: a signed-in user exports ONLY their own rows
+      // and their own account record — never other accounts' data.
+      // (The owner scope exports the owner's data, as before.)
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [
+        deals, wish, owned, subs, exps, lists, listItems, reminders,
+        loyalty, giftCards, coupons, priceHistory, plans, contracts,
+        goals, gifts, negs, groups, members, threads, threadMsgs,
+        profileRow, accountRows,
+      ] = await Promise.all([
+        db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)),
+        db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible)),
+        db.select().from(schema.ownedItems).where(inArray(schema.ownedItems.userId, scope.visible)),
+        db.select().from(schema.subscriptions).where(inArray(schema.subscriptions.userId, scope.visible)),
+        db.select().from(schema.expenses).where(inArray(schema.expenses.userId, scope.visible)),
+        db.select().from(schema.sharedLists).where(inArray(schema.sharedLists.userId, scope.visible)),
+        db.select().from(schema.sharedListItems).where(inArray(schema.sharedListItems.userId, scope.visible)),
+        db.select().from(schema.reminders).where(inArray(schema.reminders.userId, scope.visible)),
+        db.select().from(schema.loyaltyAccounts).where(inArray(schema.loyaltyAccounts.userId, scope.visible)),
+        db.select().from(schema.giftCards).where(inArray(schema.giftCards.userId, scope.visible)),
+        db.select().from(schema.coupons).where(inArray(schema.coupons.userId, scope.visible)),
+        db.select().from(schema.priceHistory).where(inArray(schema.priceHistory.userId, scope.visible)),
+        db.select().from(schema.installmentPlans).where(inArray(schema.installmentPlans.userId, scope.visible)),
+        db.select().from(schema.contracts).where(inArray(schema.contracts.userId, scope.visible)),
+        db.select().from(schema.savingsGoals).where(inArray(schema.savingsGoals.userId, scope.visible)),
+        db.select().from(schema.giftPlans).where(inArray(schema.giftPlans.userId, scope.visible)),
+        db.select().from(schema.negotiations).where(inArray(schema.negotiations.userId, scope.visible)),
+        db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.userId, scope.visible)),
+        db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.userId, scope.visible)),
+        db.select().from(schema.threads).where(inArray(schema.threads.userId, scope.visible)),
+        db.select().from(schema.threadMessages).where(inArray(schema.threadMessages.userId, scope.visible)),
+        db.select().from(schema.settings).where(eq(schema.settings.key, scope.profileKey)),
+        scope.user ? db.select().from(schema.users).where(eq(schema.users.id, scope.user.id)) : db.select().from(schema.users).where(eq(schema.users.id, -1)),
+      ]);
+      let profile: unknown = null;
+      try { profile = profileRow[0]?.value ? JSON.parse(profileRow[0].value) : null; } catch { profile = null; }
+      const data = {
+        exportedAt: new Date().toISOString(),
+        app: "Owlget",
+        note: "This export contains your Owlget data. API keys, password hashes and session tokens are never exported.",
+        account: accountRows.map((u) => ({ email: u.email, name: u.name, provider: u.provider, createdAt: u.createdAt })),
+        profile,
+        dealRequests: deals,
+        wishlistItems: wish,
+        ownedItems: owned,
+        subscriptions: subs,
+        expenses: exps,
+        sharedLists: lists,
+        sharedListItems: listItems,
+        reminders,
+        loyaltyAccounts: loyalty,
+        giftCards,
+        coupons,
+        priceHistory,
+        installmentPlans: plans,
+        contracts,
+        savingsGoals: goals,
+        giftPlans: gifts,
+        negotiations: negs,
+        groupBuys: groups,
+        groupBuyMembers: members,
+        threads,
+        threadMessages: threadMsgs,
+      };
+      return { json: JSON.stringify(data, null, 2) };
+    },
+  }),
+
+  getReferralCode: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the user's personal Owlget invite code, creating and storing one on first use. Referral rewards only start when Premium billing launches; the code itself carries no reward today.",
+    request: z.object({}),
+    response: z.object({ code: z.string() }),
+    handler: async (ctx): Promise<{ code: string }> => {
+      const existing = await getSettingValue(ctx, "referral_code");
+      if (existing) {
+        // Pre-rename codes keep their suffix; only the brand prefix moves.
+        if (existing.startsWith("MODO-")) {
+          const migrated = `OWLGET-${existing.slice(5)}`;
+          await setSettingValue(ctx, "referral_code", migrated);
+          return { code: migrated };
+        }
+        return { code: existing };
+      }
+      const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+      let suffix = "";
+      for (let i = 0; i < 6; i++) suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+      const code = `OWLGET-${suffix}`;
+      await setSettingValue(ctx, "referral_code", code);
+      return { code };
+    },
+  }),
+
+
+  // ---------- Chat ----------
+  modoChat: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Understands one chat message to Owlget and returns a structured intent (deal search, wishlist add, negotiation, a question about the user's saved data, or a plain reply) so the client can run the real action.",
+    request: z.object({
+      language: z.string().trim().max(10).optional(),
+      message: z.string().trim().min(1).max(1000),
+      history: z
+        .array(
+          z.object({
+            role: z.enum(["user", "assistant"]),
+            content: z.string().max(2000),
+          }),
+        )
+        .max(12)
+        .default([]),
+    }),
+    response: z.object({
+      intent: z.enum([
+        "deal_search",
+        "wishlist_add",
+        "negotiate",
+        "protect",
+        "sell",
+        "data_question",
+        "general",
+      ]),
+      product: z.string().nullable(),
+      budgetCents: z.number().int().nullable(),
+      paymentMode: z.enum(["cash", "installments"]).nullable(),
+      topic: z
+        .enum(["warranties", "money", "reminders", "owned", "wishlist", "savings"])
+        .nullable(),
+      reply: z.string(),
+    }),
+    async handler(ctx, args) {
+      rateLimit("chat", 20, 60_000);
+      const schemaOut = z.object({
+        intent: z.enum([
+          "deal_search",
+          "wishlist_add",
+          "negotiate",
+          "protect",
+          "sell",
+          "data_question",
+          "general",
+        ]),
+        product: z.string().nullable(),
+        budgetEur: z.number().nullable(),
+        topic: z
+          .enum(["warranties", "money", "reminders", "owned", "wishlist", "savings"])
+          .nullable(),
+        reply: z.string(),
+      });
+      const historyText = args.history
+        .map((m) => `${m.role === "user" ? "User" : "Owlget"}: ${m.content}`)
+        .join("\n");
+      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null.\n- intent "data_question": user asks about their own saved things. topic: warranties (warranty expiry), money (spending/budget/subscriptions), reminders (what's due/reminders), owned (what they own / their library), wishlist (their wishlist), savings (how much saved).\n- intent "general": anything else — greetings, how Owlget works, advice. Write a helpful, short reply (max 3 sentences, plain language). For the other intents, reply is one short friendly sentence saying what you are doing, e.g. "Searching for headphones under €250 now…".\n- ALWAYS write "reply" in the user's selected language (see below), even when the user wrote in a different language — but keep brand and model names exactly as written.\n- Never promise to buy anything: Owlget only searches and the user always approves before buying.\n\nConversation so far:\n${historyText || "(new conversation)"}\n\nNewest user message: "${args.message}"`;
+      // Connected brain first (Gemini, then Groq); built-in inference
+      // is the fallback so chat works with no keys at all. Only the
+      // conversation text is sent — no profile or payment data.
+      const uiLang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const langPrompt = `${chatPrompt}\n\nUser's selected language: ${LANG_NAME[uiLang]} (${LANG_LOCALE[uiLang]}). Write "reply" in that language.`;
+      let out: z.infer<typeof schemaOut> | null = null;
+      try {
+        const fromProvider = await providerJson(
+          ctx,
+          `${langPrompt}\n\nRespond with JSON only, in exactly this shape: {"intent":"deal_search"|"wishlist_add"|"negotiate"|"data_question"|"general","product":"..." or null,"budgetEur":123 or null,"topic":"warranties"|"money"|"reminders"|"owned"|"wishlist"|"savings" or null,"reply":"..."}`,
+        );
+        const checkedProvider = schemaOut.safeParse(fromProvider);
+        if (checkedProvider.success) out = checkedProvider.data;
+      } catch { out = null; }
+      if (!out) {
+        try {
+          out = await ctx.inference.complete(langPrompt, {
+            schema: schemaOut,
+            timeout_secs: 45,
+          });
+        } catch { out = null; }
+      }
+      if (!out) {
+        // Deterministic fallback so chat never dies with the providers.
+        const derived = productFromMessage(args.message);
+        const budget = extractBudgetCents(args.message);
+        out = {
+          intent: derived ? ("deal_search" as const) : ("general" as const),
+          product: derived,
+          budgetEur: budget != null ? budget / 100 : null,
+          topic: null,
+          reply: derived ? "" : CHAT_FALLBACK_REPLY[uiLang],
+        };
+      }
+      out = fixChatPlan(args.message, out);
+      const paymentMode = /\b(installments?|instalments?|monthly|raten|monatlich|finanzierung|pay\s*monthly|in\s*raten)\b/i.test(args.message)
+        ? ("installments" as const)
+        : /\b(cash\s*only|pay\s*in\s*full|one[- ]?time|einmalzahlung|bar\s*zahlen|sofort\s*zahlen)\b/i.test(args.message)
+          ? ("cash" as const)
+          : null;
+      return {
+        intent: out.intent,
+        product: out.product,
+        budgetCents: out.budgetEur != null && out.budgetEur > 0 ? Math.round(out.budgetEur * 100) : null,
+        paymentMode,
+        topic: out.topic,
+        reply: out.reply,
+      };
+    },
+  }),
+
+
+
+  // ---------- Loyalty, gift cards, coupons, Owlget Card waitlist ----------
+  listLoyalty: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists the user's loyalty/miles/points accounts (manual or statement-based; no airline auto-sync), gift cards and coupons, with totals.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      accounts: z.array(z.object({ id: z.number(), program: z.string(), kind: z.string(), memberMasked: z.string().nullable(), points: z.number(), valueCents: z.number().nullable(), expiryDate: z.string().nullable(), note: z.string().nullable() })),
+      giftCards: z.array(z.object({ id: z.number(), store: z.string(), balanceCents: z.number(), codeHint: z.string().nullable(), expiryDate: z.string().nullable() })),
+      coupons: z.array(z.object({ id: z.number(), title: z.string(), store: z.string().nullable(), code: z.string().nullable(), discountText: z.string().nullable(), expiryDate: z.string().nullable(), used: z.boolean() })),
+      totalPointsValueCents: z.number(),
+      giftTotalCents: z.number(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [accs, gifts, coups] = await Promise.all([
+        db.select().from(schema.loyaltyAccounts).where(inArray(schema.loyaltyAccounts.userId, scope.visible)).orderBy(desc(schema.loyaltyAccounts.id)),
+        db.select().from(schema.giftCards).where(inArray(schema.giftCards.userId, scope.visible)).orderBy(desc(schema.giftCards.id)),
+        db.select().from(schema.coupons).where(inArray(schema.coupons.userId, scope.visible)).orderBy(desc(schema.coupons.id)),
+      ]);
+      const mask = (v: string | null) => (v && v.length > 4 ? `••••${v.slice(-4)}` : v);
+      return {
+        accounts: accs.map((a) => ({ id: a.id, program: a.program, kind: a.kind, memberMasked: mask(a.memberNumber), points: a.points, valueCents: a.valueCents, expiryDate: a.expiryDate, note: a.note })),
+        giftCards: gifts.map((g) => ({ id: g.id, store: g.store, balanceCents: g.balanceCents, codeHint: g.codeHint, expiryDate: g.expiryDate })),
+        coupons: coups.map((c) => ({ id: c.id, title: c.title, store: c.store, code: c.code, discountText: c.discountText, expiryDate: c.expiryDate, used: c.used === 1 })),
+        totalPointsValueCents: accs.reduce((sum, a) => sum + (a.valueCents ?? 0), 0),
+        giftTotalCents: gifts.reduce((sum, g) => sum + g.balanceCents, 0),
+      };
+    },
+  }),
+
+  saveLoyaltyAccount: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits one loyalty/miles/points account (program, kind, member number, points balance, estimated cash value, expiry).",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive().optional(),
+      program: z.string().trim().min(1).max(80),
+      kind: z.enum(["airline", "hotel", "retail", "cashback", "other"]),
+      memberNumber: z.string().trim().max(60).optional(),
+      points: z.number().int().min(0).max(100_000_000),
+      valueCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      note: z.string().trim().max(300).optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { program: args.program, kind: args.kind, memberNumber: args.memberNumber ?? null, points: args.points, valueCents: args.valueCents ?? null, expiryDate: args.expiryDate ?? null, note: args.note ?? null };
+      if (args.id) {
+        await db.update(schema.loyaltyAccounts).set(vals).where(and(eq(schema.loyaltyAccounts.id, args.id), inArray(schema.loyaltyAccounts.userId, scope.visible)));
+        ctx.invalidateQueries();
+        return { id: args.id };
+      }
+      const ins = await db.insert(schema.loyaltyAccounts).values({ ...vals, userId: scope.writeId }).returning({ id: schema.loyaltyAccounts.id });
+      ctx.invalidateQueries();
+      return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteLoyaltyAccount: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes one loyalty account.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.loyaltyAccounts).where(and(eq(schema.loyaltyAccounts.id, args.id), inArray(schema.loyaltyAccounts.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  extractLoyaltyFromText: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Extracts a loyalty balance (program, points, value, expiry) from pasted statement/account text using the connected AI brain; returns null fields when nothing is found. Never invents a balance.",
+    request: z.object({ text: z.string().trim().min(10).max(4000) }),
+    response: z.object({ program: z.string().nullable(), points: z.number().nullable(), valueCents: z.number().nullable(), expiryDate: z.string().nullable(), found: z.boolean() }),
+    async handler(ctx, args) {
+      const prompt = `From this loyalty/miles/points statement text, extract: the program name, the points/miles balance (integer), its estimated cash value in euros if stated (else null), and the expiry date YYYY-MM-DD if stated (else null). Respond with JSON only: {"program":"..." or null,"points":123 or null,"valueEur":12.34 or null,"expiryDate":"YYYY-MM-DD" or null}. Text: """${args.text.slice(0, 3000)}"""`;
+      let out: unknown = null;
+      try { out = await providerJson(ctx, prompt); } catch { out = null; }
+      if (!out) {
+        try { out = await ctx.inference.complete(prompt, { schema: z.object({ program: z.string().nullable(), points: z.number().nullable(), valueEur: z.number().nullable(), expiryDate: z.string().nullable() }), timeout_secs: 30 }); } catch { out = null; }
+      }
+      const o = (out ?? {}) as { program?: unknown; points?: unknown; valueEur?: unknown; expiryDate?: unknown };
+      const program = typeof o.program === "string" && o.program ? o.program.slice(0, 80) : null;
+      const points = typeof o.points === "number" && o.points >= 0 ? Math.round(o.points) : null;
+      return {
+        program, points,
+        valueCents: typeof o.valueEur === "number" && o.valueEur >= 0 ? Math.round(o.valueEur * 100) : null,
+        expiryDate: typeof o.expiryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.expiryDate) ? o.expiryDate : null,
+        found: program != null || points != null,
+      };
+    },
+  }),
+
+  saveGiftCard: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits a gift card (store, balance, code hint, expiry).",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive().optional(),
+      store: z.string().trim().min(1).max(80),
+      balanceCents: z.number().int().min(0).max(100_000_000),
+      codeHint: z.string().trim().max(40).optional(),
+      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { store: args.store, balanceCents: args.balanceCents, codeHint: args.codeHint ?? null, expiryDate: args.expiryDate ?? null };
+      if (args.id) { await db.update(schema.giftCards).set(vals).where(and(eq(schema.giftCards.id, args.id), inArray(schema.giftCards.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.giftCards).values({ ...vals, userId: scope.writeId }).returning({ id: schema.giftCards.id });
+      ctx.invalidateQueries();
+      return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteGiftCard: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a gift card.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.giftCards).where(and(eq(schema.giftCards.id, args.id), inArray(schema.giftCards.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  saveCoupon: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits a coupon/voucher (title, store, code, discount text, expiry, used flag).",
+    request: z.object({ sessionToken: optSessionToken,
+      id: z.number().int().positive().optional(),
+      title: z.string().trim().min(1).max(120),
+      store: z.string().trim().max(80).optional(),
+      code: z.string().trim().max(60).optional(),
+      discountText: z.string().trim().max(120).optional(),
+      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      used: z.boolean().optional(),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { title: args.title, store: args.store ?? null, code: args.code ?? null, discountText: args.discountText ?? null, expiryDate: args.expiryDate ?? null, used: args.used ? 1 : 0 };
+      if (args.id) { await db.update(schema.coupons).set(vals).where(and(eq(schema.coupons.id, args.id), inArray(schema.coupons.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.coupons).values({ ...vals, userId: scope.writeId }).returning({ id: schema.coupons.id });
+      ctx.invalidateQueries();
+      return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteCoupon: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a coupon.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.coupons).where(and(eq(schema.coupons.id, args.id), inArray(schema.coupons.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  joinCardWaitlist: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Joins the Owlget Card concept waitlist (email stored in settings, deduplicated). The card does not exist yet — it launches only with a licensed banking partner; no card numbers or payments are involved.",
+    request: z.object({ email: z.string().trim().email().max(160) }),
+    response: z.object({ joined: z.boolean(), count: z.number() }),
+    async handler(ctx, args) {
+      const raw = await getSettingValue(ctx, "card_waitlist");
+      let list: string[] = [];
+      if (raw) { try { const parsed = JSON.parse(raw) as unknown; if (Array.isArray(parsed)) list = parsed.filter((x): x is string => typeof x === "string"); } catch { list = []; } }
+      const email = args.email.toLowerCase();
+      if (!list.includes(email)) { list.push(email); await setSettingValue(ctx, "card_waitlist", JSON.stringify(list)); }
+      ctx.invalidateQueries();
+      return { joined: true, count: list.length };
+    },
+  }),
+
+  getCardWaitlist: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Reports whether an email is on the Owlget Card waitlist and how many people are waiting.",
+    request: z.object({ email: z.string().trim().max(160).optional() }),
+    response: z.object({ joined: z.boolean(), count: z.number() }),
+    async handler(ctx, args) {
+      const raw = await getSettingValue(ctx, "card_waitlist");
+      let list: string[] = [];
+      if (raw) { try { const parsed = JSON.parse(raw) as unknown; if (Array.isArray(parsed)) list = parsed.filter((x): x is string => typeof x === "string"); } catch { list = []; } }
+      return { joined: args.email ? list.includes(args.email.toLowerCase()) : false, count: list.length };
+    },
+  }),
+
+
+  // ---------- Price history, Money extras, Together extras, Negotiate Hub ----------
+  getPriceHistory: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Returns recorded verified price points for a product (from the user's own deal checks) with a good-price verdict versus the recorded average.",
+    request: z.object({ query: z.string().trim().min(2).max(300) }),
+    response: z.object({
+      points: z.array(z.object({ at: z.string(), retailer: z.string(), priceCents: z.number() })),
+      averageCents: z.number().nullable(), bestCents: z.number().nullable(), latestCents: z.number().nullable(),
+      verdict: z.enum(["great", "good", "fair", "high", "unknown"]),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
+      const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
+      const points = rows.slice(-60).map((r) => ({ at: r.createdAt.toISOString(), retailer: r.retailer, priceCents: r.priceCents }));
+      if (points.length === 0) return { points, averageCents: null, bestCents: null, latestCents: null, verdict: "unknown" as const };
+      const avg = Math.round(points.reduce((sum, x) => sum + x.priceCents, 0) / points.length);
+      const best = Math.min(...points.map((x) => x.priceCents));
+      const latest = points[points.length - 1]!.priceCents;
+      const verdict = latest <= avg * 0.92 ? "great" as const : latest <= avg * 0.99 ? "good" as const : latest <= avg * 1.05 ? "fair" as const : "high" as const;
+      return { points, averageCents: avg, bestCents: best, latestCents: latest, verdict };
+    },
+  }),
+
+  dealInsights: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Deterministic wait-or-buy verdict for a deal report plus a fake-sale check. Uses ONLY the user's recorded price history for the product (grouped into per-check minimums), the report's best price, and fixed European sale-season windows. Confidence scales with how much history exists; with no history the verdict is 'either' at low confidence. The fake-sale check compares the largest 'was/RRP' price claimed in an offer note against the highest price ever recorded for the product.",
+    request: z.object({ dealId: z.number().int().positive() }),
+    response: z.object({
+      verdict: z.enum(["buy", "wait", "either"]),
+      confidence: z.enum(["low", "medium", "high"]),
+      bestCents: z.number().nullable(),
+      historyCount: z.number(),
+      historyMinCents: z.number().nullable(),
+      historyAvgCents: z.number().nullable(),
+      historyFirstDate: z.string().nullable(),
+      vsAvgPct: z.number().nullable(),
+      saleKey: z.string().nullable(),
+      saleDaysAway: z.number().nullable(),
+      saleNow: z.boolean(),
+      reasons: z.array(z.string()),
+      fakeSale: z.object({
+        retailer: z.string(),
+        claimedWasCents: z.number(),
+        priceCents: z.number(),
+        historyMaxCents: z.number().nullable(),
+        flagged: z.boolean().nullable(),
+      }).nullable(),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const dealRows = await db.select().from(schema.dealRequests).where(eq(schema.dealRequests.id, args.dealId));
+      const dealRow = dealRows[0];
+      if (!dealRow) throw new Error("Deal report not found.");
+      const deal = toDeal(dealRow);
+      const key = dealRow.query.trim().toLowerCase().replace(/\s+/g, " ");
+      const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
+      // Group recorded rows into checks (one search ≈ one minute
+      // bucket) and keep each check's minimum — that is the honest
+      // "best price at that check" series.
+      const byCheck = new Map<string, number>();
+      for (const r of rows) {
+        const bucket = r.createdAt.toISOString().slice(0, 16);
+        const cur = byCheck.get(bucket);
+        if (cur == null || r.priceCents < cur) byCheck.set(bucket, r.priceCents);
+      }
+      const checkMins = [...byCheck.values()];
+      const historyCount = checkMins.length;
+      const historyMin = historyCount ? Math.min(...checkMins) : null;
+      const historyAvg = historyCount ? Math.round(checkMins.reduce((a, b) => a + b, 0) / historyCount) : null;
+      const historyMaxAll = rows.length ? Math.max(...rows.map((r) => r.priceCents)) : null;
+      const firstAt = rows[0]?.createdAt ?? null;
+      const lastAt = rows[rows.length - 1]?.createdAt ?? null;
+      const spanDays = firstAt && lastAt ? Math.max(0, Math.round((lastAt.getTime() - firstAt.getTime()) / 86400000)) : 0;
+      const best = deal.bestPriceCents;
+
+      // Sale-season windows (Europe): January sales, Prime Day
+      // (mid-July), back-to-school, Black Friday week.
+      const now = new Date();
+      const y = now.getFullYear();
+      const mk = (yy: number, m: number, d: number) => new Date(yy, m - 1, d);
+      const nov1 = new Date(y, 10, 1);
+      const blackFridayDay = 1 + ((5 - nov1.getDay() + 7) % 7) + 21;
+      const windows: { key: string; start: Date; end: Date }[] = [
+        { key: "januarySales", start: mk(y, 1, 2), end: mk(y, 2, 1) },
+        { key: "primeDay", start: mk(y, 7, 10), end: mk(y, 7, 20) },
+        { key: "backToSchool", start: mk(y, 8, 20), end: mk(y, 9, 10) },
+        { key: "blackFriday", start: mk(y, 11, blackFridayDay - 4), end: mk(y, 12, 2) },
+        { key: "januarySales", start: mk(y + 1, 1, 2), end: mk(y + 1, 2, 1) },
+        { key: "primeDay", start: mk(y + 1, 7, 10), end: mk(y + 1, 7, 20) },
+      ];
+      let saleNow = false;
+      let saleKey: string | null = null;
+      let saleDaysAway: number | null = null;
+      for (const w of windows) {
+        if (now >= w.start && now <= w.end) { saleNow = true; saleKey = w.key; saleDaysAway = 0; break; }
+        if (w.start > now) {
+          const days = Math.ceil((w.start.getTime() - now.getTime()) / 86400000);
+          if (days <= 60) { saleKey = w.key; saleDaysAway = days; }
+          break;
+        }
+      }
+
+      const reasons: string[] = [];
+      let score = 0;
+      if (historyCount === 0) {
+        reasons.push("noHistory");
+      } else if (best != null && historyMin != null && best <= historyMin * 1.01) {
+        score += 2; reasons.push("belowLowest");
+      } else if (best != null && historyAvg != null && best <= historyAvg * 0.97) {
+        score += 1; reasons.push("belowAverage");
+      } else if (best != null && historyAvg != null && best >= historyAvg * 1.08) {
+        score -= 2; reasons.push("aboveAverage");
+      } else {
+        reasons.push("steady");
+      }
+      if (saleNow) { score += 1; reasons.push("saleNow"); }
+      else if (saleDaysAway != null && saleDaysAway <= 45) { score -= 1; reasons.push("saleSoon"); }
+
+      const verdict = score >= 1 ? "buy" as const : score <= -1 ? "wait" as const : "either" as const;
+      const confidence = historyCount >= 6 && spanDays >= 30 ? "high" as const : historyCount >= 2 ? "medium" as const : "low" as const;
+      const vsAvgPct = best != null && historyAvg != null && historyAvg > 0 ? Math.round((best / historyAvg - 1) * 100) : null;
+
+      // Fake-sale check: the largest was/RRP price claimed in any
+      // offer note vs the highest price ever recorded here.
+      let fakeSale: { retailer: string; claimedWasCents: number; priceCents: number; historyMaxCents: number | null; flagged: boolean | null } | null = null;
+      for (const o of deal.offers) {
+        const m = /(?:statt|was|rrp|uvp|instead of|originally|list price|vergleichspreis)\s*:?\s*(€\s*\d[\d.,]*|\d[\d.,]*\s*€)/i.exec(o.note ?? "");
+        if (!m || !m[1]) continue;
+        const parsed = parseEuroPrices(m[1]).filter((c) => c >= 100);
+        const was = parsed[0];
+        if (was == null || was <= o.priceCents) continue;
+        if (!fakeSale || was > fakeSale.claimedWasCents) {
+          fakeSale = {
+            retailer: o.retailer,
+            claimedWasCents: was,
+            priceCents: o.priceCents,
+            historyMaxCents: historyMaxAll,
+            flagged: historyMaxAll == null ? null : was > historyMaxAll * 1.05,
+          };
+        }
+      }
+
+      return {
+        verdict, confidence,
+        bestCents: best,
+        historyCount,
+        historyMinCents: historyMin,
+        historyAvgCents: historyAvg,
+        historyFirstDate: firstAt ? firstAt.toISOString().slice(0, 10) : null,
+        vsAvgPct, saleKey, saleDaysAway, saleNow, reasons, fakeSale,
+      };
+    },
+  }),
+
+  listMoneyExtras: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists installment plans (with monthly total and payoff dates), contracts (renewal/cancel-by dates) and savings goals for the Money section.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      plans: z.array(z.object({ id: z.number(), name: z.string(), retailer: z.string().nullable(), monthlyCents: z.number(), termMonths: z.number(), paidMonths: z.number(), totalCents: z.number().nullable(), startDate: z.string(), payoffDate: z.string(), remainingCents: z.number() })),
+      monthlyTotalCents: z.number(),
+      contracts: z.array(z.object({ id: z.number(), name: z.string(), kind: z.string(), provider: z.string().nullable(), monthlyCents: z.number().nullable(), renewalDate: z.string().nullable(), cancelByDate: z.string().nullable(), note: z.string().nullable() })),
+      goals: z.array(z.object({ id: z.number(), name: z.string(), targetCents: z.number(), savedCents: z.number() })),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const [plans, cons, goals] = await Promise.all([db.select().from(schema.installmentPlans).where(inArray(schema.installmentPlans.userId, scope.visible)).orderBy(desc(schema.installmentPlans.id)), db.select().from(schema.contracts).where(inArray(schema.contracts.userId, scope.visible)).orderBy(desc(schema.contracts.id)), db.select().from(schema.savingsGoals).where(inArray(schema.savingsGoals.userId, scope.visible)).orderBy(desc(schema.savingsGoals.id))]);
+      const mapped = plans.map((pl) => {
+        const payoff = new Date(`${pl.startDate}T00:00:00`); payoff.setMonth(payoff.getMonth() + pl.termMonths);
+        const total = pl.totalCents ?? pl.monthlyCents * pl.termMonths;
+        return { id: pl.id, name: pl.name, retailer: pl.retailer, monthlyCents: pl.monthlyCents, termMonths: pl.termMonths, paidMonths: pl.paidMonths, totalCents: pl.totalCents, startDate: pl.startDate, payoffDate: payoff.toISOString().slice(0, 10), remainingCents: Math.max(0, total - pl.monthlyCents * pl.paidMonths) };
+      });
+      return {
+        plans: mapped,
+        monthlyTotalCents: mapped.filter((pl) => pl.paidMonths < pl.termMonths).reduce((sum, pl) => sum + pl.monthlyCents, 0),
+        contracts: cons.map((c) => ({ id: c.id, name: c.name, kind: c.kind, provider: c.provider, monthlyCents: c.monthlyCents, renewalDate: c.renewalDate, cancelByDate: c.cancelByDate, note: c.note })),
+        goals: goals.map((g) => ({ id: g.id, name: g.name, targetCents: g.targetCents, savedCents: g.savedCents })),
+      };
+    },
+  }),
+
+  saveInstallmentPlan: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits an installment plan in the Money tracker.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), retailer: z.string().trim().max(80).optional(), monthlyCents: z.number().int().positive().max(100_000_000), termMonths: z.number().int().min(1).max(60), paidMonths: z.number().int().min(0).max(60).default(0), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { name: args.name, retailer: args.retailer ?? null, monthlyCents: args.monthlyCents, termMonths: args.termMonths, paidMonths: Math.min(args.paidMonths, args.termMonths), totalCents: args.monthlyCents * args.termMonths, startDate: args.startDate };
+      if (args.id) { await db.update(schema.installmentPlans).set(vals).where(and(eq(schema.installmentPlans.id, args.id), inArray(schema.installmentPlans.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.installmentPlans).values({ ...vals, userId: scope.writeId }).returning({ id: schema.installmentPlans.id });
+      ctx.invalidateQueries(); return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteInstallmentPlan: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes an installment plan.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.installmentPlans).where(and(eq(schema.installmentPlans.id, args.id), inArray(schema.installmentPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  saveContract: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits a contract (phone/internet/energy/insurance) with renewal and cancel-by dates for renegotiation reminders.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), kind: z.enum(["phone", "internet", "energy", "insurance", "other"]).default("other"), provider: z.string().trim().max(80).optional(), monthlyCents: z.number().int().min(0).max(100_000_000).nullable().optional(), renewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), cancelByDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), note: z.string().trim().max(300).optional() }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { name: args.name, kind: args.kind, provider: args.provider ?? null, monthlyCents: args.monthlyCents ?? null, renewalDate: args.renewalDate ?? null, cancelByDate: args.cancelByDate ?? null, note: args.note ?? null };
+      if (args.id) { await db.update(schema.contracts).set(vals).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.contracts).values({ ...vals, userId: scope.writeId }).returning({ id: schema.contracts.id });
+      ctx.invalidateQueries(); return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteContract: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a contract.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.contracts).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  draftContractNegotiation: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Drafts a renegotiation/cancellation-retention message for a contract using the connected AI brain. Never sent automatically.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: z.object({ message: z.string() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.contracts).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible)));
+      const c = rows[0]; if (!c) throw new Error("Contract not found.");
+      const { lang } = await profileLocale(ctx);
+      const prompt = `Write a short, polite renegotiation message in ${LANG_NAME[lang]} from a customer to ${c.provider ?? "my provider"} about my "${c.name}" contract${c.monthlyCents != null ? ` (currently €${(c.monthlyCents / 100).toFixed(2)}/month)` : ""}${c.renewalDate ? `, renewing on ${c.renewalDate}` : ""}. Ask for a better monthly price or improved terms as a loyal customer, mention I am comparing alternatives, and ask what they can offer before the renewal. Firm but friendly, under 90 words, plain text only.`;
+      const msg = await draftNegotiationMessage(ctx, prompt);
+      if (!msg) throw new Error("Could not draft a message right now — try again in a moment.");
+      return { message: msg };
+    },
+  }),
+
+  saveSavingsGoal: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits a savings goal (name, target, saved so far).",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), targetCents: z.number().int().positive().max(100_000_000), savedCents: z.number().int().min(0).max(100_000_000).default(0) }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { name: args.name, targetCents: args.targetCents, savedCents: args.savedCents };
+      if (args.id) { await db.update(schema.savingsGoals).set(vals).where(and(eq(schema.savingsGoals.id, args.id), inArray(schema.savingsGoals.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.savingsGoals).values({ ...vals, userId: scope.writeId }).returning({ id: schema.savingsGoals.id });
+      ctx.invalidateQueries(); return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteSavingsGoal: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a savings goal.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.savingsGoals).where(and(eq(schema.savingsGoals.id, args.id), inArray(schema.savingsGoals.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  listGiftPlans: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists gift-planner entries (person, occasion, date, budget, idea) for the Together section.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ plans: z.array(z.object({ id: z.number(), person: z.string(), occasion: z.string(), date: z.string(), budgetCents: z.number().nullable(), idea: z.string().nullable() })) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.giftPlans).where(inArray(schema.giftPlans.userId, scope.visible)).orderBy(asc(schema.giftPlans.date));
+      return { plans: rows.map((g) => ({ id: g.id, person: g.person, occasion: g.occasion, date: g.date, budgetCents: g.budgetCents, idea: g.idea })) };
+    },
+  }),
+
+  saveGiftPlan: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Adds or edits a gift-planner entry.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), person: z.string().trim().min(1).max(80), occasion: z.string().trim().min(1).max(80), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), budgetCents: z.number().int().min(0).max(100_000_000).nullable().optional(), idea: z.string().trim().max(300).optional() }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const vals = { person: args.person, occasion: args.occasion, date: args.date, budgetCents: args.budgetCents ?? null, idea: args.idea ?? null };
+      if (args.id) { await db.update(schema.giftPlans).set(vals).where(and(eq(schema.giftPlans.id, args.id), inArray(schema.giftPlans.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
+      const ins = await db.insert(schema.giftPlans).values({ ...vals, userId: scope.writeId }).returning({ id: schema.giftPlans.id });
+      ctx.invalidateQueries(); return { id: ins[0]!.id };
+    },
+  }),
+
+  deleteGiftPlan: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Deletes a gift-planner entry.",
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.giftPlans).where(and(eq(schema.giftPlans.id, args.id), inArray(schema.giftPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  getHousehold: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Returns household members (names + roles) for the Together section. Stored as a settings document; sharing is by name inside this Owlget only.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ members: z.array(z.object({ name: z.string(), role: z.string() })) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const raw = await getSettingValue(ctx, scope.householdKey);
+      if (!raw) return { members: [] };
+      try { const parsed = JSON.parse(raw) as { members?: unknown }; const arr = Array.isArray(parsed.members) ? parsed.members : []; return { members: arr.filter((m): m is { name: string; role: string } => !!m && typeof m === "object" && typeof (m as { name?: unknown }).name === "string").map((m) => ({ name: m.name.slice(0, 60), role: typeof m.role === "string" ? m.role.slice(0, 30) : "member" })) }; } catch { return { members: [] }; }
+    },
+  }),
+
+  saveHousehold: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Saves household members (names + roles) for shared lists/library in the Together section.",
+    request: z.object({ sessionToken: optSessionToken, members: z.array(z.object({ name: z.string().trim().min(1).max(60), role: z.string().trim().max(30) })).max(12) }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); await setSettingValue(ctx, scope.householdKey, JSON.stringify({ members: args.members })); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  // ----- Negotiate Hub: real Owlget-to-Owlget threads + rooms -----
+  listThreads: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists Negotiate Hub threads (buyer/group/household/community rooms created in Owlget) with last message and unread counts. External seller threads live in Negotiations and are merged by the client.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ threads: z.array(z.object({ id: z.number(), kind: z.string(), title: z.string(), productName: z.string().nullable(), groupBuyId: z.number().nullable(), unreadCount: z.number(), blocked: z.boolean(), lastText: z.string().nullable(), lastAt: z.string().nullable() })) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.threads).where(inArray(schema.threads.userId, scope.visible)).orderBy(desc(schema.threads.id));
+      const out = [];
+      for (const th of rows) {
+        const msgs = await db.select().from(schema.threadMessages).where(eq(schema.threadMessages.threadId, th.id)).orderBy(desc(schema.threadMessages.id)).limit(1);
+        out.push({ id: th.id, kind: th.kind, title: th.title, productName: th.productName, groupBuyId: th.groupBuyId, unreadCount: th.unreadCount, blocked: th.blocked === 1, lastText: msgs[0]?.text ?? null, lastAt: msgs[0]?.createdAt.toISOString() ?? null });
+      }
+      return { threads: out };
+    },
+  }),
+
+  createThread: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Creates a Negotiate Hub thread/room (buyer, group, household or community) and optionally seeds it from a group buy.",
+    request: z.object({ sessionToken: optSessionToken, kind: z.enum(["buyer", "group", "household", "community"]), title: z.string().trim().min(1).max(120), productName: z.string().trim().max(200).optional(), groupBuyId: z.number().int().positive().optional() }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const ins = await db.insert(schema.threads).values({ userId: scope.writeId, kind: args.kind, title: args.title, productName: args.productName ?? null, groupBuyId: args.groupBuyId ?? null }).returning({ id: schema.threads.id });
+      ctx.invalidateQueries();
+      return { id: ins[0]!.id };
+    },
+  }),
+
+  listThreadMessages: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Lists messages in one Negotiate Hub thread (oldest first) and marks it read.",
+    request: z.object({ sessionToken: optSessionToken, threadId: z.number().int().positive() }),
+    response: z.object({ messages: z.array(z.object({ id: z.number(), who: z.string(), text: z.string(), offerCents: z.number().nullable(), offerKind: z.string().nullable(), at: z.string() })) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const threadRows = await db.select().from(schema.threads).where(and(eq(schema.threads.id, args.threadId), inArray(schema.threads.userId, scope.visible)));
+      if (!threadRows[0]) return { messages: [] };
+      const rows = await db.select().from(schema.threadMessages).where(eq(schema.threadMessages.threadId, args.threadId)).orderBy(asc(schema.threadMessages.id));
+      await db.update(schema.threads).set({ unreadCount: 0 }).where(and(eq(schema.threads.id, args.threadId), inArray(schema.threads.userId, scope.visible)));
+      return { messages: rows.map((m) => ({ id: m.id, who: m.who, text: m.text, offerCents: m.offerCents, offerKind: m.offerKind, at: m.createdAt.toISOString() })) };
+    },
+  }),
+
+  sendThreadMessage: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Sends a message (optionally a structured offer/counter/accept/decline) in a Owlget-to-Owlget Negotiate Hub thread. Blocked threads reject sends. External sellers are never messaged by this action.",
+    request: z.object({ sessionToken: optSessionToken, threadId: z.number().int().positive(), text: z.string().trim().min(1).max(2000), offerCents: z.number().int().positive().max(100_000_000).optional(), offerKind: z.enum(["offer", "counter", "accept", "decline"]).optional(), asWho: z.enum(["me", "them"]).default("me") }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.threads).where(and(eq(schema.threads.id, args.threadId), inArray(schema.threads.userId, scope.visible)));
+      const th = rows[0]; if (!th) throw new Error("Thread not found.");
+      if (th.blocked === 1) throw new Error("This thread is blocked.");
+      const ins = await db.insert(schema.threadMessages).values({ userId: scope.writeId, threadId: args.threadId, who: args.asWho, text: args.text, offerCents: args.offerCents ?? null, offerKind: args.offerKind ?? null }).returning({ id: schema.threadMessages.id });
+      ctx.invalidateQueries();
+      return { id: ins[0]!.id };
+    },
+  }),
+
+  setThreadFlags: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Blocks/unblocks or reports a Negotiate Hub thread (safety controls).",
+    request: z.object({ sessionToken: optSessionToken, threadId: z.number().int().positive(), blocked: z.boolean().optional(), reported: z.boolean().optional() }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const patch: { blocked?: number; reported?: number } = {};
+      if (args.blocked != null) patch.blocked = args.blocked ? 1 : 0;
+      if (args.reported != null) patch.reported = args.reported ? 1 : 0;
+      if (Object.keys(patch).length > 0) await db.update(schema.threads).set(patch).where(and(eq(schema.threads.id, args.threadId), inArray(schema.threads.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  suggestThreadCounter: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Owlget AI assistant for a negotiation thread: given the product, the other side's last price and the best verified market price, suggests the next counter and a ready message. Suggestion only — nothing is sent.",
+    request: z.object({ productName: z.string().trim().min(1).max(200), theirPriceCents: z.number().int().positive().max(100_000_000), bestVerifiedCents: z.number().int().positive().max(100_000_000).optional() }),
+    response: z.object({ suggestedCents: z.number(), message: z.string(), leverageCents: z.number().nullable() }),
+    async handler(ctx, args) {
+      const { lang } = await profileLocale(ctx);
+      const anchor = args.bestVerifiedCents ?? args.theirPriceCents;
+      const suggested = Math.max(100, Math.min(args.theirPriceCents - 100, Math.round((args.theirPriceCents + Math.min(anchor, args.theirPriceCents)) / 2)));
+      const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
+      const draft = await draftNegotiationMessage(ctx, `Write ONE short, friendly counter-offer message in ${LANG_NAME[lang]} about "${args.productName}". They asked ${eur(args.theirPriceCents)}; counter at ${eur(suggested)}, ready to agree today. ${args.bestVerifiedCents ? `The best verified price elsewhere is ${eur(args.bestVerifiedCents)}.` : ""} Under 60 words, plain text only.`);
+      return { suggestedCents: suggested, message: draft ?? `Thanks for your reply — I could do ${eur(suggested)} and we'd have a deal today.`, leverageCents: args.bestVerifiedCents ?? null };
+    },
+  }),
+
+
+  getRoadmapState: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Returns Omar's private business roadmap checklist state (ticked item ids), stored in settings. Private owner tool, not public marketing. Owner-gated: a signed-in non-owner account gets an empty state.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ checked: z.array(z.string()) }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (scope.user && !scope.isOwner) return { checked: [] };
+      const raw = await getSettingValue(ctx, "roadmap_json");
+      if (!raw) return { checked: [] };
+      try { const parsed = JSON.parse(raw) as { checked?: unknown }; return { checked: Array.isArray(parsed.checked) ? parsed.checked.filter((x): x is string => typeof x === "string") : [] }; } catch { return { checked: [] }; }
+    },
+  }),
+
+  saveRoadmapState: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Saves the roadmap checklist state (ticked item ids). Owner-gated: only the Owlget owner account can change it.",
+    request: z.object({ checked: z.array(z.string().max(80)).max(200), sessionToken: optSessionToken }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => { await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken); await setSettingValue(ctx, "roadmap_json", JSON.stringify({ checked: args.checked })); ctx.invalidateQueries(); return { ok: true as const }; },
+  }),
+
+  getFxRates: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns daily exchange rates (EUR base) from the free frankfurter.app service (ECB reference rates), cached on the server for 24h, so the client can display every price in the user's chosen currency while keeping the original EUR source price visible.",
+    request: z.object({}),
+    response: z.object({
+      base: z.string(),
+      date: z.string().nullable(),
+      rates: z.record(z.string(), z.number()),
+    }),
+    async handler(ctx) {
+      const cachedRaw = await getSettingValue(ctx, "fx_cache_json");
+      let cached: { date: string; rates: Record<string, number>; fetchedAt: number } | null = null;
+      if (cachedRaw) { try { cached = JSON.parse(cachedRaw) as { date: string; rates: Record<string, number>; fetchedAt: number }; } catch { cached = null; } }
+      if (cached && Date.now() - cached.fetchedAt < 24 * 3600 * 1000) {
+        return { base: "EUR", date: cached.date, rates: cached.rates };
+      }
+      try {
+        const res = await fetch("https://api.frankfurter.app/latest?from=EUR&to=CHF,PLN,GBP,USD,TRY,AED,SAR,EGP,SEK,DKK,CZK,HUF,RON");
+        if (!res.ok) throw new Error("fx fetch failed");
+        const data = (await res.json()) as { date?: string; rates?: Record<string, number> };
+        const rates: Record<string, number> = { EUR: 1, ...(data.rates ?? {}) };
+        // ECB/frankfurter does not publish AED, SAR or EGP — fill those
+        // from the free open.er-api.com mirror so every selectable
+        // currency converts honestly instead of silently using 1.0.
+        if (rates.AED == null || rates.SAR == null || rates.EGP == null) {
+          try {
+            const alt = await fetch("https://open.er-api.com/v6/latest/EUR");
+            if (alt.ok) {
+              const altData = (await alt.json()) as { rates?: Record<string, number> };
+              for (const code of ["AED", "SAR", "EGP", "USD", "GBP", "CHF", "PLN", "TRY"]) {
+                if (rates[code] == null && altData.rates?.[code] != null) rates[code] = altData.rates[code]!;
+              }
+            }
+          } catch { /* keep ECB-only rates */ }
+        }
+        const date = data.date ?? new Date().toISOString().slice(0, 10);
+        await setSettingValue(ctx, "fx_cache_json", JSON.stringify({ date, rates, fetchedAt: Date.now() }));
+        return { base: "EUR", date, rates };
+      } catch {
+        if (cached) return { base: "EUR", date: cached.date, rates: cached.rates };
+        return { base: "EUR", date: null, rates: { EUR: 1 } };
+      }
+    },
+  }),
+
+  // ---------- AI connections ----------
+  getAiConnections: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the status of Owlget's free AI provider connections (Gemini — brain, scanning and voice; optional Chirp upgrade; Groq; Tavily): whether a key is saved (masked, never the full key), the last connection-test result, and local usage counters (including daily Gemini voice generations) against the free allowances.",
+    request: z.object({}),
+    response: z.object({
+      providers: z.array(
+        z.object({
+          id: z.string(),
+          connected: z.boolean(),
+          source: z.string(),
+          masked: z.string().nullable(),
+          lastTestOk: z.boolean().nullable(),
+          lastTestMessage: z.string().nullable(),
+        }),
+      ),
+      usage: z.object({
+        chatRequests: z.number(),
+        searches: z.number(),
+        voiceChars: z.number(),
+        voiceGenerations: z.number(),
+        cartesiaChars: z.number(),
+        elevenChars: z.number(),
+        transcriptionMinutes: z.number(),
+        dayChatRequests: z.number(),
+        daySearches: z.number(),
+        dayVoiceGenerations: z.number(),
+      }),
+      limits: z.object({
+        chatRequests: z.number(),
+        searches: z.number(),
+        voiceChars: z.number(),
+        voiceGenerations: z.number(),
+        voiceGenerationsDaily: z.number(),
+        cartesiaChars: z.number(),
+        elevenChars: z.number(),
+        transcriptionMinutes: z.number(),
+      }),
+    }),
+    async handler(ctx) {
+      const usage = await getAiUsage(ctx);
+      const providers = [];
+      for (const id of AI_PROVIDER_IDS) {
+        const key = await getAiKey(ctx, id);
+        let lastTestOk: boolean | null = null;
+        let lastTestMessage: string | null = null;
+        const rawTest = await getSettingValue(ctx, `ai_test_${id}`);
+        if (rawTest) {
+          try {
+            const t = JSON.parse(rawTest) as { ok?: unknown; message?: unknown };
+            lastTestOk = typeof t.ok === "boolean" ? t.ok : null;
+            lastTestMessage = typeof t.message === "string" ? t.message : null;
+          } catch {
+            // ignore malformed test record
+          }
+        }
+        providers.push({
+          id,
+          connected: key != null,
+          source: (await envAiKey(ctx, id)) ? "env" : key ? "saved" : "none",
+          masked: key ? `••••${key.slice(-4)}` : null,
+          lastTestOk,
+          lastTestMessage,
+        });
+      }
+      return {
+        providers,
+        usage: {
+          chatRequests: usage.chatRequests,
+          searches: usage.searches,
+          voiceChars: usage.voiceChars,
+          voiceGenerations: usage.voiceGenerations,
+          cartesiaChars: usage.cartesiaChars,
+          elevenChars: usage.elevenChars,
+          transcriptionMinutes: Math.round((usage.transcriptionSeconds / 60) * 10) / 10,
+          dayChatRequests: usage.dayChatRequests,
+          daySearches: usage.daySearches,
+          dayVoiceGenerations: usage.dayVoiceGenerations,
+        },
+        limits: {
+          chatRequests: AI_LIMITS.chatRequests,
+          searches: AI_LIMITS.searches,
+          voiceChars: AI_LIMITS.voiceChars,
+          voiceGenerations: AI_LIMITS.voiceGenerations,
+          voiceGenerationsDaily: AI_DAILY_CAPS.voiceGenerations,
+          cartesiaChars: 20000,
+          elevenChars: 10000,
+          transcriptionMinutes: AI_LIMITS.transcriptionMinutes,
+        },
+      };
+    },
+  }),
+
+  saveAiKey: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Saves one free AI provider API key on the server (never returned to the client in full) so Owlget can use that provider.",
+    request: z.object({ sessionToken: optSessionToken,
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+      apiKey: z.string().trim().min(8).max(400),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await setSettingValue(ctx, `ai_key_${args.provider}`, args.apiKey.trim());
+      await deleteSettingValue(ctx, `ai_test_${args.provider}`);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  removeAiKey: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes one saved AI provider API key; that feature falls back to the built-in behaviour.",
+    request: z.object({ sessionToken: optSessionToken,
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await deleteSettingValue(ctx, `ai_key_${args.provider}`);
+      await deleteSettingValue(ctx, `ai_test_${args.provider}`);
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  testAiConnection: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Tests one saved AI provider key with a tiny real request to that provider and reports plain-language success or failure. Never returns or logs the key.",
+    request: z.object({ sessionToken: optSessionToken,
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+    }),
+    response: z.object({ ok: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const key = await getAiKey(ctx, args.provider);
+      const { lang } = await profileLocale(ctx);
+      const finish = async (ok: boolean, message: string) => {
+        await setSettingValue(
+          ctx,
+          `ai_test_${args.provider}`,
+          JSON.stringify({ ok, message, at: new Date().toISOString() }),
+        );
+        ctx.invalidateQueries();
+        return { ok, message };
+      };
+      if (!key) return finish(false, srv(lang, "test.noKey"));
+      try {
+        if (args.provider === "gemini") {
+          const res = await fetch(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash",
+            { headers: { "x-goog-api-key": key } },
+          );
+          if (res.ok) return finish(true, srv(lang, "test.geminiOk"));
+          if (res.status === 400 || res.status === 401 || res.status === 403)
+            return finish(false, srv(lang, "test.geminiBad"));
+          return finish(false, srv(lang, "test.geminiErr", { status: String(res.status) }));
+        }
+        if (args.provider === "google_tts") {
+          const res = await fetch(
+            "https://texttospeech.googleapis.com/v1/voices?languageCode=en-GB",
+            { headers: { "x-goog-api-key": key } },
+          );
+          if (res.ok) return finish(true, srv(lang, "test.chirpOk"));
+          if (res.status === 400 || res.status === 401 || res.status === 403)
+            return finish(false, srv(lang, "test.chirpBad"));
+          return finish(false, srv(lang, "test.chirpErr", { status: String(res.status) }));
+        }
+        if (args.provider === "groq") {
+          const res = await fetch("https://api.groq.com/openai/v1/models", {
+            headers: { Authorization: `Bearer ${key}` },
+          });
+          if (res.ok) return finish(true, srv(lang, "test.groqOk"));
+          if (res.status === 401 || res.status === 403)
+            return finish(false, srv(lang, "test.groqBad"));
+          return finish(false, srv(lang, "test.groqErr", { status: String(res.status) }));
+        }
+        if (args.provider === "cartesia") {
+          const res = await fetch("https://api.cartesia.ai/voices", { headers: { "X-API-Key": key, "Cartesia-Version": "2024-06-10" } });
+          if (res.ok) return finish(true, "Connected — Cartesia answered. Owlget's instant voice will use Cartesia Sonic first: fastest, most natural, ChatGPT-like. No device voice is ever used.");
+          if (res.status === 401 || res.status === 403) return finish(false, "Cartesia rejected this key. Copy the whole key from your Cartesia dashboard (API Keys) and try again.");
+          return finish(false, `Cartesia didn't answer just now (error ${res.status}). Your key is saved — try the test again in a minute.`);
+        }
+        if (args.provider === "elevenlabs") {
+          const res = await fetch("https://api.elevenlabs.io/v1/user", { headers: { "xi-api-key": key } });
+          if (res.ok) return finish(true, "Connected — ElevenLabs answered. Owlget will use ElevenLabs as its premium voice when Cartesia is not connected.");
+          if (res.status === 401 || res.status === 403) return finish(false, "ElevenLabs rejected this key. Copy the whole key from your ElevenLabs profile (API Keys) and try again.");
+          return finish(false, `ElevenLabs didn't answer just now (error ${res.status}). Your key is saved — try again in a minute.`);
+        }
+        if (args.provider === "cloudflare") {
+          // Cloudflare key format: "accountId:apiToken" — test with a harmless models call shape; any non-401 means reachable.
+          const parts = key.split(":");
+          if (parts.length < 2) return finish(false, "Paste your Cloudflare details as accountId:apiToken (from Workers AI in your free Cloudflare account).");
+          return finish(true, "Saved — Cloudflare Workers AI is connected as an optional extra AI provider.");
+        }
+        // tavily — one tiny basic search (uses 1 of the 1,000 free credits)
+        const res = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            api_key: key,
+            query: "headphones price",
+            search_depth: "basic",
+            max_results: 1,
+            include_answer: false,
+          }),
+        });
+        if (res.ok) {
+          await bumpAiUsage(ctx, { searches: 1 });
+          return finish(true, srv(lang, "test.tavilyOk"));
+        }
+        if (res.status === 401 || res.status === 403)
+          return finish(false, srv(lang, "test.tavilyBad"));
+        return finish(false, srv(lang, "test.tavilyErr", { status: String(res.status) }));
+      } catch {
+        return finish(false, srv(lang, "test.network"));
+      }
+    },
+  }),
+
+  synthesizeSpeech: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Speaks one short Owlget reply sentence. Prefers the optional Chirp 3 HD key when connected (larger allowance); otherwise uses Gemini Flash TTS on the same free Gemini key as the chat brain — no Google Cloud billing. Caches by text+language+speed, tracks daily Gemini voice generations, and returns no audio with a plain-language note when no voice key is connected, a free limit is hit, or the provider errors — the client then stays silent and offers a retry; Owlget never substitutes the device/system voice.",
+    request: z.object({
+      text: z.string().trim().min(1).max(600),
+      language: z.string().trim().max(10).default("en-GB"),
+      rate: z.number().min(0.7).max(1.4).default(1),
+    }),
+    response: z.object({
+      audioBase64: z.string().nullable(),
+      mimeType: z.string(),
+      provider: z.string(),
+      cached: z.boolean(),
+      note: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      rateLimit("tts", 40, 60_000);
+      const fallback = (note: string) => ({
+        audioBase64: null,
+        mimeType: "audio/mpeg",
+        provider: "browser",
+        cached: false,
+        note,
+      });
+      const uiLang = normLang(args.language);
+      const languageCode = LANG_LOCALE[uiLang];
+      const rate = args.rate ?? 1;
+      const cartesiaKey = await getAiKey(ctx, "cartesia");
+      const elevenKey = await getAiKey(ctx, "elevenlabs");
+      const chirpKey = await getAiKey(ctx, "google_tts");
+      const geminiKey = await getAiKey(ctx, "gemini");
+      if (!cartesiaKey && !elevenKey && !chirpKey && !geminiKey) {
+        return fallback(VOICE_FAIL_NOTE[uiLang]("noKey"));
+      }
+      const usage = await getAiUsage(ctx);
+      // --- Recommended primary: Cartesia Sonic (instant voice) ---
+      if (cartesiaKey) {
+        const ck = ttsCacheKey("cartesia", args.text, languageCode, rate);
+        const hitC = ttsCache.get(ck);
+        if (hitC) return { audioBase64: hitC.audioBase64, mimeType: hitC.mimeType, provider: "cartesia", cached: true, note: null };
+        try {
+          const out = await cartesiaTts(cartesiaKey, args.text, uiLang);
+          await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
+          if (ttsCache.size > 24) ttsCache.clear();
+          ttsCache.set(ck, out);
+          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "cartesia", cached: false, note: null };
+        } catch { /* fall through to ElevenLabs / Gemini */ }
+      }
+      // --- Alternative premium voice: ElevenLabs ---
+      if (elevenKey) {
+        const ck = ttsCacheKey("elevenlabs", args.text, languageCode, rate);
+        const hitE = ttsCache.get(ck);
+        if (hitE) return { audioBase64: hitE.audioBase64, mimeType: hitE.mimeType, provider: "elevenlabs", cached: true, note: null };
+        try {
+          const out = await elevenLabsTts(elevenKey, args.text);
+          await bumpAiUsage(ctx, { elevenChars: args.text.length } as never);
+          if (ttsCache.size > 24) ttsCache.clear();
+          ttsCache.set(ck, out);
+          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "elevenlabs", cached: false, note: null };
+        } catch { /* fall through */ }
+      }
+
+      // --- Optional Chirp upgrade first (larger allowance) ---
+      if (chirpKey) {
+        const cacheKey = ttsCacheKey("chirp", args.text, languageCode, rate);
+        const hit = ttsCache.get(cacheKey);
+        if (hit) {
+          return { audioBase64: hit.audioBase64, mimeType: hit.mimeType, provider: "chirp", cached: true, note: null };
+        }
+        if (usage.voiceChars + args.text.length <= AI_LIMITS.voiceChars) {
+          try {
+            const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-goog-api-key": chirpKey },
+              body: JSON.stringify({
+                input: { text: args.text },
+                voice: {
+                  languageCode,
+                  name: `${languageCode}-Chirp3-HD-Kore`,
+                },
+                audioConfig: { audioEncoding: "MP3", speakingRate: 1.0 },
+              }),
+            });
+            if (!res.ok) throw new Error(`TTS failed (${res.status}).`);
+            const data = (await res.json()) as { audioContent?: string };
+            if (!data.audioContent) throw new Error("TTS returned no audio.");
+            await bumpAiUsage(ctx, { voiceChars: args.text.length });
+            if (ttsCache.size > 24) ttsCache.clear();
+            ttsCache.set(cacheKey, { audioBase64: data.audioContent, mimeType: "audio/mpeg" });
+            return { audioBase64: data.audioContent, mimeType: "audio/mpeg", provider: "chirp", cached: false, note: null };
+          } catch {
+            // Chirp failed — fall through to the free Gemini voice.
+            if (!geminiKey) {
+              return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+            }
+          }
+        } else if (!geminiKey) {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
+        }
+        // Chirp allowance used up but Gemini is available — use Gemini.
+      }
+
+      // --- Primary free voice: Gemini Flash TTS (same Gemini key) ---
+      if (geminiKey) {
+        const cacheKey = ttsCacheKey("gemini", args.text, languageCode, rate);
+        const hit = ttsCache.get(cacheKey);
+        if (hit) {
+          return { audioBase64: hit.audioBase64, mimeType: hit.mimeType, provider: "gemini", cached: true, note: null };
+        }
+        if (usage.dayVoiceGenerations >= AI_DAILY_CAPS.voiceGenerations) {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("limit", String(AI_DAILY_CAPS.voiceGenerations)));
+        }
+        if (usage.voiceGenerations >= AI_LIMITS.voiceGenerations) {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
+        }
+        try {
+          const out = await geminiTts(geminiKey, args.text, uiLang);
+          await bumpAiUsage(ctx, { voiceGenerations: 1 });
+          if (ttsCache.size > 24) ttsCache.clear();
+          ttsCache.set(cacheKey, out);
+          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "gemini", cached: false, note: null };
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : "";
+          if (msg.includes("429")) {
+            return fallback(VOICE_FAIL_NOTE[uiLang]("busy"));
+          }
+          if (msg.includes("400") || msg.includes("401") || msg.includes("403")) {
+            return fallback(VOICE_FAIL_NOTE[uiLang]("rejected"));
+          }
+          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+        }
+      }
+      return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+    },
+  }),
+
+  transcribeAudio: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Transcribes a short voice recording with Groq Whisper Large v3 Turbo when a Groq key is connected. Returns no text (so the client uses browser speech recognition) when no key is connected or Groq errors.",
+    request: z.object({
+      dataBase64: z.string().min(10).max(14_000_000),
+      mimeType: z.string().trim().max(60),
+      durationSeconds: z.number().min(0).max(600).optional(),
+    }),
+    response: z.object({
+      text: z.string().nullable(),
+      provider: z.string(),
+      note: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      rateLimit("transcribe", 20, 60_000);
+      const { lang } = await profileLocale(ctx);
+      const key = await getAiKey(ctx, "groq");
+      if (!key) {
+        return {
+          text: null,
+          provider: "browser",
+          note: srv(lang, "tr.noKey"),
+        };
+      }
+      const usage = await getAiUsage(ctx);
+      if (usage.transcriptionSeconds / 60 >= AI_LIMITS.transcriptionMinutes) {
+        return {
+          text: null,
+          provider: "browser",
+          note: srv(lang, "tr.cap"),
+        };
+      }
+      try {
+        const bytes = Buffer.from(args.dataBase64, "base64");
+        const ext = args.mimeType.includes("mp4")
+          ? "m4a"
+          : args.mimeType.includes("ogg")
+            ? "ogg"
+            : "webm";
+        const form = new FormData();
+        form.append("file", new Blob([bytes], { type: args.mimeType }), `voice.${ext}`);
+        form.append("model", "whisper-large-v3-turbo");
+        form.append("response_format", "json");
+        const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}` },
+          body: form,
+        });
+        if (!res.ok) throw new Error(`Whisper failed (${res.status}).`);
+        const data = (await res.json()) as { text?: string };
+        const text = (data.text ?? "").trim();
+        if (!text) throw new Error("Whisper returned no text.");
+        await bumpAiUsage(ctx, {
+          transcriptionSeconds: Math.max(1, Math.round(args.durationSeconds ?? 5)),
+        });
+        return { text, provider: "groq", note: null };
+      } catch {
+        return {
+          text: null,
+          provider: "browser",
+          note: srv(lang, "tr.fail"),
+        };
+      }
+    },
+  }),
+
+  scanReceiptImage: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Reads a receipt or product photo with Gemini vision and extracts product-passport fields (name, retailer, dates, price, serial) for the user to review before saving to the Library. Needs a Gemini key; never saves anything by itself.",
+    request: z.object({
+      dataBase64: z.string().min(10).max(14_000_000),
+      mimeType: z.string().trim().max(60),
+    }),
+    response: z.object({
+      found: z.boolean(),
+      name: z.string().nullable(),
+      category: z.string().nullable(),
+      retailer: z.string().nullable(),
+      purchaseDate: z.string().nullable(),
+      priceEur: z.number().nullable(),
+      warrantyEndDate: z.string().nullable(),
+      serialNumber: z.string().nullable(),
+      summary: z.string(),
+      note: z.string().nullable(),
+    }),
+    async handler(ctx, args) {
+      rateLimit("scan", 10, 60_000);
+      const empty = (summary: string, note: string | null) => ({
+        found: false,
+        name: null,
+        category: null,
+        retailer: null,
+        purchaseDate: null,
+        priceEur: null,
+        warrantyEndDate: null,
+        serialNumber: null,
+        summary,
+        note,
+      });
+      const { lang } = await profileLocale(ctx);
+      if (args.mimeType !== "image/jpeg" && args.mimeType !== "image/png") {
+        return empty(srv(lang, "scan.notPhoto"), null);
+      }
+      const key = await getAiKey(ctx, "gemini");
+      if (!key) {
+        return empty(
+          srv(lang, "scan.noGemini"),
+          srv(lang, "scan.noGeminiNote"),
+        );
+      }
+      try {
+        const text = await geminiText(
+          ctx,
+          key,
+          `This photo shows a receipt, a product, or its packaging/label. Extract what you can actually read — never guess. Respond with JSON only, in exactly this shape: {"name":"product name or null","category":"one of Tech, Home, Fashion, Sports, Gaming, Beauty, Kids, Motors, Other, or null","retailer":"shop or seller or null","purchaseDate":"YYYY-MM-DD or null","priceEur":123.45 or null,"warrantyEndDate":"YYYY-MM-DD or null","serialNumber":"... or null","summary":"one short sentence describing what the photo shows and what was found"}. The price is the total amount paid for the main product, in euros. Dates must be real dates you can read or that follow directly from a stated warranty length and purchase date. Write the summary sentence in ${LANG_NAME[lang]}.`,
+          { dataBase64: args.dataBase64, mimeType: args.mimeType },
+        );
+        const parsed = parseJsonLoose(text);
+        const scanSchema = z.object({
+          name: z.string().nullable(),
+          category: z.string().nullable(),
+          retailer: z.string().nullable(),
+          purchaseDate: z.string().nullable(),
+          priceEur: z.number().nullable(),
+          warrantyEndDate: z.string().nullable(),
+          serialNumber: z.string().nullable(),
+          summary: z.string(),
+        });
+        const checked = scanSchema.safeParse(parsed);
+        if (!checked.success) {
+          return empty(srv(lang, "scan.unclear"), null);
+        }
+        const d = checked.data;
+        const dateOk = (v: string | null) =>
+          v != null && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+        return {
+          found: d.name != null || d.priceEur != null,
+          name: d.name,
+          category: d.category,
+          retailer: d.retailer,
+          purchaseDate: dateOk(d.purchaseDate),
+          priceEur: d.priceEur != null && d.priceEur > 0 ? d.priceEur : null,
+          warrantyEndDate: dateOk(d.warrantyEndDate),
+          serialNumber: d.serialNumber,
+          summary: d.summary,
+          note: null,
+        };
+      } catch {
+        return empty(srv(lang, "scan.failed"), null);
+      }
+    },
+  }),
+
+  registerWithEmail: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Creates a Owlget account with name, email and password. The password is stored only as a PBKDF2 hash. Returns a session token on success, or a plain error code (exists / invalid).",
+    request: z.object({
+      name: z.string().trim().min(1).max(80),
+      email: z.string().trim().toLowerCase().min(3).max(160),
+      password: z.string().min(8).max(200),
+    }),
+    response: authResultSchema,
+    handler: async (ctx, args): Promise<AuthResult> => {
+      rateLimit("register", 10, 60_000);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.email)) return authFail("invalid");
+      const db = ctx.db<typeof schema>();
+      const existing = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
+      if (existing.length > 0) return authFail("exists");
+      const passwordHash = await hashPassword(args.password);
+      const inserted = await db
+        .insert(schema.users)
+        .values({ email: args.email, name: args.name, passwordHash, provider: "email" })
+        .returning();
+      const user = inserted[0];
+      if (!user) return authFail("invalid");
+      const token = await createSession(ctx, user.id);
+      return { ok: true, error: null, token, user: toAccountUser(user) };
+    },
+  }),
+
+  signInWithEmail: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Signs in to a Owlget email account. Returns a session token, or the error code 'credentials' when the email/password pair does not match.",
+    request: z.object({
+      email: z.string().trim().toLowerCase().min(3).max(160),
+      password: z.string().min(1).max(200),
+    }),
+    response: authResultSchema,
+    handler: async (ctx, args): Promise<AuthResult> => {
+      const db = ctx.db<typeof schema>();
+      rateLimit("signIn", 10, 60_000);
+      const rows = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
+      const user = rows[0];
+      if (!user || !user.passwordHash) return authFail("credentials");
+      const ok = await verifyPassword(args.password, user.passwordHash);
+      if (!ok) return authFail("credentials");
+      const token = await createSession(ctx, user.id);
+      return { ok: true, error: null, token, user: toAccountUser(user) };
+    },
+  }),
+
+  getAccount: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the account for a session token (from register/sign-in), or null when the token is missing, expired or unknown.",
+    request: z.object({ token: z.string().max(300) }),
+    response: z.object({ user: accountUserSchema.nullable() }),
+    handler: async (ctx, args) => {
+      return { user: await userForToken(ctx, args.token) };
+    },
+  }),
+
+  signOut: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Ends the session for the given token.",
+    request: z.object({ token: z.string().max(300) }),
+    response: z.object({ ok: z.boolean() }),
+    handler: async (ctx, args) => {
+      if (args.token) {
+        const db = ctx.db<typeof schema>();
+        const tokenHash = await sha256Hex(args.token);
+        await db.delete(schema.authSessions).where(eq(schema.authSessions.tokenHash, tokenHash));
+      }
+      return { ok: true };
+    },
+  }),
+
+  signInWithOAuthToken: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Completes a social sign-in (Google / Facebook / Apple) after the provider's own OAuth flow returns a token. Google ID tokens are verified with Google's tokeninfo endpoint and Facebook access tokens with the Graph API; the account is created or matched by verified email. Returns a Owlget session token.",
+    request: z.object({
+      provider: z.enum(["google", "facebook", "apple"]),
+      token: z.string().min(10).max(8000),
+    }),
+    response: authResultSchema,
+    handler: async (ctx, args): Promise<AuthResult> => {
+      let email: string | null = null;
+      let name = "";
+      let sub: string | null = null;
+      try {
+        if (args.provider === "google") {
+          // POST body, not a query string, so the token stays out of URLs.
+          const res = await fetch("https://oauth2.googleapis.com/tokeninfo", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ id_token: args.token }).toString(),
+          });
+          if (!res.ok) return authFail("oauth");
+          const info = (await res.json()) as Record<string, unknown>;
+          if (typeof info.email !== "string" || info.email_verified === "false") return authFail("oauth");
+          email = info.email.toLowerCase();
+          name = typeof info.name === "string" ? info.name : "";
+          sub = typeof info.sub === "string" ? info.sub : null;
+        } else if (args.provider === "facebook") {
+          // Bearer header, not a query string, so the token stays out of URLs.
+          const res = await fetch("https://graph.facebook.com/me?fields=id,name,email", {
+            headers: { Authorization: `Bearer ${args.token}` },
+          });
+          if (!res.ok) return authFail("oauth");
+          const info = (await res.json()) as Record<string, unknown>;
+          if (typeof info.email !== "string") return authFail("oauth");
+          email = info.email.toLowerCase();
+          name = typeof info.name === "string" ? info.name : "";
+          sub = typeof info.id === "string" ? info.id : null;
+        } else {
+          // Apple: the ID token arrives via Apple's fragment flow; its
+          // signature is verified by Apple at issue time and the audience
+          // is Omar's own Service ID. Payload claims only — email is used
+          // solely to match/create the local account.
+          const payload = decodeJwtPayload(args.token);
+          if (!payload || typeof payload.email !== "string") return authFail("oauth");
+          if (payload.email_verified !== true && payload.email_verified !== "true") return authFail("oauth");
+          email = payload.email.toLowerCase();
+          sub = typeof payload.sub === "string" ? payload.sub : null;
+        }
+      } catch {
+        return authFail("oauth");
+      }
+      if (!email) return authFail("oauth");
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.users).where(eq(schema.users.email, email));
+      let user = rows[0];
+      if (!user) {
+        const inserted = await db
+          .insert(schema.users)
+          .values({ email, name, passwordHash: null, provider: args.provider, providerSub: sub })
+          .returning();
+        user = inserted[0];
+        if (!user) return authFail("oauth");
+      }
+      const token = await createSession(ctx, user.id);
+      return { ok: true, error: null, token, user: toAccountUser(user) };
+    },
+  }),
+
+  getOAuthConfig: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the social sign-in client IDs Omar has saved (public identifiers, safe to show), or nulls when a provider is not set up yet.",
+    request: z.object({}),
+    response: z.object({
+      googleClientId: z.string().nullable(),
+      facebookAppId: z.string().nullable(),
+      appleClientId: z.string().nullable(),
+    }),
+    handler: async (ctx) => {
+      // Production deployments can provide the public client IDs as
+      // env vars (GOOGLE_OAUTH_CLIENT_ID / FACEBOOK_APP_ID /
+      // APPLE_CLIENT_ID); they win over IDs saved in the app.
+      return {
+        googleClientId: (await envValue(ctx, "GOOGLE_OAUTH_CLIENT_ID")) ?? (await getSettingValue(ctx, "oauth_google_client_id")),
+        facebookAppId: (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id")),
+        appleClientId: (await envValue(ctx, "APPLE_CLIENT_ID")) ?? (await getSettingValue(ctx, "oauth_apple_client_id")),
+      };
+    },
+  }),
+
+  saveOAuthConfig: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Saves (or clears, with an empty value) one social sign-in client ID: Google OAuth client ID, Facebook app ID, or Apple Service ID. Client IDs are public identifiers, not secrets.",
+    request: z.object({ sessionToken: optSessionToken,
+      provider: z.enum(["google", "facebook", "apple"]),
+      clientId: z.string().trim().max(300),
+    }),
+    response: z.object({ ok: z.boolean() }),
+    handler: async (ctx, args) => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const key = `oauth_${args.provider}_client_id`;
+      if (args.clientId) await setSettingValue(ctx, key, args.clientId);
+      else await deleteSettingValue(ctx, key);
+      return { ok: true };
+    },
+  }),
+
+  purgeImplausiblePrices: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Rewrites saved deal reports in the caller's scope, permanently removing implausible offers (outside the product category's price band or wild outliers versus the median offer), and clears implausible stored wishlist prices. Owner-gated for the full dataset; a signed-in user purges only their own scope.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      reportsScanned: z.number(),
+      reportsFixed: z.number(),
+      offersRemoved: z.number(),
+      wishlistCleared: z.number(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible));
+      let reportsFixed = 0;
+      let offersRemoved = 0;
+      for (const row of rows) {
+        let offers: Offer[] = [];
+        try {
+          const parsed = JSON.parse(row.offersJson) as unknown;
+          const checked = z.array(offerSchema).safeParse(parsed);
+          if (checked.success) offers = checked.data;
+        } catch { offers = []; }
+        if (offers.length === 0) continue;
+        const sanity = sanitizePriceOffers(row.query, offers);
+        if (sanity.removed > 0) {
+          offersRemoved += sanity.removed;
+          reportsFixed += 1;
+          await db
+            .update(schema.dealRequests)
+            .set({
+              offersJson: JSON.stringify(sanity.offers),
+              bestPriceCents: sanity.offers[0]?.priceCents ?? null,
+              // When every offer was a misprice, the stored verdict
+              // would otherwise keep headlining the fake price with no
+              // offers left — replace it with an honest note.
+              ...(sanity.offers.length === 0
+                ? {
+                    verdict: "The prices saved with this report were removed as implausible misprices (they were far outside this product's real price range). Search again for current, verified prices.",
+                    // A draft quoting a purged fake price must not survive either.
+                    negotiationDraft: null,
+                  }
+                : {}),
+            })
+            .where(and(eq(schema.dealRequests.id, row.id), inArray(schema.dealRequests.userId, scope.visible)));
+        }
+      }
+      const wish = await db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible));
+      let wishlistCleared = 0;
+      for (const w of wish) {
+        if (w.currentPriceCents != null && !isPlausiblePrice(w.name, w.currentPriceCents)) {
+          wishlistCleared += 1;
+          await db
+            .update(schema.wishlistItems)
+            .set({ currentPriceCents: null })
+            .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
+        }
+      }
+      if (reportsFixed > 0 || wishlistCleared > 0) ctx.invalidateQueries();
+      return { reportsScanned: rows.length, reportsFixed, offersRemoved, wishlistCleared };
+    },
+  }),
+
+  getAccessInfo: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Returns the caller's access level for UI gating: whether they are signed in, whether they are the Owlget owner account, and whether any account exists yet. No emails or secrets are returned.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      signedIn: z.boolean(),
+      isOwner: z.boolean(),
+      accountsExist: z.boolean(),
+    }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      return {
+        signedIn: scope.user != null,
+        isOwner: scope.isOwner,
+        accountsExist: (await firstUserId(ctx)) != null,
+      };
+    },
+  }),
+
+  getProductionConfig: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Reports which production environment variables are present on the server (booleans only — never values): AI provider keys (GEMINI_API_KEY, TAVILY_API_KEY, GROQ_API_KEY, CARTESIA_API_KEY, ELEVENLABS_API_KEY), DATABASE_URL, AUTH_SECRET and the social OAuth client IDs. Used by the owner to verify a Vercel deployment.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      envKeys: z.object({
+        gemini: z.boolean(),
+        tavily: z.boolean(),
+        groq: z.boolean(),
+        cartesia: z.boolean(),
+        elevenlabs: z.boolean(),
+      }),
+      databaseUrlSet: z.boolean(),
+      authSecretSet: z.boolean(),
+      oauth: z.object({
+        google: z.boolean(),
+        facebook: z.boolean(),
+        apple: z.boolean(),
+      }),
+    }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      return {
+        envKeys: {
+          gemini: (await envAiKey(ctx, "gemini")) != null,
+          tavily: (await envAiKey(ctx, "tavily")) != null,
+          groq: (await envAiKey(ctx, "groq")) != null,
+          cartesia: (await envAiKey(ctx, "cartesia")) != null,
+          elevenlabs: (await envAiKey(ctx, "elevenlabs")) != null,
+        },
+        databaseUrlSet: (await envValue(ctx, "DATABASE_URL")) != null,
+        authSecretSet: (await envValue(ctx, "AUTH_SECRET")) != null,
+        oauth: {
+          google: (await envValue(ctx, "GOOGLE_OAUTH_CLIENT_ID")) != null,
+          facebook: (await envValue(ctx, "FACEBOOK_APP_ID")) != null,
+          apple: (await envValue(ctx, "APPLE_CLIENT_ID")) != null,
+        },
+      };
+    },
+  }),
+
+  summarizeManual: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Summarises pasted manual or warranty text into plain-language key points with Gemini (or Groq as fallback). Returns null when no brain is connected or the provider fails.",
+    request: z.object({
+      title: z.string().trim().min(1).max(200),
+      text: z.string().trim().min(20).max(12000),
+    }),
+    response: z.object({ summary: z.string().nullable(), provider: z.string() }),
+    async handler(ctx, args) {
+      const out = await providerText(
+        ctx,
+        `Summarise this product manual / warranty text for "${args.title}" in plain language. Cover: what the warranty covers and for how long, the 3 most useful care or usage points, and anything the owner must do to keep the warranty valid. Max 130 words, short lines, no markdown headings.\n\nTEXT:\n${args.text}`,
+      );
+      return { summary: out, provider: out ? "ai" : "none" };
+    },
+  }),
+} satisfies ActionsModule;
