@@ -4076,13 +4076,6 @@ function CountUpMoney({ cents }: { cents: number | null }) {
 
 // ------------------------------------------------------- Social brand glyphs
 // Genuine brand marks (simple-icons paths) for the footer social row.
-function XIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true" focusable="false">
-      <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z" />
-    </svg>
-  );
-}
 function FacebookIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true" focusable="false">
@@ -4112,11 +4105,9 @@ function WhatsAppIcon({ className }: { className?: string }) {
   );
 }
 const SOCIALS: { name: string; site: string; href: string; Icon: ComponentType<{ className?: string }> }[] = [
-  { name: "X", site: "x.com", href: "https://x.com", Icon: XIcon },
-  { name: "Facebook", site: "facebook.com", href: "https://www.facebook.com", Icon: FacebookIcon },
-  { name: "TikTok", site: "tiktok.com", href: "https://www.tiktok.com", Icon: TikTokIcon },
-  { name: "Instagram", site: "instagram.com", href: "https://www.instagram.com", Icon: InstagramIcon },
-  { name: "WhatsApp", site: "whatsapp.com", href: "https://www.whatsapp.com", Icon: WhatsAppIcon },
+  { name: "Facebook", site: "facebook.com", href: "https://www.facebook.com/people/Owlget/61597209968194/", Icon: FacebookIcon },
+  { name: "Instagram", site: "instagram.com", href: "https://www.instagram.com/owlgetapp", Icon: InstagramIcon },
+  { name: "TikTok", site: "tiktok.com", href: "https://www.tiktok.com/@owlgetapp", Icon: TikTokIcon },
 ];
 
 // Official store badges — Apple's and Google's own badge artwork, unmodified

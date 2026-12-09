@@ -298,3 +298,37 @@ body {
   direction: ltr;
   unicode-bidi: isolate;
 }
+
+/* ---------- Interaction feedback: every tap and click is felt ----------
+   Reported from the live site: "when you click theres no effect,
+   nothing gets highlighted". Three compounding causes: (1) without
+   `touch-action: manipulation`, mobile browsers keep the double-tap-
+   zoom heuristic, which delays and can swallow the first tap on a
+   control, so taps feel dead; (2) Tailwind v4 gives buttons no pointer
+   cursor, so on desktop nothing about a button reads as clickable;
+   (3) many controls only styled their press state via component-level
+   `active:scale-*` utilities — and several had none at all — so a
+   press often showed nothing. This layer guarantees an immediate,
+   visible response on EVERY interactive element in both themes.
+   `:where()` carries zero specificity, so a component's own hover /
+   active classes always win over these fallbacks. */
+:where(button, a, [role="button"], summary, select, label) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(205, 244, 99, 0.35);
+}
+:where(button, [role="button"], summary, select) {
+  cursor: pointer;
+}
+:where(button, a, [role="button"]):active {
+  transform: scale(0.97);
+  filter: brightness(1.08);
+}
+@media (hover: hover) {
+  :where(button, a, [role="button"]):hover {
+    filter: brightness(1.06);
+  }
+}
+:where(button, a, [role="button"]):disabled:active {
+  transform: none;
+  filter: none;
+}
