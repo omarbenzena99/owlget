@@ -28,7 +28,6 @@ LifeBuoy,
 Mail,
 Pause,
 Pencil,
-Plane,
 Gift,
 Ticket,
 Menu,
@@ -94,7 +93,6 @@ const FIELDS = actionFields<typeof Actions>();
 type Deal = ApiResponse<typeof api, "listDealRequests">["deals"][number];
 type WishItem = ApiResponse<typeof api, "listWishlist">["items"][number];
 type OwnedItem = ApiResponse<typeof api, "listOwned">["items"][number];
-type Money = ApiResponse<typeof api, "listMoney">;
 type SharedLists = ApiResponse<typeof api, "listSharedLists">["lists"];
 type Reminder = ApiResponse<typeof api, "listReminders">["reminders"][number];
 
@@ -550,14 +548,6 @@ export function trustChipCls(label: string | undefined): string {
   return "bg-[var(--surface)] text-[var(--dim)]";
 }
 
-function LoyaltyHint() {
-  useLang();
-  const loyalty = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
-  const total = loyalty.data?.totalPointsValueCents ?? 0;
-  if (total <= 0) return null;
-  return <p className="mt-3 rounded-2xl bg-[#e3d7ff]/50 px-3 py-2 text-sm font-medium text-[var(--text)]">{t("loy.usePoints", { amount: fmt(total) })}</p>;
-}
-
 // ------------------------------------------------- Wait-or-buy verdict
 // One calm verdict card per deal report, computed server-side from
 // Omar's own recorded price history for the product plus fixed
@@ -617,7 +607,7 @@ function VerdictCard({ deal }: { deal: Deal }) {
 // expected saving against that retailer's best offer here, a copy
 // button, its source page and the check time, plus the honest note
 // that only the retailer's checkout can confirm a code. Found codes
-// can be saved into the coupon wallet (Loyalty & cards).
+// can be saved into the coupon wallet (Own → gift cards & coupons).
 type CouponResult = ApiResponse<typeof api, "findCoupons">;
 
 function CouponFinder({ deal }: { deal: Deal }) {
@@ -1049,7 +1039,6 @@ function DealCard({ deal }: { deal: Deal }) {
       )}
 
       <PriceHistoryCard query={deal.query} />
-      <LoyaltyHint />
 
       {shownDraft && (
         <div className="mt-4 rounded-[20px] border border-black/5 dark:border-white/10 bg-[var(--surface-2)] p-4 rounded-[24px]">
@@ -1824,6 +1813,79 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
           <OwnedCard key={item.id} item={item} />
         ))}
       </div>
+      <RemindersSection />
+      <GiftWallet />
+    </div>
+  );
+}
+
+// ------------------------------------------------------- Gift wallet
+// Gift cards & coupons the user owns live in Own (Library) now — the
+// separate Loyalty & cards section (Owlget Card waitlist, miles and
+// points programs) was removed in the declutter Omar agreed: cards,
+// loyalty and miles stay parked until real partners exist. Coupons
+// found by the per-deal coupon finder are saved into this wallet.
+function GiftWallet() {
+  useLang();
+  const queryClient = useQueryClient();
+  const data = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
+  const [store, setStore] = useState(""); const [balance, setBalance] = useState(""); const [hint, setHint] = useState(""); const [gExpiry, setGExpiry] = useState("");
+  const [cTitle, setCTitle] = useState(""); const [cStore, setCStore] = useState(""); const [cCode, setCCode] = useState(""); const [cDisc, setCDisc] = useState(""); const [cExpiry, setCExpiry] = useState("");
+  const [gErr, setGErr] = useState<string | null>(null);
+  const saveCard = useMutation({ mutationFn: async () => api.saveGiftCard({ store: store.trim(), balanceCents: parseEurToCents(balance) ?? 0, ...(hint.trim() ? { codeHint: hint.trim() } : {}), ...(gExpiry ? { expiryDate: gExpiry } : {}) }), onSuccess: () => { setStore(""); setBalance(""); queryClient.invalidateQueries({ queryKey: ["loyalty"] }); } });
+  const delCard = useMutation({ mutationFn: async (id: number) => api.deleteGiftCard({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
+  const saveCoupon = useMutation({ mutationFn: async () => api.saveCoupon({ title: cTitle.trim(), ...(cStore.trim() ? { store: cStore.trim() } : {}), ...(cCode.trim() ? { code: cCode.trim() } : {}), ...(cDisc.trim() ? { discountText: cDisc.trim() } : {}), ...(cExpiry ? { expiryDate: cExpiry } : {}) }), onSuccess: () => { setCTitle(""); queryClient.invalidateQueries({ queryKey: ["loyalty"] }); } });
+  const delCoupon = useMutation({ mutationFn: async (id: number) => api.deleteCoupon({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
+  const markUsed = useMutation({ mutationFn: async (c: { id: number; title: string }) => api.saveCoupon({ id: c.id, title: c.title, used: true }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
+  return (
+    <div className="grid gap-4">
+      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Gift className="h-5 w-5" aria-hidden /> {t("gift.cards")}</h3>
+        {data.data && <p className="mt-1 text-sm font-bold text-[var(--text)]">{t("gift.total")}: {fmt(data.data.giftTotalCents)}</p>}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {(data.data?.giftCards ?? []).map((g) => (
+            <div key={g.id} className="rounded-[20px] bg-gradient-to-br from-[#3d2320] to-[#5a342e] p-4 text-white">
+              <p className="font-display text-base font-extrabold">{g.store}</p>
+              <p className="mt-1 font-display text-2xl font-black">{fmt(g.balanceCents)}</p>
+              <p className="mt-1 text-xs text-white/70">{g.codeHint ? `•••• ${g.codeHint}` : ""}{g.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(g.expiryDate) })}` : ""}</p>
+              <button type="button" className="mt-2 text-xs font-bold text-[#ffb3c7]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
+            </div>
+          ))}
+          {(data.data?.giftCards ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCards")}</p>}
+        </div>
+        <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!store.trim() || parseEurToCents(balance) == null) { setGErr(t("gift.emptyCards")); return; } setGErr(null); saveCard.mutate(); }}>
+          <Field label={t("gift.store")}><input aria-label={t("gift.store")} {...FIELDS.saveGiftCard.store} className={inputCls} value={store} onChange={(e) => setStore(e.target.value)} /></Field>
+          <Field label={t("gift.balance")}><input aria-label={t("gift.balance")} inputMode="decimal" className={inputCls} value={balance} onChange={(e) => setBalance(e.target.value)} /></Field>
+          <Field label={t("gift.codeHint")}><input aria-label={t("gift.codeHint")} className={inputCls} value={hint} onChange={(e) => setHint(e.target.value)} /></Field>
+          <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={gExpiry} onChange={(e) => setGExpiry(e.target.value)} /></Field>
+          <FormError message={gErr} />
+                    <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={saveCard.isPending}>{t("gift.addCard")}</button></div>
+        </form>
+      </section>
+      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Ticket className="h-5 w-5" aria-hidden /> {t("gift.coupons")}</h3>
+        <div className="mt-3 grid gap-2">
+          {(data.data?.coupons ?? []).map((c) => (
+            <div key={c.id} className={`flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--surface-2)] p-3.5 ${c.used ? "opacity-55" : ""}`}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold text-[var(--text)]">{c.title}{c.store ? ` · ${c.store}` : ""}</span>
+                <span className="block text-xs text-[var(--dim)]">{c.discountText ?? ""}{c.code ? ` · ${c.code}` : ""}{c.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(c.expiryDate) })}` : ""}{c.used ? ` · ${t("gift.used")}` : ""}</span>
+              </span>
+              {!c.used && <button type="button" className={btnGhost} onClick={() => markUsed.mutate(c)}>{t("gift.markUsed")}</button>}
+              <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => delCoupon.mutate(c.id)} aria-label={`${t("loy.delete")}: ${c.title}`}>{t("loy.delete")}</button>
+            </div>
+          ))}
+          {(data.data?.coupons ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCoupons")}</p>}
+        </div>
+        <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!cTitle.trim()) { setGErr(t("gift.emptyCoupons")); return; } setGErr(null); saveCoupon.mutate(); }}>
+          <Field label={t("gift.couponTitle")}><input aria-label={t("gift.couponTitle")} {...FIELDS.saveCoupon.title} className={inputCls} value={cTitle} onChange={(e) => setCTitle(e.target.value)} /></Field>
+          <Field label={t("gift.store")}><input aria-label={t("gift.store")} className={inputCls} value={cStore} onChange={(e) => setCStore(e.target.value)} /></Field>
+          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
+          <Field label={t("gift.code")}><input aria-label={t("gift.code")} className={inputCls} value={cCode} onChange={(e) => setCCode(e.target.value)} /></Field>
+          <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={cExpiry} onChange={(e) => setCExpiry(e.target.value)} /></Field>
+          <div className="flex items-end"><button type="submit" className={btnPrimary} disabled={saveCoupon.isPending}>{t("gift.addCoupon")}</button></div>
+        </form>
+      </section>
     </div>
   );
 }
@@ -2802,395 +2864,6 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
   );
 }
 
-// --------------------------------------------------------------------- Money
-function monthlyEquivalent(amountCents: number, cycle: string): number {
-  if (cycle === "monthly") return amountCents;
-  if (cycle === "yearly") return Math.round(amountCents / 12);
-  return Math.round((amountCents * 52) / 12);
-}
-
-function MoneyView({ dashboard }: { dashboard?: ApiResponse<typeof api, "getDashboard"> }) {
-  useLang();
-  const queryClient = useQueryClient();
-  const money = useQuery({ queryKey: ["money"], queryFn: () => api.listMoney({}) });
-  const data: Money | undefined = money.data;
-
-  const [budgetInput, setBudgetInput] = useState("");
-  const [budgetMsg, setBudgetMsg] = useState<string | null>(null);
-  const setBudget = useMutation({
-    mutationFn: (cents: number | null) => api.setMonthlyBudget({ budgetCents: cents }),
-    onSuccess: () => {
-      setBudgetMsg(t("money.budgetSaved"));
-      queryClient.invalidateQueries();
-    },
-    onError: (e) => setBudgetMsg(e instanceof Error ? e.message : t("money.errSave")),
-  });
-
-  const spend = dashboard?.monthSpendCents ?? 0;
-  const budget = data?.monthlyBudgetCents ?? dashboard?.monthlyBudgetCents ?? null;
-  const pct = budget ? Math.min(100, Math.round((spend / budget) * 100)) : 0;
-  const subMonthly = data
-    ? data.subscriptions
-        .filter((s) => s.active)
-        .reduce((sum, s) => sum + monthlyEquivalent(s.amountCents, s.cycle), 0)
-    : 0;
-
-  return (
-    <div className="grid gap-4">
-      <section className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
-        <h2 className="flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
-          <PiggyBank className="h-5 w-5 text-[var(--accent)]" aria-hidden />
-          {t("money.title")}
-        </h2>
-        <div className="mt-3 flex flex-wrap items-end gap-x-8 gap-y-2">
-          <div>
-            <p className="text-xs text-[var(--dim)]">{t("money.spent")}</p>
-            <p className="font-display text-3xl font-extrabold text-[var(--text)]">{fmt(spend)}</p>
-          </div>
-          <div>
-            <p className="text-xs text-[var(--dim)]">{t("money.budget")}</p>
-            <p className="font-display text-xl font-semibold text-[var(--text)]">
-              {budget != null ? fmt(budget) : t("money.notSet")}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-[var(--dim)]">{t("money.subsAdd")}</p>
-            <p className="font-display text-xl font-semibold text-[var(--text)]">
-              {fmt(subMonthly)}<span className="text-sm font-medium text-[var(--dim)]">{t("money.perMo")}</span>
-            </p>
-          </div>
-        </div>
-        {dashboard && (
-          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {[
-              { label: t("money.totalSaved"), value: fmt(dashboard.totalSavedCents) },
-              { label: t("money.protPending"), value: fmt(dashboard.protectionPendingCents) },
-              { label: t("money.protReceived"), value: fmt(dashboard.protectionReceivedCents) },
-              { label: t("money.negSaved"), value: fmt(dashboard.negotiatedSavingsCents) },
-              { label: t("money.resaleReceived"), value: fmt(dashboard.resaleReceivedCents) },
-              { label: t("money.activeStuff"), value: t("money.activeStuffVal", { negs: String(dashboard.activeNegotiations), groups: String(dashboard.activeGroupBuys) }) },
-            ].map((s, i) => (
-              <div key={s.label} className={`rounded-2xl px-3 py-2.5 text-[#171321] shadow-sm ${["bg-[#e3d7ff]", "bg-[#fdeeda]", "bg-[#ffd9e8]", "bg-[#d3ecff]", "bg-[#cdf463]", "bg-[#ffe3d3]"][i % 6]}`}>
-                <dd className="font-display text-lg font-extrabold">{s.value}</dd>
-                <dt className="text-xs font-semibold text-[#171321]/60">{s.label}</dt>
-              </div>
-            ))}
-          </dl>
-        )}
-        {budget != null && (
-          <div className="mt-4">
-            <div
-              className="h-3 w-full overflow-hidden rounded-full bg-[var(--surface-2)]"
-              role="progressbar"
-              aria-valuenow={pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label={t("money.budgetAria")}
-            >
-              <div
-                className="h-full rounded-full"
-                style={{
-                  width: `${pct}%`,
-                  backgroundColor: spend > budget ? "var(--danger)" : "var(--accent)",
-                }}
-              />
-            </div>
-            <p className="mt-1 text-xs text-[var(--dim)]">
-              {spend > budget
-                ? t("money.over", { amount: fmt(spend - budget) })
-                : t("money.left", { amount: fmt(budget - spend) })}
-            </p>
-          </div>
-        )}
-        <form
-          className="mt-4 flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const cents = parseEurToCents(budgetInput);
-            if (cents == null) {
-              setBudgetMsg(t("money.budgetErr"));
-              return;
-            }
-            setBudget.mutate(cents);
-          }}
-        >
-          <div className="min-w-44 flex-1">
-            <label htmlFor="budget-input" className={labelCls}>
-              {t("money.setBudget")}
-            </label>
-            <input
-              id="budget-input"
-              className={inputCls}
-              inputMode="decimal"
-              placeholder={budget != null ? String(budget / 100) : "e.g. 1200"}
-              value={budgetInput}
-              onChange={(e) => setBudgetInput(e.target.value)}
-            />
-          </div>
-          <button type="submit" className={btnPrimary} disabled={setBudget.isPending}>
-            {t("money.saveBudget")}
-          </button>
-          {budget != null && (
-            <button
-              type="button"
-              className={btnGhost}
-              onClick={() => setBudget.mutate(null)}
-              disabled={setBudget.isPending}
-            >
-              {t("money.clear")}
-            </button>
-          )}
-        </form>
-        {budgetMsg && <p className="mt-2 text-sm text-[var(--dim)]">{budgetMsg}</p>}
-      </section>
-
-      <SubscriptionsPanel money={data} loading={money.isPending} />
-      <ExpensesPanel money={data} loading={money.isPending} />
-    </div>
-  );
-}
-
-function SubscriptionsPanel({ money, loading }: { money?: Money; loading: boolean }) {
-  const queryClient = useQueryClient();
-  const [name, setName] = useState("");
-  const [amount, setAmount] = useState("");
-  const [cycle, setCycle] = useState<"weekly" | "monthly" | "yearly">("monthly");
-  const [renewal, setRenewal] = useState(todayStr());
-  const [category, setCategory] = useState("Other");
-  const [error, setError] = useState<string | null>(null);
-
-  const add = useMutation({
-    mutationFn: async () =>
-      api.addSubscription({
-        name: name.trim(),
-        amountCents: parseEurToCents(amount) ?? 0,
-        cycle,
-        nextRenewalDate: renewal,
-        category,
-      }),
-    onSuccess: () => {
-      setName("");
-      setAmount("");
-      queryClient.invalidateQueries();
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : t("sub.errAdd")),
-  });
-  const update = useMutation({
-    mutationFn: (args: Parameters<typeof api.updateSubscription>[0]) =>
-      api.updateSubscription(args),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => api.deleteSubscription({ id }),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
-      <h2 className="flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
-        <Wallet className="h-5 w-5 text-[var(--accent)]" aria-hidden />
-        {t("sub.title")}
-      </h2>
-      {loading && <p className="mt-2 text-sm text-[var(--dim)]">{t("common.loading")}</p>}
-      {money && money.subscriptions.length === 0 && (
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          {t("sub.empty")}
-        </p>
-      )}
-      <ul className="mt-3 divide-y divide-black/5 dark:divide-white/10">
-        {money?.subscriptions.map((s) => (
-          <li key={s.id} className="flex flex-wrap items-center gap-3 py-3">
-            <div className="min-w-40 flex-1">
-              <p className={`font-medium ${s.active ? "text-[var(--text)]" : "text-[var(--dim)] line-through"}`}>
-                {s.name}
-              </p>
-              <p className="text-xs text-[var(--dim)]">
-                {catLabel(s.category)} · {t("sub.renews", { date: fmtDate(s.nextRenewalDate), label: dueLabel(s.nextRenewalDate).toLowerCase() })}
-              </p>
-            </div>
-            <p className="font-display text-[17px] font-bold tracking-tight text-[var(--text)]">
-              {fmt(s.amountCents)}
-              <span className="text-xs font-medium text-[var(--dim)]">
-                /{s.cycle === "monthly" ? t("sub.perMo") : s.cycle === "yearly" ? t("sub.perYr") : t("sub.perWk")}
-              </span>
-            </p>
-            <button
-              type="button"
-              className={btnGhost}
-              aria-label={t("sub.toggleAria", { action: s.active ? t("sub.pause") : t("sub.resume"), name: s.name })}
-              onClick={() =>
-                update.mutate({
-                  id: s.id,
-                  name: s.name,
-                  amountCents: s.amountCents,
-                  cycle: s.cycle as "weekly" | "monthly" | "yearly",
-                  nextRenewalDate: s.nextRenewalDate,
-                  category: s.category,
-                  active: !s.active,
-                })
-              }
-            >
-              {s.active ? t("sub.pause") : t("sub.resume")}
-            </button>
-            <button
-              type="button"
-              className={btnGhost}
-              aria-label={t("sub.removeAria", { name: s.name })}
-              onClick={() => remove.mutate(s.id)}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-4 grid gap-3 border-t border-black/5 dark:border-white/10 pt-4 sm:grid-cols-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setError(null);
-          if (!name.trim()) {
-            setError(t("sub.errName"));
-            return;
-          }
-          if (parseEurToCents(amount) == null) {
-            setError(t("sub.errAmount"));
-            return;
-          }
-          add.mutate();
-        }}
-      >
-        <Field label={t("sub.name")}>
-          <input aria-label={t("sub.nameAria")} {...FIELDS.addSubscription.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("sub.phName")} />
-        </Field>
-        <Field label={t("sub.amount")}>
-          <input aria-label={t("sub.amountAria")} className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="12.99" />
-        </Field>
-        <div>
-          <label htmlFor="sub-cycle" className={labelCls}>
-            {t("sub.cycle")}
-          </label>
-          <select id="sub-cycle" className={inputCls} value={cycle} onChange={(e) => setCycle(e.target.value as typeof cycle)}>
-            <option value="weekly">{t("sub.cycleWeekly")}</option>
-            <option value="monthly">{t("sub.cycleMonthly")}</option>
-            <option value="yearly">{t("sub.cycleYearly")}</option>
-          </select>
-        </div>
-        <Field label={t("sub.nextRenewal")}>
-          <input aria-label={t("sub.renewalAria")} type="date" className={inputCls} value={renewal} onChange={(e) => setRenewal(e.target.value)} />
-        </Field>
-        <CategorySelect id="sub-cat" label={t("wish.category")} value={category} onChange={setCategory} />
-        <div className="flex items-end">
-          <button type="submit" className={btnPrimary} disabled={add.isPending}>
-            <Plus className="h-4 w-4" aria-hidden /> {t("sub.add")}
-          </button>
-        </div>
-        <div className="sm:col-span-2">
-          <FormError message={error} />
-        </div>
-      </form>
-    </section>
-  );
-}
-
-function ExpensesPanel({ money, loading }: { money?: Money; loading: boolean }) {
-  const queryClient = useQueryClient();
-  const [label, setLabel] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Other");
-  const [date, setDate] = useState(todayStr());
-  const [error, setError] = useState<string | null>(null);
-
-  const add = useMutation({
-    mutationFn: async () =>
-      api.addExpense({
-        label: label.trim(),
-        amountCents: parseEurToCents(amount) ?? 0,
-        category,
-        date,
-      }),
-    onSuccess: () => {
-      setLabel("");
-      setAmount("");
-      queryClient.invalidateQueries();
-    },
-    onError: (e) => setError(e instanceof Error ? e.message : t("exp.errAdd")),
-  });
-  const remove = useMutation({
-    mutationFn: (id: number) => api.deleteExpense({ id }),
-    onSuccess: () => queryClient.invalidateQueries(),
-  });
-
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-5">
-      <h2 className="flex items-center gap-2 font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
-        <HandCoins className="h-5 w-5 text-[var(--accent)]" aria-hidden />
-        {t("exp.title")}
-      </h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">
-        {t("exp.intro")}
-      </p>
-      {loading && <p className="mt-2 text-sm text-[var(--dim)]">{t("common.loading")}</p>}
-      {money && money.expenses.length === 0 && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{t("exp.empty")}</p>
-      )}
-      <ul className="mt-3 divide-y divide-black/5 dark:divide-white/10">
-        {money?.expenses.map((e) => (
-          <li key={e.id} className="flex items-center gap-3 py-2.5">
-            <div className="flex-1">
-              <p className="text-sm font-medium text-[var(--text)]">{e.label}</p>
-              <p className="text-xs text-[var(--dim)]">
-                {catLabel(e.category)} · {fmtDate(e.date)}
-              </p>
-            </div>
-            <p className="text-sm font-semibold text-[var(--text)]">{fmt(e.amountCents)}</p>
-            <button
-              type="button"
-              className={btnGhost}
-              aria-label={t("exp.deleteAria", { label: e.label })}
-              onClick={() => remove.mutate(e.id)}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <form
-        className="mt-4 grid gap-3 border-t border-black/5 dark:border-white/10 pt-4 sm:grid-cols-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setError(null);
-          if (!label.trim()) {
-            setError(t("exp.errWhat"));
-            return;
-          }
-          if (parseEurToCents(amount) == null) {
-            setError(t("exp.errAmount"));
-            return;
-          }
-          add.mutate();
-        }}
-      >
-        <Field label={t("exp.label")}>
-          <input aria-label={t("exp.labelAria")} {...FIELDS.addExpense.label} className={inputCls} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t("exp.phLabel")} />
-        </Field>
-        <Field label={t("exp.amount")}>
-          <input aria-label={t("exp.amountAria")} className={inputCls} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="45" />
-        </Field>
-        <CategorySelect id="exp-cat" label={t("wish.category")} value={category} onChange={setCategory} />
-        <Field label={t("exp.date")}>
-          <input aria-label={t("exp.dateAria")} type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
-        <div className="sm:col-span-2">
-          <FormError message={error} />
-          <button type="submit" className={btnPrimary} disabled={add.isPending}>
-            <Plus className="h-4 w-4" aria-hidden /> {t("exp.log")}
-          </button>
-        </div>
-      </form>
-    </section>
-  );
-}
-
 // --------------------------------------------------------------------- Lists
 function ListsView() {
   useLang();
@@ -3987,7 +3660,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
 }
 
 // ---------------------------------------------------------------------- Home
-type Tab = "home" | "chat" | "deals" | "wishlist" | "library" | "sell" | "money" | "loyalty" | "lists" | "plan" | "profile" | "connections" | "premium" | "info";
+type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "sell" | "lists" | "plan" | "profile" | "admin" | "premium" | "info";
 type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
 
 const HERO_PRODUCTS = [
@@ -4224,7 +3897,7 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <p className="owlget-logo font-display flex items-center gap-1.5 text-[17px] tracking-tight sm:text-[21px]"><OwlMark size={18} beak="#b8e62e" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
               <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ff9d87] font-display text-[11px] font-black text-black sm:h-7 sm:w-7 sm:text-[12px]">O</span>
             </div>
-            <p className="font-display mt-2.5 text-[16px] font-extrabold leading-tight sm:mt-3 sm:text-[19px]">{t("home.greeting")},<br />Omar</p>
+            <p className="font-display mt-2.5 text-[16px] font-extrabold leading-tight sm:mt-3 sm:text-[19px]">{t("home.greeting")}</p>
             <div className="mt-2.5 rounded-[18px] bg-[#e3d7ff] p-3 sm:mt-3 sm:rounded-[20px] sm:p-3.5">
               <p className="text-[12px] font-semibold sm:text-[13px]">{t("hero.youSaved")}</p>
               <p className="font-display text-[21px] font-black leading-none sm:text-[26px]">
@@ -4256,14 +3929,15 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
             <div aria-hidden className="mt-3 flex items-center justify-around border-t border-black/5 pt-2 text-black/30 sm:mt-4 sm:pt-2.5">
               <Home className="h-[18px] w-[18px] text-black sm:h-5 sm:w-5" />
               <Tag className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+              <MessagesSquare className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
               <LibraryBig className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-              <Wallet className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
             </div>
           </div>
         </IPhoneFrame>
         </div>
       </div>
       <span className="absolute -right-2 -top-2 z-10 rotate-6 rounded-2xl bg-[#ff8fb2] px-2.5 py-1 font-display text-[17px] font-black text-black shadow-lg sm:-right-4 sm:-top-3 sm:px-3 sm:py-1.5 sm:text-[22px]">-18%</span>
+      <p className="relative mt-3 text-center text-[11px] font-bold uppercase tracking-wider text-[var(--hero-sub)]">{t("home.exampleShort", { date: fmtDate("2026-12-09") })}</p>
     </div>
   );
 }
@@ -4276,18 +3950,21 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
   useLang();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const conns = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
+  const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const [dismissed, setDismissed] = useState(() => {
     try { return window.localStorage.getItem("modo-onboarding-dismissed") === "1"; } catch { return false; }
   });
   if (dismissed || !dash.data) return null;
   const anyKey = (conns.data?.providers ?? []).some((p) => p.connected);
-  const items: { label: string; optional?: boolean; done: boolean; action: () => void }[] = [
-    { label: t("onboard.key"), optional: true, done: anyKey, action: () => go("connections") },
+  const items: { label: string; optional?: boolean; ownerOnly?: boolean; done: boolean; action: () => void }[] = [
+    // Connecting the owner's AI keys is an owner-admin step, never a
+    // customer onboarding step.
+    { label: t("onboard.key"), optional: true, ownerOnly: true, done: anyKey, action: () => go("admin") },
     { label: t("onboard.deal"), done: dash.data.dealCount > 0, action: () => ask("") },
     { label: t("onboard.track"), done: dash.data.wishlistCount > 0, action: () => go("wishlist") },
     { label: t("onboard.receipt"), done: dash.data.ownedCount > 0, action: () => go("deals") },
     { label: t("onboard.country"), done: profile.country.trim() !== "", action: () => go("profile") },
-  ];
+  ].filter((i) => !i.ownerOnly || accessQ.data?.isOwner !== false);
   const doneCount = items.filter((i) => i.done).length;
   if (doneCount === items.length) return null;
   return (
@@ -4644,6 +4321,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
           <div className="min-w-0">
             <h2 className="font-display max-w-md text-[30px] font-black leading-[1.02] tracking-tight text-[var(--text)] sm:text-5xl">{t("swipe.title")}</h2>
             <p className="mt-3 max-w-md text-[16px] leading-relaxed text-[var(--dim)]">{t("swipe.sub")}</p>
+            <p className="mt-2 max-w-md text-[13px] font-medium text-[var(--dim)]">{t("home.exampleChecked", { date: fmtDate("2026-12-09") })}</p>
           </div>
           <div className="flex items-center gap-2">
             {streak > 0 && (
@@ -5734,10 +5412,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         return `${t("chat.ans.soonest", { name: next.name, date: fmtDate(next.warrantyEndDate), label: dueLabel(next.warrantyEndDate!).toLowerCase() })} ${withW.length > 1 ? t("chat.ans.warrantiesTotal", { n: String(withW.length) }) : ""}`.trim();
       }
       if (topic === "money" || topic === "savings") {
+        // Money questions answer with what Owlget actually saved the
+        // user (deals, negotiations, price protection, resale) — the
+        // generic budget/subscription tracking was removed.
         const d = await api.getDashboard({});
-        if (topic === "savings") return t("chat.ans.savings", { amount: fmt(d.totalSavedCents), deals: d.boughtDealCount > 1 ? t("chat.ans.savingsDeals", { n: String(d.boughtDealCount) }) : d.boughtDealCount === 1 ? t("chat.ans.savingsDealOne") : "" });
-        const moneyVars = { spent: fmt(d.monthSpendCents), budgetPart: d.monthlyBudgetCents != null ? t("chat.ans.moneyBudget", { budget: fmt(d.monthlyBudgetCents) }) : t("chat.ans.moneyNoBudget"), subs: fmt(d.subscriptionMonthlyCents), n: String(d.activeSubscriptions) };
-        return d.activeSubscriptions === 1 ? t("chat.ans.moneyOne", moneyVars) : t("chat.ans.money", moneyVars);
+        return t("chat.ans.savings", { amount: fmt(d.totalSavedCents), deals: d.boughtDealCount > 1 ? t("chat.ans.savingsDeals", { n: String(d.boughtDealCount) }) : d.boughtDealCount === 1 ? t("chat.ans.savingsDealOne") : "" });
       }
       if (topic === "reminders") {
         const { reminders } = await api.listReminders({});
@@ -5908,6 +5587,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const mediaStartRef = useRef(0);
   const [transcribing, setTranscribing] = useState(false);
   const aiConnChat = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
+  const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const groqConnected = aiConnChat.data?.providers.find((p) => p.id === "groq")?.connected === true;
 
   // Voice input via Groq Whisper when connected: record with
@@ -6050,9 +5730,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                     ? aiConnChat.data.providers.map((p) => `${p.id === "gemini" ? t("chat.aiGemini") : p.id === "google_tts" ? t("chat.aiChirp") : p.id === "groq" ? "Groq" : "Tavily"}: ${p.connected ? t("chat.aiConnected") : t("chat.aiNotConnected")}`).join(" · ")
                     : t("chat.aiChecking")}
                 </p>
-                <button type="button" onClick={() => go("connections")} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)]">
-                  <Sparkles className="h-4 w-4" aria-hidden /> {t("chat.aiManage")}
-                </button>
+                {accessQ.data?.isOwner && (
+                  <button type="button" onClick={() => go("admin")} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)]">
+                    <Sparkles className="h-4 w-4" aria-hidden /> {t("chat.aiManage")}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -7192,8 +6874,62 @@ function OAuthSetupSection() {
 
 // The separate AI connections page: every API key, usage meter and
 // sign-in setup lives here — Profile stays clean.
-function AiConnectionsPage({ go }: { go: (t: Tab) => void }) {
+// ------------------------------------------------------------- Owner admin
+// Everything operational lives here and ONLY here: the owner's API
+// keys, the autopilot controls, the business roadmap, data export /
+// price cleanup and owner stats. The server owner-gates these
+// actions already; the panel itself shows a signed-in non-owner
+// nothing but an honest notice, and no customer-facing navigation
+// links here — the only doors are the owner rows in Profile and the
+// header menu, both rendered for the owner only.
+function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: Profile; onProfile: (p: Profile) => void }) {
   useLang();
+  const queryClient = useQueryClient();
+  const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
+  const dashQ = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
+  const wlQ = useQuery({ queryKey: ["premium-waitlist"], queryFn: () => api.getPremiumWaitlist({}) });
+  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
+  const exportData = useMutation({
+    mutationFn: () => api.exportMyData({}),
+    onSuccess: (r) => {
+      const blob = new Blob([r.json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "owlget-my-data.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setExportMsg(t("data.done"));
+    },
+    onError: () => setExportMsg(t("data.failed")),
+  });
+  const purge = useMutation({
+    mutationFn: () => api.purgeImplausiblePrices({}),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries();
+      setPurgeMsg(r.offersRemoved > 0 || r.wishlistCleared > 0
+        ? t("data.purgeDone", { reports: String(r.reportsScanned), removed: String(r.offersRemoved), fixed: String(r.reportsFixed), wish: String(r.wishlistCleared) })
+        : t("data.purgeNone", { reports: String(r.reportsScanned) }));
+    },
+    onError: (e) => setPurgeMsg(e instanceof Error ? e.message : t("data.failed")),
+  });
+
+  if (accessQ.data && !accessQ.data.isOwner) {
+    return (
+      <div className="mx-auto grid w-full max-w-2xl gap-4">
+        <button type="button" onClick={() => go("profile")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("conn.back")}>
+          <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("conn.back")}
+        </button>
+        <section className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
+          <h2 className="font-display flex items-center gap-2 text-2xl font-black tracking-tight text-[var(--text)]"><ShieldCheck className="h-6 w-6" aria-hidden /> {t("admin.title")}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-[var(--dim)]">{t("admin.only")}</p>
+        </section>
+      </div>
+    );
+  }
+
+  const d = dashQ.data;
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-4">
       <button type="button" onClick={() => go("profile")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("conn.back")}>
@@ -7204,11 +6940,57 @@ function AiConnectionsPage({ go }: { go: (t: Tab) => void }) {
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative flex items-center gap-3.5">
           <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Plug className="h-6 w-6" aria-hidden /></span>
-          <h2 className="font-display text-3xl font-black tracking-tight">{t("nav.connections")}</h2>
+          <h2 className="font-display text-3xl font-black tracking-tight">{t("admin.title")}</h2>
         </div>
+        {d && (
+          <div className="relative mt-4 flex flex-wrap gap-2 text-xs font-bold">
+            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statSaved")}: {fmt(d.totalSavedCents)}</span>
+            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statDeals")}: {d.dealCount}</span>
+            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statOwned")}: {d.ownedCount}</span>
+            {wlQ.data && wlQ.data.count > 0 && <span className="rounded-full bg-[#cdf463] px-3 py-1.5 text-black">{t("premium.count", { n: String(wlQ.data.count) })}</span>}
+          </div>
+        )}
       </div>
+
       <AiConnections />
       <OAuthSetupSection />
+
+      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auto.title")}</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("auto.intro")}</p>
+        <div className="mt-3 grid gap-2">
+          <Toggle label={t("auto.master")} hint={t("auto.masterHint")} checked={profile.autopilot} onChange={(v) => onProfile({ ...profile, autopilot: v })} />
+          {profile.autopilot && (
+            <>
+              <Toggle label={t("auto.priceChecks")} hint={t("auto.priceChecksHint")} checked={profile.autoPriceChecks} onChange={(v) => onProfile({ ...profile, autoPriceChecks: v })} />
+              <Toggle label={t("auto.negotiation")} hint={t("auto.negotiationHint")} checked={profile.autoNegotiation} onChange={(v) => onProfile({ ...profile, autoNegotiation: v })} />
+              <Toggle label={t("auto.protection")} hint={t("auto.protectionHint")} checked={profile.autoProtection} onChange={(v) => onProfile({ ...profile, autoProtection: v })} />
+              <Toggle label={t("auto.receipts")} hint={t("auto.receiptsHint")} checked={profile.autoReceipts} onChange={(v) => onProfile({ ...profile, autoReceipts: v })} />
+              <Toggle label={t("auto.reminders")} hint={t("auto.remindersHint")} checked={profile.autoReminders} onChange={(v) => onProfile({ ...profile, autoReminders: v })} />
+              <Toggle label={t("auto.dealRefresh")} hint={t("auto.dealRefreshHint")} checked={profile.autoDealRefresh} onChange={(v) => onProfile({ ...profile, autoDealRefresh: v })} />
+            </>
+          )}
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{t("auto.limits")}</p>
+      </section>
+
+      <RoadmapView />
+
+      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Download className="h-5 w-5" aria-hidden /> {t("data.title")}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("data.body")}</p>
+        <button type="button" className={`${btnGhost} mt-3`} onClick={() => exportData.mutate()} disabled={exportData.isPending}>
+          <Download className="h-4 w-4" aria-hidden /> {exportData.isPending ? t("data.exporting") : t("data.export")}
+        </button>
+        {exportMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{exportMsg}</p>}
+        <div className="mt-5 border-t border-[var(--border)] pt-4">
+          <p className="text-sm leading-relaxed text-[var(--dim)]">{t("data.purgeBody")}</p>
+          <button type="button" className={`${btnGhost} mt-3`} onClick={() => purge.mutate()} disabled={purge.isPending}>
+            <Sparkles className="h-4 w-4" aria-hidden /> {purge.isPending ? t("data.purging") : t("data.purge")}
+          </button>
+          {purgeMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{purgeMsg}</p>}
+        </div>
+      </section>
     </div>
   );
 }
@@ -7592,36 +7374,10 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     onSuccess: () => { queryClient.invalidateQueries(); onSaved({ ...DEFAULT_PROFILE, theme: form.theme }); setConfirmReset(false); setMsg(t("profile.deletedAll")); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("profile.errDelete")),
   });
-  const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const exportData = useMutation({
-    mutationFn: () => api.exportMyData({}),
-    onSuccess: (r) => {
-      const blob = new Blob([r.json], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "owlget-my-data.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setExportMsg(t("data.done"));
-    },
-    onError: () => setExportMsg(t("data.failed")),
-  });
-  const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
-  const purge = useMutation({
-    mutationFn: () => api.purgeImplausiblePrices({}),
-    onSuccess: (r) => {
-      queryClient.invalidateQueries();
-      setPurgeMsg(r.offersRemoved > 0 || r.wishlistCleared > 0
-        ? t("data.purgeDone", { reports: String(r.reportsScanned), removed: String(r.offersRemoved), fixed: String(r.reportsFixed), wish: String(r.wishlistCleared) })
-        : t("data.purgeNone", { reports: String(r.reportsScanned) }));
-    },
-    onError: (e) => setPurgeMsg(e instanceof Error ? e.message : t("data.failed")),
-  });
 
   const initial = (form.name.trim() || "O").charAt(0).toUpperCase();
 
-  const [screen, setScreen] = useState<"hub" | "edit" | "roadmap">("hub");
+  const [screen, setScreen] = useState<"hub" | "edit">("hub");
   const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const dashQ = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const loyQ = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
@@ -7629,15 +7385,6 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
   const ownedQ = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
   const dealsQ = useQuery({ queryKey: ["deals"], queryFn: () => api.listDealRequests({}) });
   const threadsQ = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}) });
-  const extrasQ = useQuery({ queryKey: ["money-extras"], queryFn: () => api.listMoneyExtras({}) });
-  if (screen === "roadmap") {
-    return (
-      <div className="grid gap-4">
-        <div><button type="button" className={btnGhost} onClick={() => setScreen("hub")}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("prof.back")}</button></div>
-        <RoadmapView />
-      </div>
-    );
-  }
   if (screen === "hub") {
     const d = dashQ.data;
     const hour = new Date().getHours();
@@ -7658,10 +7405,6 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     const drops = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
     const watching = (ownedQ.data?.items ?? []).filter((o) => o.protectionStatus === "watching" || o.protectionStatus === "drop_found").length;
     const unread = (threadsQ.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
-    const goal = extrasQ.data?.goals[0];
-    const budget = d?.monthlyBudgetCents ?? null;
-    const spendPct = budget != null && budget > 0 ? Math.min(1, (d?.monthSpendCents ?? 0) / budget) : 0;
-    const ringC = 2 * Math.PI * 26;
     const quick: { label: string; icon: ReactNode; action: () => void; bg: string }[] = [
       { label: t("prof.qaAsk"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, action: () => ask(""), bg: "bg-[#cdf463]" },
       { label: t("prof.qaScan"), icon: <Camera className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#e3d7ff]" },
@@ -7671,10 +7414,8 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     const liveCards: { label: string; value: string; sub: string; icon: ReactNode; bg: string; action: () => void; badge?: string }[] = [
       { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]", action: () => go("wishlist") },
       { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), sub: t("prof.watchingN", { n: String(watching) }), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]", action: () => go("library") },
-      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("deals"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
-      { label: t("wid.loyalty"), value: loyQ.data ? fmt(loyQ.data.totalPointsValueCents) : "—", sub: t("loy.title"), icon: <Plane className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("loyalty") },
-      { label: t("wid.gift"), value: loyQ.data ? fmt(loyQ.data.giftTotalCents) : "—", sub: t("gift.title"), icon: <Gift className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]", action: () => go("loyalty") },
-      { label: t("wid.streak"), value: goal ? `${Math.min(100, Math.round((goal.savedCents / Math.max(1, goal.targetCents)) * 100))}%` : "—", sub: goal ? `${goal.name} · ${t("prof.goalOf", { saved: fmt(goal.savedCents), target: fmt(goal.targetCents) })}` : t("wid.teach.generic"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]", action: () => go("money") },
+      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("messages"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
+      { label: t("wid.gift"), value: loyQ.data ? fmt(loyQ.data.giftTotalCents) : "—", sub: t("gift.title"), icon: <Gift className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]", action: () => go("library") },
     ];
     type Act = { icon: ReactNode; title: string; sub: string; at: number; action: () => void };
     const acts: Act[] = [
@@ -7684,13 +7425,11 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     ].sort((a, b) => b.at - a.at).slice(0, 6);
     const rows: { label: string; icon: ReactNode; action: () => void; bg: string }[] = [
       { label: t("prof.edit"), icon: <Pencil className="h-5 w-5" aria-hidden />, action: () => setScreen("edit"), bg: "bg-[#e3d7ff]" },
-      { label: t("prof.loyalty"), icon: <Plane className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#d3ecff]" },
-      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#fdeeda]" },
-      { label: t("prof.card"), icon: <CreditCard className="h-5 w-5" aria-hidden />, action: () => go("loyalty"), bg: "bg-[#cdf463]" },
-      // The roadmap is the owner's private business tool: it is only
-      // offered to the owner (anonymous owner session or owner account).
-      ...(accessQ.data && accessQ.data.signedIn && !accessQ.data.isOwner ? [] : [{ label: t("prof.roadmap"), icon: <MapIcon className="h-5 w-5" aria-hidden />, action: () => setScreen("roadmap"), bg: "bg-[#ffd9e8]" }]),
-      { label: t("prof.connectionsRow"), icon: <Plug className="h-5 w-5" aria-hidden />, action: () => go("connections"), bg: "bg-[#ffb59d]" },
+      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("library"), bg: "bg-[#fdeeda]" },
+      // Owner admin (API keys, autopilot controls, roadmap, export
+      // and stats) is offered to the owner only — a signed-in
+      // customer never sees this row or the panel behind it.
+      ...(accessQ.data?.isOwner ? [{ label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" }] : []),
       { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[#ffe9a8]" },
     ];
     return (
@@ -7756,30 +7495,6 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Budget ring + subscriptions */}
-        <div className="grid grid-cols-2 gap-3">
-          <button type="button" onClick={() => go("money")} aria-label={t("wid.budget")} className="flex items-center gap-3 rounded-[24px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-card)] transition-transform active:scale-[0.98]">
-            <span className="relative h-16 w-16 shrink-0">
-              <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90" aria-hidden="true">
-                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--surface-2)" strokeWidth="7" />
-                <circle cx="32" cy="32" r="26" fill="none" stroke="#7cb518" strokeWidth="7" strokeLinecap="round" strokeDasharray={ringC} strokeDashoffset={ringC * (1 - spendPct)} className="transition-all duration-700" />
-              </svg>
-              <span className="absolute inset-0 flex items-center justify-center font-display text-sm font-black text-[var(--text)]">{Math.round(spendPct * 100)}%</span>
-            </span>
-            <span className="min-w-0">
-              <span className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("wid.budget")}</span>
-              <span className="font-display block truncate text-lg font-black text-[var(--text)]">{fmt(d?.monthSpendCents ?? 0)}</span>
-              <span className="line-clamp-2 block text-xs text-[var(--dim)]">{budget != null ? t("prof.budgetLeft", { amount: fmt(Math.max(0, budget - (d?.monthSpendCents ?? 0))), total: fmt(budget) }) : t("prof.noBudget")}</span>
-            </span>
-          </button>
-          <button type="button" onClick={() => go("money")} aria-label={t("wid.subs")} className="rounded-[24px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-card)] transition-transform active:scale-[0.98]">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]"><Wallet className="h-5 w-5" aria-hidden /></span>
-            <span className="mt-2.5 block text-[11px] font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("wid.subs")}</span>
-            <span className="font-display block truncate text-lg font-black text-[var(--text)]">{fmt(d?.subscriptionMonthlyCents ?? 0)}<span className="text-xs font-bold text-[var(--dim)]">/mo</span></span>
-            <span className="block text-xs text-[var(--dim)]">{d?.activeSubscriptions ?? 0} × {t("wid.subs")}</span>
-          </button>
         </div>
 
         {/* Recent activity */}
@@ -7848,7 +7563,6 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
               onChange={(l) => { setForm({ ...form, language: localeOf(l) }); onLanguage?.(localeOf(l)); }}
             />
           </div>
-          <Field label={t("profile.budgetGoal")}><input aria-label={t("profile.budgetAria")} className={inputCls} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="e.g. 1200" /></Field>
         </div>
         <AvatarPicker value={form.avatar} onChange={(a) => setForm({ ...form, avatar: a })} initial={initial} />
         <div>
@@ -7877,35 +7591,11 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         </div>
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("profile.voice")}</h3>
         <VoiceSettings prefs={{ voiceOn: form.voiceOn, voiceRate: form.voiceRate }} onChange={(p) => setForm({ ...form, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} />
-        <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("auto.title")}</h3>
-        <p className="-mt-2 text-sm text-[var(--dim)]">{t("auto.intro")}</p>
-        <div className="grid gap-2">
-          <Toggle label={t("auto.master")} hint={t("auto.masterHint")} checked={form.autopilot} onChange={(v) => setForm({ ...form, autopilot: v })} />
-          {form.autopilot && (
-            <>
-              <Toggle label={t("auto.priceChecks")} hint={t("auto.priceChecksHint")} checked={form.autoPriceChecks} onChange={(v) => setForm({ ...form, autoPriceChecks: v })} />
-              <Toggle label={t("auto.negotiation")} hint={t("auto.negotiationHint")} checked={form.autoNegotiation} onChange={(v) => setForm({ ...form, autoNegotiation: v })} />
-              <Toggle label={t("auto.protection")} hint={t("auto.protectionHint")} checked={form.autoProtection} onChange={(v) => setForm({ ...form, autoProtection: v })} />
-              <Toggle label={t("auto.receipts")} hint={t("auto.receiptsHint")} checked={form.autoReceipts} onChange={(v) => setForm({ ...form, autoReceipts: v })} />
-              <Toggle label={t("auto.reminders")} hint={t("auto.remindersHint")} checked={form.autoReminders} onChange={(v) => setForm({ ...form, autoReminders: v })} />
-              <Toggle label={t("auto.dealRefresh")} hint={t("auto.dealRefreshHint")} checked={form.autoDealRefresh} onChange={(v) => setForm({ ...form, autoDealRefresh: v })} />
-            </>
-          )}
-        </div>
-        <p className="text-xs leading-relaxed text-[var(--dim)]">{t("auto.limits")}</p>
         {msg && <p role="status" className="text-sm font-medium text-[var(--text)]">{msg}</p>}
         <div><button type="submit" className={btnPrimary} disabled={save.isPending}>{save.isPending ? t("profile.saving") : t("profile.save")}</button></div>
       </form>
 
       <section className="grid gap-2 rounded-[28px] bg-[var(--surface)] p-3 shadow-[var(--shadow-card)]">
-        <button type="button" onClick={() => go("connections")} className="flex min-h-14 items-center gap-3 rounded-[20px] px-3 text-left transition-colors hover:bg-[var(--surface-2)]">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]"><Sparkles className="h-5 w-5" aria-hidden /></span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-[var(--text)]">{t("nav.connections")}</span>
-            <span className="block truncate text-xs text-[var(--dim)]">{t("profile.connHint")}</span>
-          </span>
-          <ChevronRight className="h-5 w-5 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
-        </button>
         <button type="button" onClick={() => go("premium")} className="flex min-h-14 items-center gap-3 rounded-[20px] px-3 text-left transition-colors hover:bg-[var(--surface-2)]">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><Crown className="h-5 w-5" aria-hidden /></span>
           <span className="min-w-0 flex-1">
@@ -7916,21 +7606,6 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         </button>
       </section>
 
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Download className="h-5 w-5" aria-hidden /> {t("data.title")}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("data.body")}</p>
-        <button type="button" className={`${btnGhost} mt-3`} onClick={() => exportData.mutate()} disabled={exportData.isPending}>
-          <Download className="h-4 w-4" aria-hidden /> {exportData.isPending ? t("data.exporting") : t("data.export")}
-        </button>
-        {exportMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{exportMsg}</p>}
-        <div className="mt-5 border-t border-[var(--border)] pt-4">
-          <p className="text-sm leading-relaxed text-[var(--dim)]">{t("data.purgeBody")}</p>
-          <button type="button" className={`${btnGhost} mt-3`} onClick={() => purge.mutate()} disabled={purge.isPending}>
-            <Sparkles className="h-4 w-4" aria-hidden /> {purge.isPending ? t("data.purging") : t("data.purge")}
-          </button>
-          {purgeMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{purgeMsg}</p>}
-        </div>
-      </section>
 
       <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--danger)]"><Trash2 className="h-5 w-5" aria-hidden /> {t("profile.deleteTitle")}</h3>
@@ -7947,6 +7622,8 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     </div>
   );
 }
+
+
 
 // ----------------------------------------------------------------------- Info
 // Info-page copy lives in the i18n dictionary (info.<page>.title /
@@ -7996,7 +7673,7 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
             <button type="button" className={btnPrimary} onClick={() => go("deals")}>{t("feat.compare.t")}</button>
             <button type="button" className={btnGhost} onClick={() => go("wishlist")}>{t("feat.track.t")}</button>
             <button type="button" className={btnGhost} onClick={() => go("library")}>{t("feat.products.t")}</button>
-            <button type="button" className={btnGhost} onClick={() => go("money")}>{t("feat.money.t")}</button>
+            <button type="button" className={btnGhost} onClick={() => go("sell")}>{t("sec.sell")}</button>
             <button type="button" className={btnGhost} onClick={() => go("lists")}>{t("feat.together.t")}</button>
             <button type="button" className={btnGhost} onClick={() => ask("")}>{t("chat.title")}</button>
           </div>
@@ -8015,10 +7692,9 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
     { id: "home", label: t("nav.home"), icon: <Home className="h-4 w-4" aria-hidden /> },
     { id: "chat", label: t("nav.chat"), icon: <MessageCircle className="h-4 w-4" aria-hidden /> },
     { id: "deals", label: t("sec.shop"), icon: <Bot className="h-4 w-4" aria-hidden /> },
+    { id: "messages", label: t("shop.tab.hub"), icon: <MessagesSquare className="h-4 w-4" aria-hidden /> },
     { id: "library", label: t("sec.own"), icon: <LibraryBig className="h-4 w-4" aria-hidden /> },
     { id: "sell", label: t("sec.sell"), icon: <Tag className="h-4 w-4" aria-hidden /> },
-    { id: "money", label: t("sec.money"), icon: <Wallet className="h-4 w-4" aria-hidden /> },
-    { id: "loyalty", label: t("sec.loyalty"), icon: <Plane className="h-4 w-4" aria-hidden /> },
     { id: "lists", label: t("sec.together"), icon: <ListChecks className="h-4 w-4" aria-hidden /> },
     { id: "plan", label: t("nav.plan"), icon: <MapIcon className="h-4 w-4" aria-hidden /> },
     { id: "profile", label: t("nav.profile"), icon: <User className="h-4 w-4" aria-hidden /> },
@@ -8031,10 +7707,9 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
 // between sections feels like walking through one colourful app.
 export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
   deals: "bg-[#cdf463] text-black",
+  messages: "bg-[#d3ecff] text-black",
   library: "bg-[#e3d7ff] text-black",
   sell: "bg-[#ffb3c7] text-black",
-  money: "bg-[#7cb518] text-white",
-  loyalty: "bg-[#ff9d87] text-black",
   lists: "bg-[#ffb3c7] text-black",
 };
 
@@ -8561,9 +8236,9 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
   );
 }
 
-function ShopView({ go }: { go: (t: Tab) => void }) {
+function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: string }) {
   useLang();
-  const [sub, setSub] = useState("deals");
+  const [sub, setSub] = useState(start);
   const shopTabs = [
     { id: "deals", label: t("shop.tab.deals"), icon: <Tag className="h-3.5 w-3.5" aria-hidden /> },
     { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-3.5 w-3.5" aria-hidden /> },
@@ -8691,7 +8366,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         ask={ask}
         chips={[
           { label: t("sell.chipList"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => document.getElementById("sell-create")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
-          { label: t("sell.chipMessages"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden />, onClick: () => go("deals") },
+          { label: t("sell.chipMessages"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden />, onClick: () => go("messages") },
         ]}
       />
 
@@ -8994,401 +8669,6 @@ function ConnectedAccounts() {
   );
 }
 
-// ---------------------------------------------------------- Money section
-function MoneySection({ dashboard, ask }: { dashboard?: ApiResponse<typeof api, "getDashboard">; ask: (text: string) => void }) {
-  useLang();
-  // Decluttered on purpose: Owlget is about buying smarter, not
-  // budgeting depth. The overview (spending, subscriptions, savings)
-  // is the page; installment plans, contracts and savings goals are
-  // still here, one tap down under "More money tools".
-  const [toolsOpen, setToolsOpen] = useState(false);
-  return (
-    <div className="grid gap-4">
-      <SectionHero
-        badge={t("sec.money")}
-        title={t("feat.money.t")}
-        sub={t("feat.money.c")}
-        gradient="bg-gradient-to-br from-[#cdf463] via-[#b8e62e] to-[#7cb518]"
-        darkText
-        icon={<PiggyBank className="h-6 w-6" aria-hidden />}
-        ask={ask}
-      >
-        {dashboard && dashboard.totalSavedCents > 0 && (
-          <p className="hero-in mt-4 inline-flex items-center gap-2 rounded-full bg-[#171321] px-4 py-2 text-sm font-bold text-white shadow-lg" style={{ "--hero-delay": "270ms" } as CSSProperties}>
-            <HandCoins className="h-4 w-4 text-[#cdf463]" aria-hidden /> {t("money.totalSaved")}: <CountUpMoney cents={dashboard.totalSavedCents} />
-          </p>
-        )}
-      </SectionHero>
-      <MoneyView dashboard={dashboard} />
-      <RemindersSection />
-      <button type="button" onClick={() => setToolsOpen((o) => !o)} aria-expanded={toolsOpen} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--surface)] px-5 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
-        <Wallet className="h-4 w-4" aria-hidden /> {t("money.moreTools")} <ChevronDown className={`h-4 w-4 transition-transform ${toolsOpen ? "rotate-180" : ""}`} aria-hidden />
-      </button>
-      {toolsOpen && (
-        <div className="grid gap-4">
-          <PlansPanel />
-          <ContractsPanel />
-          <GoalsPanel />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PlansPanel() {
-  useLang();
-  const queryClient = useQueryClient();
-  const data = useQuery({ queryKey: ["money-extras"], queryFn: () => api.listMoneyExtras({}) });
-  const [name, setName] = useState(""); const [retailer, setRetailer] = useState(""); const [monthly, setMonthly] = useState("");
-  const [term, setTerm] = useState("12"); const [paid, setPaid] = useState("0"); const [start, setStart] = useState(todayStr());
-  const [err, setErr] = useState<string | null>(null);
-  const save = useMutation({
-    mutationFn: async () => api.saveInstallmentPlan({ name: name.trim(), ...(retailer.trim() ? { retailer: retailer.trim() } : {}), monthlyCents: parseEurToCents(monthly) ?? 0, termMonths: Number(term) || 12, paidMonths: Number(paid) || 0, startDate: start }),
-    onSuccess: () => { setName(""); setMonthly(""); queryClient.invalidateQueries({ queryKey: ["money-extras"] }); },
-    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
-  });
-  const del = useMutation({ mutationFn: async (id: number) => api.deleteInstallmentPlan({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["money-extras"] }) });
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-      <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("plans.title")}</h3>
-      {data.data && data.data.plans.length > 0 && <p className="mt-1 text-sm font-bold text-[var(--text)]">{t("plans.monthlyTotal")}: {fmt(data.data.monthlyTotalCents)}</p>}
-      <div className="mt-3 grid gap-2">
-        {(data.data?.plans ?? []).map((pl) => {
-          const pct = pl.termMonths > 0 ? Math.min(100, Math.round((pl.paidMonths / pl.termMonths) * 100)) : 0;
-          return (
-            <div key={pl.id} className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="font-bold text-[var(--text)]">{pl.name}{pl.retailer ? ` · ${pl.retailer}` : ""}</span>
-                <span className="text-sm font-bold text-[var(--text)]">{fmt(pl.monthlyCents)}/mo</span>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={pl.name}><div className="h-full rounded-full bg-[#7cb518]" style={{ width: `${Math.max(2, pct)}%` }} /></div>
-              <p className="mt-1.5 text-xs text-[var(--dim)]">{t("plans.progress", { paid: String(pl.paidMonths), term: String(pl.termMonths) })} · {t("plans.remaining", { amount: fmt(pl.remainingCents) })} · {t("plans.payoff", { date: fmtDate(pl.payoffDate) })}</p>
-              <button type="button" className="mt-1 text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(pl.id)} aria-label={`${t("plans.delete")}: ${pl.name}`}>{t("plans.delete")}</button>
-            </div>
-          );
-        })}
-        {(data.data?.plans ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("plans.empty")}</p>}
-      </div>
-      <form className="mt-4 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); setErr(null); if (!name.trim() || parseEurToCents(monthly) == null) { setErr(t("plans.empty")); return; } save.mutate(); }}>
-        <span className="font-bold text-[var(--text)] sm:col-span-2">{t("plans.add")}</span>
-        <Field label={t("plans.name")}><input aria-label={t("plans.name")} {...FIELDS.saveInstallmentPlan.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t("plans.retailer")}><input aria-label={t("plans.retailer")} className={inputCls} value={retailer} onChange={(e) => setRetailer(e.target.value)} /></Field>
-        <Field label={t("plans.monthly")}><input aria-label={t("plans.monthly")} inputMode="decimal" className={inputCls} value={monthly} onChange={(e) => setMonthly(e.target.value)} /></Field>
-        <Field label={t("plans.term")}><input aria-label={t("plans.term")} {...FIELDS.saveInstallmentPlan.termMonths} inputMode="numeric" className={inputCls} value={term} onChange={(e) => setTerm(e.target.value)} /></Field>
-        <Field label={t("plans.paid")}><input aria-label={t("plans.paid")} {...FIELDS.saveInstallmentPlan.paidMonths} inputMode="numeric" className={inputCls} value={paid} onChange={(e) => setPaid(e.target.value)} /></Field>
-        <Field label={t("plans.start")}><input aria-label={t("plans.start")} type="date" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <FormError message={err} />
-        <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={save.isPending}>{t("plans.save")}</button></div>
-      </form>
-    </section>
-  );
-}
-
-function ContractsPanel() {
-  useLang();
-  const queryClient = useQueryClient();
-  const data = useQuery({ queryKey: ["money-extras"], queryFn: () => api.listMoneyExtras({}) });
-  const [name, setName] = useState(""); const [provider, setProvider] = useState(""); const [monthly, setMonthly] = useState("");
-  const [kind, setKind] = useState<"phone" | "internet" | "energy" | "insurance" | "other">("phone");
-  const [renewal, setRenewal] = useState(""); const [cancelBy, setCancelBy] = useState("");
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const save = useMutation({
-    mutationFn: async () => api.saveContract({ name: name.trim(), kind, ...(provider.trim() ? { provider: provider.trim() } : {}), ...(monthly.trim() && parseEurToCents(monthly) != null ? { monthlyCents: parseEurToCents(monthly)! } : {}), ...(renewal ? { renewalDate: renewal } : {}), ...(cancelBy ? { cancelByDate: cancelBy } : {}) }),
-    onSuccess: () => { setName(""); setMonthly(""); queryClient.invalidateQueries({ queryKey: ["money-extras"] }); },
-  });
-  const del = useMutation({ mutationFn: async (id: number) => api.deleteContract({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["money-extras"] }) });
-  const draft = useMutation({
-    mutationFn: async (id: number) => api.draftContractNegotiation({ id }),
-    onSuccess: (r, id) => setDrafts((d) => ({ ...d, [id]: r.message })),
-  });
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-      <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("contracts.title")}</h3>
-      <div className="mt-3 grid gap-2">
-        {(data.data?.contracts ?? []).map((c) => (
-          <div key={c.id} className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-bold text-[var(--text)]">{c.name}{c.provider ? ` · ${c.provider}` : ""}</span>
-              {c.monthlyCents != null && <span className="text-sm font-bold text-[var(--text)]">{fmt(c.monthlyCents)}/mo</span>}
-            </div>
-            <p className="mt-0.5 text-xs text-[var(--dim)]">{t(`contracts.kind.${c.kind}`)}{c.renewalDate ? ` · ${t("contracts.renewsSoon", { date: fmtDate(c.renewalDate), cancel: c.cancelByDate ? fmtDate(c.cancelByDate) : "—" })}` : ""}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" className={btnGhost} disabled={draft.isPending} onClick={() => draft.mutate(c.id)}><MessagesSquare className="h-4 w-4" aria-hidden /> {draft.isPending ? t("contracts.drafting") : t("contracts.draft")}</button>
-              <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(c.id)} aria-label={`${t("contracts.delete")}: ${c.name}`}>{t("contracts.delete")}</button>
-            </div>
-            {drafts[c.id] && <p className="mt-2 rounded-2xl bg-[var(--surface)] px-3 py-2 text-sm text-[var(--text)]">{drafts[c.id]}</p>}
-          </div>
-        ))}
-        {(data.data?.contracts ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("contracts.empty")}</p>}
-      </div>
-      <form className="mt-4 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) save.mutate(); }}>
-        <span className="font-bold text-[var(--text)] sm:col-span-2">{t("contracts.add")}</span>
-        <Field label={t("contracts.name")}><input aria-label={t("contracts.name")} {...FIELDS.saveContract.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t("contracts.provider")}><input aria-label={t("contracts.provider")} className={inputCls} value={provider} onChange={(e) => setProvider(e.target.value)} /></Field>
-        <div><label htmlFor="contract-kind" className={labelCls}>{t("loy.kind")}</label>
-          <select id="contract-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            {(["phone", "internet", "energy", "insurance", "other"] as const).map((k) => (<option key={k} value={k}>{t(`contracts.kind.${k}`)}</option>))}
-          </select></div>
-        <Field label={t("contracts.monthly")}><input aria-label={t("contracts.monthly")} inputMode="decimal" className={inputCls} value={monthly} onChange={(e) => setMonthly(e.target.value)} /></Field>
-        <Field label={t("contracts.renewal")}><input aria-label={t("contracts.renewal")} type="date" className={inputCls} value={renewal} onChange={(e) => setRenewal(e.target.value)} /></Field>
-        <Field label={t("contracts.cancelBy")}><input aria-label={t("contracts.cancelBy")} type="date" className={inputCls} value={cancelBy} onChange={(e) => setCancelBy(e.target.value)} /></Field>
-        <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={save.isPending || !name.trim()}>{t("contracts.add")}</button></div>
-      </form>
-    </section>
-  );
-}
-
-function GoalsPanel() {
-  useLang();
-  const queryClient = useQueryClient();
-  const data = useQuery({ queryKey: ["money-extras"], queryFn: () => api.listMoneyExtras({}) });
-  const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
-  const [name, setName] = useState(""); const [target, setTarget] = useState(""); const [saved, setSaved] = useState("");
-  const save = useMutation({
-    mutationFn: async () => api.saveSavingsGoal({ name: name.trim(), targetCents: parseEurToCents(target) ?? 0, savedCents: saved.trim() ? (parseEurToCents(saved) ?? 0) : (dash.data?.totalSavedCents ?? 0) }),
-    onSuccess: () => { setName(""); setTarget(""); queryClient.invalidateQueries({ queryKey: ["money-extras"] }); },
-  });
-  const del = useMutation({ mutationFn: async (id: number) => api.deleteSavingsGoal({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["money-extras"] }) });
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-      <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("goals.title")}</h3>
-      <div className="mt-3 grid gap-2">
-        {(data.data?.goals ?? []).map((g) => {
-          const pct = g.targetCents > 0 ? Math.min(100, Math.round((g.savedCents / g.targetCents) * 100)) : 0;
-          return (
-            <div key={g.id} className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="font-bold text-[var(--text)]">{g.name}</span><span className="text-sm text-[var(--dim)]">{fmt(g.savedCents)} {t("goals.of", { amount: fmt(g.targetCents) })} · {pct}%</span></div>
-              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[var(--surface)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={g.name}><div className="h-full rounded-full bg-[#cdf463]" style={{ width: `${Math.max(2, pct)}%` }} /></div>
-              <button type="button" className="mt-1.5 text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(g.id)} aria-label={`${t("goals.delete")}: ${g.name}`}>{t("goals.delete")}</button>
-            </div>
-          );
-        })}
-        {(data.data?.goals ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("goals.empty")}</p>}
-      </div>
-      <form className="mt-4 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (name.trim() && parseEurToCents(target) != null) save.mutate(); }}>
-        <Field label={t("goals.name")}><input aria-label={t("goals.name")} {...FIELDS.saveSavingsGoal.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t("goals.target")}><input aria-label={t("goals.target")} inputMode="decimal" className={inputCls} value={target} onChange={(e) => setTarget(e.target.value)} /></Field>
-        <Field label={t("goals.saved")}><input aria-label={t("goals.saved")} inputMode="decimal" className={inputCls} value={saved} onChange={(e) => setSaved(e.target.value)} placeholder={dash.data ? dispMajor(dash.data.totalSavedCents) : ""} /></Field>
-        <div className="sm:col-span-3"><button type="submit" className={btnPrimary} disabled={save.isPending}>{t("goals.save")}</button></div>
-      </form>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------- Loyalty & cards
-function LoyaltyPage({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
-  useLang();
-  // Waitlist-first: the Owlget Card and automatic loyalty sync launch
-  // with partners, so this page leads with the waitlist. The wallets
-  // Omar already keeps (miles, gift cards, coupons) stay one tap down
-  // — nothing he saved is taken away, it just stops shouting.
-  const [walletOpen, setWalletOpen] = useState(false);
-  const [walletTab, setWalletTab] = useState("miles");
-  return (
-    <div className="grid gap-4">
-      <SectionHero
-        badge={t("sec.loyalty")}
-        title={t("loy.title")}
-        sub={t("loy.intro")}
-        gradient="bg-gradient-to-br from-[#ff9d87] via-[#ffb3c7] to-[#fdeeda]"
-        darkText
-        icon={<Plane className="h-6 w-6" aria-hidden />}
-        ask={ask}
-      />
-      <OwlgetCardView go={go} />
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Sparkles className="h-5 w-5" aria-hidden /> {t("loy.waitlistTitle")}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("loy.waitlistBody")}</p>
-      </section>
-      <button type="button" onClick={() => setWalletOpen((o) => !o)} aria-expanded={walletOpen} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--surface)] px-5 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
-        <Gift className="h-4 w-4" aria-hidden /> {t("loy.yourWallet")} <ChevronDown className={`h-4 w-4 transition-transform ${walletOpen ? "rotate-180" : ""}`} aria-hidden />
-      </button>
-      {walletOpen && (
-        <div className="grid gap-4">
-          <SubTabs value={walletTab} onChange={setWalletTab} activeCls="bg-[#ff9d87] text-black" tabs={[
-            { id: "miles", label: t("prof.loyalty") },
-            { id: "gift", label: t("gift.title") },
-          ]} />
-          {walletTab === "miles" && <LoyaltyWallet />}
-          {walletTab === "gift" && <GiftWallet />}
-        </div>
-      )}
-    </div>
-  );
-}
-
-const LOYALTY_PROGRAMS = ["Miles & More", "Emirates Skywards", "Qatar Privilege Club", "Turkish Miles&Smiles", "Flying Blue", "Avios (British Airways)", "Payback", "DeutschlandCard", "IKEA Family", "MediaMarkt Club", "Lufthansa Miles & More", "Marriott Bonvoy", "Hilton Honors", "Amazon Points", "Other"];
-
-function LoyaltyWallet() {
-  useLang();
-  const queryClient = useQueryClient();
-  const data = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
-  const [program, setProgram] = useState(LOYALTY_PROGRAMS[0]!); const [kind, setKind] = useState<"airline" | "hotel" | "retail" | "cashback" | "other">("airline");
-  const [member, setMember] = useState(""); const [points, setPoints] = useState(""); const [value, setValue] = useState(""); const [expiry, setExpiry] = useState("");
-  const [paste, setPaste] = useState(""); const [pasteMsg, setPasteMsg] = useState<string | null>(null);
-  const [editId, setEditId] = useState<number | null>(null);
-  const save = useMutation({
-    mutationFn: async () => api.saveLoyaltyAccount({ ...(editId != null ? { id: editId } : {}), program, kind, ...(member.trim() ? { memberNumber: member.trim() } : {}), points: Number(points.replace(/[^0-9]/g, "")) || 0, ...(value.trim() && parseEurToCents(value) != null ? { valueCents: parseEurToCents(value)! } : {}), ...(expiry ? { expiryDate: expiry } : {}) }),
-    onSuccess: () => { setEditId(null); setPoints(""); setValue(""); setMember(""); queryClient.invalidateQueries({ queryKey: ["loyalty"] }); },
-  });
-  const del = useMutation({ mutationFn: async (id: number) => api.deleteLoyaltyAccount({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
-  const extract = useMutation({
-    mutationFn: async () => api.extractLoyaltyFromText({ text: paste }),
-    onSuccess: (r) => {
-      if (!r.found) { setPasteMsg(t("loy.notFound")); return; }
-      if (r.program) setProgram(LOYALTY_PROGRAMS.includes(r.program) ? r.program : "Other");
-      if (r.points != null) setPoints(String(r.points));
-      if (r.valueCents != null) setValue(dispMajor(r.valueCents));
-      if (r.expiryDate) setExpiry(r.expiryDate);
-      setPasteMsg(t("loy.extracted"));
-    },
-  });
-  const soon = (d: string | null) => d != null && d >= todayStr() && d <= new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-      <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plane className="h-5 w-5" aria-hidden /> {t("loy.title")}</h3>
-      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("loy.intro")}</p>
-      {data.data && <p className="mt-3 font-display text-2xl font-black text-[var(--text)]">{t("loy.total")}: {fmt(data.data.totalPointsValueCents)}</p>}
-      <div className="mt-3 grid gap-2">
-        {(data.data?.accounts ?? []).map((a) => (
-          <div key={a.id} className="flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--surface-2)] p-3.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{a.program.charAt(0)}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold text-[var(--text)]">{a.program} · {a.points.toLocaleString(localeOf(getLang()))}</span>
-              <span className="block text-xs text-[var(--dim)]">{t(`loy.kind.${a.kind}`)}{a.memberMasked ? ` · ${a.memberMasked}` : ""}{a.valueCents != null ? ` · ≈ ${fmt(a.valueCents)}` : ""}{a.expiryDate ? ` · ${t("loy.expiring", { date: fmtDate(a.expiryDate) })}` : ""}</span>
-              {soon(a.expiryDate) && <span className="mt-0.5 inline-block rounded-full bg-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-black">{t("loy.expiring", { date: fmtDate(a.expiryDate) })}</span>}
-            </span>
-            <button type="button" className={btnGhost} onClick={() => { setEditId(a.id); setProgram(LOYALTY_PROGRAMS.includes(a.program) ? a.program : "Other"); setKind((["airline", "hotel", "retail", "cashback", "other"] as const).includes(a.kind as never) ? (a.kind as typeof kind) : "other"); setPoints(String(a.points)); setValue(a.valueCents != null ? dispMajor(a.valueCents) : ""); setExpiry(a.expiryDate ?? ""); setMember(""); }}>{t("loy.edit")}</button>
-            <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(a.id)} aria-label={`${t("loy.delete")}: ${a.program}`}>{t("loy.delete")}</button>
-          </div>
-        ))}
-        {(data.data?.accounts ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("loy.empty")}</p>}
-      </div>
-      <div className="mt-4 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3">
-        <span className="text-sm font-bold text-[var(--text)]">{t("loy.paste")}</span>
-        <label className="sr-only" htmlFor="loy-paste">{t("loy.paste")}</label>
-        <textarea id="loy-paste" {...FIELDS.extractLoyaltyFromText.text} rows={3} className={`${inputCls} w-full`} placeholder={t("loy.pastePh")} value={paste} onChange={(e) => setPaste(e.target.value)} />
-        <div><button type="button" className={btnGhost} disabled={extract.isPending || paste.trim().length < 10} onClick={() => extract.mutate()}>{extract.isPending ? t("loy.extracting") : t("loy.extract")}</button></div>
-        {pasteMsg && <p role="status" className="text-sm text-[var(--dim)]">{pasteMsg}</p>}
-      </div>
-      <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (points.trim()) save.mutate(); }}>
-        <span className="font-bold text-[var(--text)] sm:col-span-2">{t("loy.add")}</span>
-        <div><label htmlFor="loy-program" className={labelCls}>{t("loy.program")}</label>
-          <select id="loy-program" className={inputCls} value={program} onChange={(e) => setProgram(e.target.value)}>{LOYALTY_PROGRAMS.map((pr) => (<option key={pr} value={pr}>{pr}</option>))}</select></div>
-        <div><label htmlFor="loy-kind" className={labelCls}>{t("loy.kind")}</label>
-          <select id="loy-kind" className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>{(["airline", "hotel", "retail", "cashback", "other"] as const).map((k) => (<option key={k} value={k}>{t(`loy.kind.${k}`)}</option>))}</select></div>
-        <Field label={t("loy.member")}><input aria-label={t("loy.member")} className={inputCls} value={member} onChange={(e) => setMember(e.target.value)} /></Field>
-        <Field label={t("loy.points")}><input aria-label={t("loy.points")} inputMode="numeric" className={inputCls} value={points} onChange={(e) => setPoints(e.target.value)} /></Field>
-        <Field label={t("loy.value")}><input aria-label={t("loy.value")} inputMode="decimal" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} /></Field>
-        <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>
-        <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={save.isPending || !points.trim()}>{t("loy.save")}</button></div>
-      </form>
-    </section>
-  );
-}
-
-function GiftWallet() {
-  useLang();
-  const queryClient = useQueryClient();
-  const data = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
-  const [store, setStore] = useState(""); const [balance, setBalance] = useState(""); const [hint, setHint] = useState(""); const [gExpiry, setGExpiry] = useState("");
-  const [cTitle, setCTitle] = useState(""); const [cStore, setCStore] = useState(""); const [cCode, setCCode] = useState(""); const [cDisc, setCDisc] = useState(""); const [cExpiry, setCExpiry] = useState("");
-  const [gErr, setGErr] = useState<string | null>(null);
-  const saveCard = useMutation({ mutationFn: async () => api.saveGiftCard({ store: store.trim(), balanceCents: parseEurToCents(balance) ?? 0, ...(hint.trim() ? { codeHint: hint.trim() } : {}), ...(gExpiry ? { expiryDate: gExpiry } : {}) }), onSuccess: () => { setStore(""); setBalance(""); queryClient.invalidateQueries({ queryKey: ["loyalty"] }); } });
-  const delCard = useMutation({ mutationFn: async (id: number) => api.deleteGiftCard({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
-  const saveCoupon = useMutation({ mutationFn: async () => api.saveCoupon({ title: cTitle.trim(), ...(cStore.trim() ? { store: cStore.trim() } : {}), ...(cCode.trim() ? { code: cCode.trim() } : {}), ...(cDisc.trim() ? { discountText: cDisc.trim() } : {}), ...(cExpiry ? { expiryDate: cExpiry } : {}) }), onSuccess: () => { setCTitle(""); queryClient.invalidateQueries({ queryKey: ["loyalty"] }); } });
-  const delCoupon = useMutation({ mutationFn: async (id: number) => api.deleteCoupon({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
-  const markUsed = useMutation({ mutationFn: async (c: { id: number; title: string }) => api.saveCoupon({ id: c.id, title: c.title, used: true }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["loyalty"] }) });
-  return (
-    <div className="grid gap-4">
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Gift className="h-5 w-5" aria-hidden /> {t("gift.cards")}</h3>
-        {data.data && <p className="mt-1 text-sm font-bold text-[var(--text)]">{t("gift.total")}: {fmt(data.data.giftTotalCents)}</p>}
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {(data.data?.giftCards ?? []).map((g) => (
-            <div key={g.id} className="rounded-[20px] bg-gradient-to-br from-[#3d2320] to-[#5a342e] p-4 text-white">
-              <p className="font-display text-base font-extrabold">{g.store}</p>
-              <p className="mt-1 font-display text-2xl font-black">{fmt(g.balanceCents)}</p>
-              <p className="mt-1 text-xs text-white/70">{g.codeHint ? `•••• ${g.codeHint}` : ""}{g.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(g.expiryDate) })}` : ""}</p>
-              <button type="button" className="mt-2 text-xs font-bold text-[#ffb3c7]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
-            </div>
-          ))}
-          {(data.data?.giftCards ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCards")}</p>}
-        </div>
-        <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!store.trim() || parseEurToCents(balance) == null) { setGErr(t("gift.emptyCards")); return; } setGErr(null); saveCard.mutate(); }}>
-          <Field label={t("gift.store")}><input aria-label={t("gift.store")} {...FIELDS.saveGiftCard.store} className={inputCls} value={store} onChange={(e) => setStore(e.target.value)} /></Field>
-          <Field label={t("gift.balance")}><input aria-label={t("gift.balance")} inputMode="decimal" className={inputCls} value={balance} onChange={(e) => setBalance(e.target.value)} /></Field>
-          <Field label={t("gift.codeHint")}><input aria-label={t("gift.codeHint")} className={inputCls} value={hint} onChange={(e) => setHint(e.target.value)} /></Field>
-          <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={gExpiry} onChange={(e) => setGExpiry(e.target.value)} /></Field>
-          <FormError message={gErr} />
-                    <div className="sm:col-span-2"><button type="submit" className={btnPrimary} disabled={saveCard.isPending}>{t("gift.addCard")}</button></div>
-        </form>
-      </section>
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Ticket className="h-5 w-5" aria-hidden /> {t("gift.coupons")}</h3>
-        <div className="mt-3 grid gap-2">
-          {(data.data?.coupons ?? []).map((c) => (
-            <div key={c.id} className={`flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--surface-2)] p-3.5 ${c.used ? "opacity-55" : ""}`}>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-[var(--text)]">{c.title}{c.store ? ` · ${c.store}` : ""}</span>
-                <span className="block text-xs text-[var(--dim)]">{c.discountText ?? ""}{c.code ? ` · ${c.code}` : ""}{c.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(c.expiryDate) })}` : ""}{c.used ? ` · ${t("gift.used")}` : ""}</span>
-              </span>
-              {!c.used && <button type="button" className={btnGhost} onClick={() => markUsed.mutate(c)}>{t("gift.markUsed")}</button>}
-              <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => delCoupon.mutate(c.id)} aria-label={`${t("loy.delete")}: ${c.title}`}>{t("loy.delete")}</button>
-            </div>
-          ))}
-          {(data.data?.coupons ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCoupons")}</p>}
-        </div>
-        <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!cTitle.trim()) { setGErr(t("gift.emptyCoupons")); return; } setGErr(null); saveCoupon.mutate(); }}>
-          <Field label={t("gift.couponTitle")}><input aria-label={t("gift.couponTitle")} {...FIELDS.saveCoupon.title} className={inputCls} value={cTitle} onChange={(e) => setCTitle(e.target.value)} /></Field>
-          <Field label={t("gift.store")}><input aria-label={t("gift.store")} className={inputCls} value={cStore} onChange={(e) => setCStore(e.target.value)} /></Field>
-          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
-          <Field label={t("gift.code")}><input aria-label={t("gift.code")} className={inputCls} value={cCode} onChange={(e) => setCCode(e.target.value)} /></Field>
-          <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={cExpiry} onChange={(e) => setCExpiry(e.target.value)} /></Field>
-          <div className="flex items-end"><button type="submit" className={btnPrimary} disabled={saveCoupon.isPending}>{t("gift.addCoupon")}</button></div>
-        </form>
-      </section>
-    </div>
-  );
-}
-
-function OwlgetCardView({ go }: { go: (t: Tab) => void }) {
-  useLang();
-  const profile = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
-  const email0 = profile.data?.profile?.email ?? "";
-  const [email, setEmail] = useState("");
-  useEffect(() => { if (email0 && !email) setEmail(email0); }, [email0]); // eslint-disable-line react-hooks/exhaustive-deps
-  const status = useQuery({ queryKey: ["card-waitlist", email], queryFn: () => api.getCardWaitlist(email ? { email } : {}), enabled: email.includes("@") });
-  const join = useMutation({ mutationFn: async () => api.joinCardWaitlist({ email: email.trim() }), onSuccess: () => status.refetch() });
-  return (
-    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-      <h3 className="font-display text-xl font-extrabold text-[var(--text)]">{t("card.title")}</h3>
-      <div className="relative mt-4 aspect-[8/5] max-w-sm overflow-hidden rounded-[24px] bg-gradient-to-br from-[#171321] via-[#3d2320] to-[#5a342e] p-5 text-white shadow-xl">
-        <p className="owlget-logo font-display flex items-center gap-2 text-2xl"><OwlMark size={26} className="shrink-0" beak="#cdf463" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-        <p className="mt-6 font-display text-lg font-bold tracking-[0.2em] text-white/85">•••• •••• •••• ••••</p>
-        <p className="absolute bottom-5 left-5 text-xs font-bold uppercase tracking-widest text-white/60">Concept card</p>
-        <span className="absolute bottom-5 right-5 rounded-full bg-[#cdf463] px-3 py-1 text-[11px] font-black text-black">COMING LATER</span>
-      </div>
-      <p className="mt-4 max-w-lg text-sm font-bold leading-relaxed text-[var(--text)]">{t("card.concept")}</p>
-      <ul className="mt-3 grid gap-2">
-        {[t("card.b1"), t("card.b2"), t("card.b3")].map((b) => (
-          <li key={b} className="flex items-center gap-2 text-sm text-[var(--text)]"><CheckCircle2 className="h-4 w-4 shrink-0 text-[#7cb518]" aria-hidden /> {b}</li>
-        ))}
-      </ul>
-      {status.data?.joined ? (
-        <p role="status" className="mt-4 rounded-2xl bg-[#cdf463]/30 px-3 py-2 text-sm font-bold text-[var(--text)]">{t("card.joined", { n: String(status.data.count) })}</p>
-      ) : (
-        <form className="mt-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) join.mutate(); }}>
-          <label className="sr-only" htmlFor="card-email">{t("card.emailPh")}</label>
-          <input id="card-email" {...FIELDS.joinCardWaitlist.email} type="email" className={`${inputCls} min-w-0 flex-1`} placeholder={t("card.emailPh")} value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button type="submit" className={btnPrimary} disabled={join.isPending}><CreditCard className="h-4 w-4" aria-hidden /> {t("card.join")}</button>
-        </form>
-      )}
-      <button type="button" className={`${btnGhost} mt-3`} onClick={() => go("premium")}>{t("prof.premiumRow")}</button>
-    </section>
-  );
-}
-
 // ---------------------------------------------------------- Together section
 function TogetherView({ ask }: { ask: (text: string) => void }) {
   useLang();
@@ -9516,12 +8796,11 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
     if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), tab: "library" });
     if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), tab: "library" });
   }
-  for (const w of wishQ.data?.items ?? []) if (w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents) items.push({ text: t("notif.target", { name: w.name, amount: fmt(w.currentPriceCents) }), tab: "deals" });
-  for (const a of loyalty.data?.accounts ?? []) if (a.expiryDate && a.expiryDate >= todayStr() && a.expiryDate <= soon60) items.push({ text: t("notif.points", { program: a.program, date: fmtDate(a.expiryDate) }), tab: "loyalty" });
-  for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ text: t("notif.gift", { store: g.store, date: fmtDate(g.expiryDate) }), tab: "loyalty" });
-  for (const r of remQ.data?.reminders ?? []) if (!r.done && r.dueDate <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) items.push({ text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), tab: "money" });
+  for (const w of wishQ.data?.items ?? []) if (w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents) items.push({ text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), tab: "deals" });
+  for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), tab: "library" });
+  for (const r of remQ.data?.reminders ?? []) if (!r.done && r.dueDate <= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) items.push({ text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), tab: "library" });
   const unread = (threads.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
-  if (unread > 0) items.push({ text: t("notif.unread", { n: String(unread) }), tab: "deals" });
+  if (unread > 0) items.push({ text: t("notif.unread", { n: String(unread) }), tab: "messages" });
   return (
     <div className="relative" ref={rootRef}>
       <button ref={btnRef} type="button" onClick={() => setOpen((v) => !v)} aria-label={t("notif.title")} aria-expanded={open} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] transition-transform active:scale-95">
@@ -9648,7 +8927,7 @@ function HowItWorksTour({ open, onClose }: { open: boolean; onClose: () => void 
                     </div>
                   </div>
                 )}
-                {n === 6 && (<div className="grid grid-cols-2 gap-2 text-sm"><span className="rounded-2xl bg-[#cdf463] px-3.5 py-3 font-display text-lg font-black text-black">{fmt(4820)}<span className="block text-[11px] font-bold uppercase tracking-wide text-black/55">{t("prof.statSaved")}</span></span><span className="rounded-2xl bg-white px-3.5 py-3 font-bold text-black">{t("wid.drops")}<span className="mt-1 block font-display text-lg font-black">−18%</span></span><span className="rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white">{t("nav.money")}</span><span dir="ltr" className="flex items-center gap-2 rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white"><OwlMark size={18} beak="#cdf463" /> OWLGET.</span></div>)}
+                {n === 6 && (<div className="grid grid-cols-2 gap-2 text-sm"><span className="rounded-2xl bg-[#cdf463] px-3.5 py-3 font-display text-lg font-black text-black">{fmt(4820)}<span className="block text-[11px] font-bold uppercase tracking-wide text-black/55">{t("prof.statSaved")}</span></span><span className="rounded-2xl bg-white px-3.5 py-3 font-bold text-black">{t("wid.drops")}<span className="mt-1 block font-display text-lg font-black">−18%</span></span><span className="rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white">{t("sec.sell")}</span><span dir="ltr" className="flex items-center gap-2 rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white"><OwlMark size={18} beak="#cdf463" /> OWLGET.</span></div>)}
               </div>
             </div>
             <div className="mt-auto pt-4">
@@ -9750,6 +9029,7 @@ export function App() {
     queryKey: ["dashboard"],
     queryFn: () => api.getDashboard({}),
   });
+  const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const fxQuery = useQuery({ queryKey: ["fx-rates"], queryFn: () => api.getFxRates({}), staleTime: 12 * 3600 * 1000 });
   useEffect(() => { if (fxQuery.data) setFxRates(fxQuery.data.rates, fxQuery.data.date); }, [fxQuery.data]);
   const profileQuery = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
@@ -9764,7 +9044,6 @@ export function App() {
     void queryClient.prefetchQuery({ queryKey: ["deals"], queryFn: () => api.listDealRequests({ limit: 30 }) });
     void queryClient.prefetchQuery({ queryKey: ["wishlist"], queryFn: () => api.listWishlist({}) });
     void queryClient.prefetchQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
-    void queryClient.prefetchQuery({ queryKey: ["money"], queryFn: () => api.listMoney({}) });
     void queryClient.prefetchQuery({ queryKey: ["lists"], queryFn: () => api.listSharedLists({}) });
     void queryClient.prefetchQuery({ queryKey: ["reminders"], queryFn: () => api.listReminders({}) });
     void queryClient.prefetchQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
@@ -9915,7 +9194,7 @@ export function App() {
       links: [
         { label: t("footer.profile"), action: () => go("profile") },
         { label: t("footer.signin"), action: () => go("profile") },
-        { label: t("nav.connections"), action: () => go("connections") },
+        ...(accessQ.data?.isOwner ? [{ label: t("admin.title"), action: () => go("admin") }] : []),
         { label: t("premium.title"), action: () => go("premium") },
       ],
     },
@@ -9923,9 +9202,9 @@ export function App() {
       title: t("footer.product"),
       links: [
         { label: t("footer.shop"), action: () => go("deals") },
-        { label: t("footer.money"), action: () => go("money") },
         { label: t("footer.owned"), action: () => go("library") },
-        { label: t("footer.deals"), action: () => go("deals") },
+        { label: t("sec.sell"), action: () => go("sell") },
+        { label: t("sec.together"), action: () => go("lists") },
       ],
     },
     {
@@ -10064,15 +9343,14 @@ export function App() {
         <div key={`${tab}-${infoPage}`} className="animate-page">
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
-          {tab === "wishlist" && <ShopView go={go} />}
+          {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
+          {tab === "messages" && <ShopView go={go} start="hub" />}
           {tab === "library" && <LibraryView ask={ask} />}
           {tab === "sell" && <SellView go={go} ask={ask} />}
-          {tab === "money" && <MoneySection dashboard={dash.data} ask={ask} />}
-          {tab === "loyalty" && <LoyaltyPage go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
           {tab === "plan" && <PlanView />}
           {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ ...profile, language: loc }); }} />}
-          {tab === "connections" && <AiConnectionsPage go={go} />}
+          {tab === "admin" && <AdminView go={go} profile={profile} onProfile={persistProfile} />}
           {tab === "premium" && <PremiumPage go={go} />}
           {tab === "info" && <InfoView page={infoPage} go={go} ask={ask} />}
         </div>
