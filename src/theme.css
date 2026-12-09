@@ -1,0 +1,300 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Sora:wght@400;600;700;800&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+  --font-display: "Outfit", "Sora", system-ui, sans-serif;
+}
+
+/* ---------- DARK (default) ---------- */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #150e18;
+  --surface: #251a2d;
+  --surface-2: #32233d;
+  --ink: #fff8f1;
+  --text: #fff8f1;
+  --dim: #d3c0d2;
+  --border: #3d2b47;
+  --accent: #ff9d87;
+  --on-accent: #1c1020;
+  --lime: #cdf463;
+  --on-lime: #171321;
+  --amber: #f5b04c;
+  --danger: #ff8a9a;
+  --radius: 28px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+  /* Header / hero / app card / footer — deep brown-plum with light text */
+  --header-bg: #1d1220;
+  --header-text: #ffffff;
+  --header-dim: rgba(255,255,255,0.65);
+  --header-chip: rgba(255,255,255,0.10);
+  --hero-bg: #3d2320;
+  --hero-bg-2: #2a1620;
+  --hero-text: #ffffff;
+  --hero-sub: rgba(255,255,255,0.85);
+  --hero-card-text: #171321;
+  --app-bg: #5a342e;
+  --app-bg-2: #3c1f22;
+  --app-text: #ffffff;
+  --app-sub: rgba(255,255,255,0.85);
+  --footer-bg: #0d0810;
+  --footer-text: #ffffff;
+  --footer-dim: rgba(255,255,255,0.7);
+  --deal-hero-bg: #3d2320;
+  --plan-bg: #171321;
+  --plan-text: #ffffff;
+  --chat-user-bg: #000000;
+  --chat-user-text: #ffffff;
+  --savings-card: #2b1e35;
+  --shadow-card: 0 16px 40px rgba(0,0,0,0.35);
+}
+
+/* ---------- LIGHT ---------- */
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #faf3ec;
+  --surface: #ffffff;
+  --surface-2: #f3e7dd;
+  --ink: #171321;
+  --text: #171321;
+  --dim: #5d5261;
+  --border: #e3d2c6;
+  --accent: #d94f30;
+  --on-accent: #ffffff;
+  --lime: #b8e62e;
+  --on-lime: #171321;
+  --amber: #9a6206;
+  --danger: #c22540;
+  /* Lighter versions of the brown sections, dark text on top */
+  --header-bg: #f6e8da;
+  --header-text: #241016;
+  --header-dim: rgba(36,16,22,0.65);
+  --header-chip: rgba(36,16,22,0.08);
+  --hero-bg: #f3ddc9;
+  --hero-bg-2: #eac9a8;
+  --hero-text: #241016;
+  --hero-sub: rgba(36,16,22,0.78);
+  --hero-card-text: #171321;
+  --app-bg: #ecd3bd;
+  --app-bg-2: #dfba97;
+  --app-text: #241016;
+  --app-sub: rgba(36,16,22,0.78);
+  --footer-bg: #f1e3d5;
+  --footer-text: #241016;
+  --footer-dim: rgba(36,16,22,0.72);
+  --deal-hero-bg: #f3ddc9;
+  --plan-bg: #efe6fb;
+  --plan-text: #171321;
+  --chat-user-bg: #171321;
+  --chat-user-text: #ffffff;
+  --savings-card: #ffffff;
+  --shadow-card: 0 16px 40px rgba(23,18,33,0.08);
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+  body {
+    font-family: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+  }
+  table { border-collapse: separate; border-spacing: 0 8px; }
+  thead { display: none; }
+  :focus-visible {
+    outline: 3px solid #7cb518;
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ---------- Retailer logo marquee (moves right → left) ---------- */
+@keyframes owlget-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.marquee-track {
+  display: flex;
+  width: max-content;
+  align-items: center;
+  animation: owlget-marquee 30s linear infinite;
+  will-change: transform;
+}
+.marquee:hover .marquee-track,
+.marquee:focus-within .marquee-track,
+.marquee:active .marquee-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; flex-wrap: wrap; width: auto; }
+}
+
+/* ---------- Motion: ONE system everywhere ----------
+   A single reveal language for the whole site: a gentle fade + 20px
+   rise, 0.7s, one Apple-like ease-out curve (cubic-bezier(0.22, 1,
+   0.36, 1)). No blur, no scale, no sideways slides, no parallax, no
+   floating elements — sections glide in as a composed whole, cards
+   inside a group stagger evenly by 70ms in reading order. Transform/
+   opacity only, so it stays at 60fps on phones. The global
+   prefers-reduced-motion rule above collapses every animation and
+   transition to ~0ms, and .reveal elements are made visible by the
+   Reveal component itself when reduced motion is preferred. */
+html {
+  scroll-behavior: smooth;
+  /* Reserve the scrollbar track on every page so swapping between a
+     long page and a short one never shifts the layout sideways — part
+     of the "fixed and stable" feel. */
+  scrollbar-gutter: stable;
+}
+/* Scroll anchoring can drag the view back to the footer after in-app
+   navigation swaps the page content; Owlget manages scroll itself. */
+body {
+  overflow-anchor: none;
+}
+.reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition:
+    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+.reveal.is-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+/* Hero entrance: the same fade + rise, played once on load in one calm
+   sequence (badge → headline → subcopy → buttons → cards/phone → ask
+   bar, ~1.5s total). Pure CSS animation, so it runs even before
+   hydration and always ends fully visible; the global reduced-motion
+   rule collapses it. */
+@keyframes owlget-hero-in {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hero-in {
+  animation: owlget-hero-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--hero-delay, 0ms);
+}
+@keyframes owlget-page-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-page {
+  animation: owlget-page-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes owlget-msg-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.msg-in {
+  animation: owlget-msg-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.lift {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+@media (hover: hover) {
+  .lift:hover { transform: translateY(-3px); }
+}
+.lift:active { transform: scale(0.985); }
+
+/* ---------- Section surfaces: one palette, gentle depth ----------
+   The hero and app sections keep their flat brand colours but gain a
+   soft in-palette gradient (brown-plum deepening toward plum in dark
+   mode, warm tan deepening in light mode) so the blocks feel glossy
+   and deliberate instead of flat. Text tokens are unchanged, so
+   contrast is exactly as before. */
+.hero-surface {
+  background-image: linear-gradient(168deg, var(--hero-bg) 52%, var(--hero-bg-2) 100%);
+}
+.app-surface {
+  background-image: linear-gradient(155deg, var(--app-bg) 50%, var(--app-bg-2) 100%);
+}
+
+/* ---------- Companion photo pop-out ----------
+   The purchase-control photo sits in a cream "photo card" that breaks
+   out of the top of the lime box: a constant gentle -2deg tilt, a big
+   soft shadow and a coral layer peeking from behind give it depth.
+   The tilt lives here (not in a utility class) so the hover state can
+   settle it flat with the site's one easing curve. Transform only. */
+.pop-card {
+  transform: rotate(-2deg);
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (hover: hover) {
+  .pop-card:hover { transform: rotate(0deg) translateY(-4px); }
+}
+
+/* ---------- Tour player progress ----------
+   The current chapter's segment fills left→right over the chapter's
+   7 seconds (scaleX so it stays on the compositor); play/pause is
+   driven by animation-play-state from the player. The global
+   reduced-motion rule collapses it, and the player never auto-plays
+   for reduced-motion users anyway. */
+@keyframes owlget-tour-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.tour-fill {
+  transform-origin: left center;
+  animation: owlget-tour-fill 7s linear forwards;
+}
+[dir="rtl"] .tour-fill { transform-origin: right center; }
+@keyframes owlget-tour-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.tour-bar {
+  transform-origin: left center;
+  animation: owlget-tour-bar 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[dir="rtl"] .tour-bar { transform-origin: right center; }
+
+/* ---------- Bolder Owlget wordmark (sitewide) ---------- */
+.owlget-logo {
+  font-family: var(--font-display);
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  -webkit-text-stroke: 0.7px currentColor;
+  paint-order: stroke fill;
+  /* The wordmark is a Latin brand name: it always reads left-to-right,
+     even inside an RTL (Arabic) page, so the coral dot stays at the
+     END of the word — on the right — instead of flipping to the left. */
+  direction: ltr;
+  unicode-bidi: isolate;
+}
