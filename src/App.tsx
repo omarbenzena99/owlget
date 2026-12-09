@@ -35,6 +35,7 @@ Menu,
 MessageCircle,
 MessagesSquare,
 Mic,
+MicOff,
 Moon,
 Package,
 PackageCheck,
@@ -47,6 +48,7 @@ Search,
 Send,
 Settings,
 ShieldCheck,
+Smile,
 SkipBack,
 SkipForward,
 Sparkles,
@@ -3803,20 +3805,23 @@ export async function speakSmart(
     activeSpeechKey = speechKey;
     const sentences = conciseForSpeech(text);
     if (sentences.length === 0 || !sentences[0]) { activeSpeechKey = ""; onDone?.(); return; }
-    // First chunk is TINY (the first clause, ~55 characters at most) so
-    // Gemini returns it fast and speech starts almost immediately.
+    // First chunk is TINY (the first clause, ~44 characters at most)
+    // so the fastest provider (Cartesia first, then ElevenLabs, then
+    // Gemini) returns it fast and speech starts almost immediately —
+    // the rest streams in behind it via the prefetch window below.
+    // Nothing ever waits for the full reply to be synthesized.
     const first = sentences[0]!;
     let chunks: string[] = sentences;
     {
       let head = first;
       const clauseIdx = [", ", "; ", " — ", ": "]
-        .map((sep) => first.indexOf(sep, 18))
+        .map((sep) => first.indexOf(sep, 12))
         .filter((i) => i > 0);
-      if (clauseIdx.length > 0 && Math.min(...clauseIdx) < 70) {
+      if (clauseIdx.length > 0 && Math.min(...clauseIdx) < 52) {
         head = first.slice(0, Math.min(...clauseIdx) + 1).trim();
-      } else if (first.length > 60) {
-        const sp = first.lastIndexOf(" ", 58);
-        if (sp > 20) head = first.slice(0, sp).trim();
+      } else if (first.length > 46) {
+        const sp = first.lastIndexOf(" ", 44);
+        if (sp > 16) head = first.slice(0, sp).trim();
       }
       if (head.length < first.length) {
         chunks = [head, first.slice(head.length).trim(), ...sentences.slice(1)].filter(Boolean);
@@ -3858,16 +3863,24 @@ export async function speakSmart(
     };
 
     let preparingShown = false;
-    // Fetch the first chunk; prefetch at most ONE chunk ahead while
-    // the current one plays. Nothing else is ever in flight.
-    let nextFetch: Promise<VoiceEntry> | null = fetchChunk(chunks[0]!);
+    // Streaming playback with a small prefetch window: the first
+    // chunk starts immediately and the next TWO chunks are fetched
+    // while the current one plays, so speech never stalls waiting on
+    // the network. Chunks are short (the whole spoken reply is capped
+    // near 380 chars), so the window stays tiny in memory.
+    const fetches = new Map<number, Promise<VoiceEntry>>();
+    const ensureFetch = (idx: number) => {
+      if (idx < chunks.length && !fetches.has(idx)) fetches.set(idx, fetchChunk(chunks[idx]!));
+    };
+    ensureFetch(0);
+    ensureFetch(1);
     for (let i = 0; i < chunks.length; i++) {
       if (run !== speechRunId) return;
+      ensureFetch(i + 2);
       const sentence = chunks[i]!;
       const cacheKey = `${lang}|${rate.toFixed(2)}|${sentence}`;
       if (!voiceAudioCache.has(cacheKey) && !preparingShown) { preparingShown = true; onPreparing?.(); }
-      const entry = await nextFetch;
-      nextFetch = i + 1 < chunks.length ? fetchChunk(chunks[i + 1]!) : null;
+      const entry = await fetches.get(i)!;
       if (run !== speechRunId) return;
       if (!entry) {
         // AI voice unavailable: stay silent. The server already sent
@@ -3974,7 +3987,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
 }
 
 // ---------------------------------------------------------------------- Home
-type Tab = "home" | "chat" | "deals" | "wishlist" | "library" | "money" | "loyalty" | "lists" | "plan" | "profile" | "connections" | "premium" | "info";
+type Tab = "home" | "chat" | "deals" | "wishlist" | "library" | "sell" | "money" | "loyalty" | "lists" | "plan" | "profile" | "connections" | "premium" | "info";
 type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
 
 const HERO_PRODUCTS = [
@@ -4734,6 +4747,71 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
   );
 }
 
+// ---------------------------------------------------------- Autopilot feed
+// "Give Owlget the intent once" made visible: a live status feed of
+// what autopilot has done lately (compared, negotiated, caught a
+// price drop, recorded a sale, a warranty coming up) plus the alert
+// counts that need the user — price alerts at target and refunds
+// waiting. Everything comes from getAutopilotFeed over real rows;
+// with nothing to report, the card simply isn't there.
+function AutopilotCard({ go }: { go: (t: Tab) => void }) {
+  useLang();
+  const feed = useQuery({ queryKey: ["autopilot-feed"], queryFn: () => api.getAutopilotFeed({}), refetchInterval: 30000 });
+  const d = feed.data;
+  if (!d || (d.events.length === 0 && d.alerts.priceAlerts === 0 && d.alerts.protectionDrops === 0 && d.alerts.activeListings === 0)) return null;
+  const iconFor = (kind: string) => kind === "negotiation" ? <MessagesSquare className="h-4 w-4" aria-hidden />
+    : kind === "protection_drop" ? <TrendingDown className="h-4 w-4" aria-hidden />
+    : kind === "sold" ? <Tag className="h-4 w-4" aria-hidden />
+    : kind === "warranty" ? <ShieldCheck className="h-4 w-4" aria-hidden />
+    : <Search className="h-4 w-4" aria-hidden />;
+  const lineFor = (e: (typeof d.events)[number]): string => {
+    switch (e.kind) {
+      case "deal": return e.amountCents != null ? t("auto.ev.dealPriced", { name: e.name, amount: fmt(e.amountCents) }) : t("auto.ev.deal", { name: e.name });
+      case "negotiation": return t("auto.ev.negotiation", { name: e.name, status: e.status ?? "" });
+      case "protection_drop": return t("auto.ev.drop", { name: e.name, amount: e.amountCents != null ? fmt(e.amountCents) : "" });
+      case "sold": return t("auto.ev.sold", { name: e.name, amount: e.amountCents != null ? fmt(e.amountCents) : "" });
+      case "warranty": return t("auto.ev.warranty", { name: e.name, date: e.status ? fmtDate(e.status) : "" });
+      default: return e.name;
+    }
+  };
+  return (
+    <Reveal>
+      <section aria-label={t("auto.title")} className="min-w-0 max-w-full overflow-hidden rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#171321] text-[#cdf463]"><Bot className="h-5 w-5" aria-hidden /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-xl font-extrabold leading-tight text-[var(--text)]">{t("auto.title")}</h2>
+            <p className="text-xs text-[var(--dim)]">{t("auto.sub")}</p>
+          </div>
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-extrabold ${d.autopilotOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--dim)]"}`}>
+            <span className={`h-2 w-2 rounded-full ${d.autopilotOn ? "bg-[#171321] animate-pulse" : "bg-[var(--dim)]"}`} aria-hidden /> {d.autopilotOn ? t("auto.on") : t("auto.off")}
+          </span>
+        </div>
+        {(d.alerts.priceAlerts > 0 || d.alerts.protectionDrops > 0 || d.alerts.activeListings > 0 || d.alerts.watching > 0) && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {d.alerts.priceAlerts > 0 && <button type="button" onClick={() => go("deals")} className="rounded-full bg-[#cdf463] px-3 py-1.5 text-xs font-extrabold text-black transition-transform active:scale-95">{t("auto.alertPrices", { n: String(d.alerts.priceAlerts) })}</button>}
+            {d.alerts.protectionDrops > 0 && <button type="button" onClick={() => go("library")} className="rounded-full bg-[#ff9d87] px-3 py-1.5 text-xs font-extrabold text-black transition-transform active:scale-95">{t("auto.alertDrops", { n: String(d.alerts.protectionDrops) })}</button>}
+            {d.alerts.activeListings > 0 && <button type="button" onClick={() => go("sell")} className="rounded-full bg-[#ffb3c7] px-3 py-1.5 text-xs font-extrabold text-black transition-transform active:scale-95">{t("auto.alertListings", { n: String(d.alerts.activeListings) })}</button>}
+            {d.alerts.watching > 0 && <span className="rounded-full bg-[var(--surface-2)] px-3 py-1.5 text-xs font-bold text-[var(--dim)]">{t("auto.alertWatching", { n: String(d.alerts.watching) })}</span>}
+          </div>
+        )}
+        <ul className="mt-3 flex min-w-0 flex-col gap-1.5">
+          {d.events.slice(0, 5).map((e, i) => (
+            <li key={`${e.kind}-${i}`} className="flex w-full min-w-0 items-center gap-2.5 rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--text)]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)]">{iconFor(e.kind)}</span>
+              <span className="min-w-0 flex-1 truncate font-medium">{lineFor(e)}</span>
+              <span className="shrink-0 whitespace-nowrap text-[11px] font-bold text-[var(--dim)]">{fmtDate(e.at.slice(0, 10))}</span>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={() => go("profile")} className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full px-2 text-sm font-bold text-[var(--dim)] transition-transform active:scale-95">
+          <Settings className="h-4 w-4" aria-hidden /> {t("auto.manage")}
+        </button>
+      </section>
+    </Reveal>
+  );
+}
+
 function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void }) {
   useLang();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
@@ -4796,6 +4874,28 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       <div className="relative z-10">
         <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
       </div>
+
+      {/* The four things Owlget does that nobody else does — the
+          positioning, as four tappable pillars straight into the
+          sections that prove them. */}
+      <Reveal>
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" role="list" aria-label={t("pillar.aria")}>
+          {[
+            { label: t("pillar.buy"), sub: t("pillar.buySub"), bg: "bg-[#cdf463]", icon: <Search className="h-5 w-5" aria-hidden />, onClick: () => go("deals") },
+            { label: t("pillar.negotiate"), sub: t("pillar.negotiateSub"), bg: "bg-[#e3d7ff]", icon: <MessagesSquare className="h-5 w-5" aria-hidden />, onClick: () => go("deals") },
+            { label: t("pillar.own"), sub: t("pillar.ownSub"), bg: "bg-[#d3ecff]", icon: <LibraryBig className="h-5 w-5" aria-hidden />, onClick: () => go("library") },
+            { label: t("pillar.sell"), sub: t("pillar.sellSub"), bg: "bg-[#ffb3c7]", icon: <Tag className="h-5 w-5" aria-hidden />, onClick: () => go("sell") },
+          ].map((p) => (
+            <button key={p.label} type="button" role="listitem" onClick={p.onClick} className={`lift rounded-[24px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ${p.bg}`}>
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70">{p.icon}</span>
+              <span className="font-display mt-2.5 block text-lg font-black leading-tight">{p.label}</span>
+              <span className="mt-0.5 block text-[13px] font-medium leading-snug opacity-70">{p.sub}</span>
+            </button>
+          ))}
+        </div>
+      </Reveal>
+
+      <AutopilotCard go={go} />
 
       {/* Swipe deck: the one interactive centrepiece under the hero —
           yes/no deal cards, Tinder-style. Everything else that used to
@@ -4921,7 +5021,49 @@ type ChatMsg = {
   text: string;
   deal?: Deal;
   draft?: string;
+  // When the message carries a negotiation draft, the negotiation it
+  // belongs to — the user approves the exact text before anything is
+  // sent (see the Approve & send control under the draft).
+  negId?: number;
+  // The one-tap buy flow: a message carrying a buy payload renders
+  // the single approval card (total / seller / delivery). buyDone is
+  // set once the user approved and the order was filed.
+  buy?: { dealId: number; retailer: string; totalCents: number; delivery: string | null; productName: string };
+  buyDone?: boolean;
 };
+
+// Marketplace sellers (people, not corporate retailers) are the ones
+// Owlget actually negotiates with — eBay, Kleinanzeigen, Vinted,
+// Facebook Marketplace, Depop, Wallapop, Marktplaats, willhaben and
+// resale shops. Corporate retailers get a price-match ask instead.
+export const MARKETPLACE_RE = /ebay|kleinanzeigen|facebook|vinted|depop|wallapop|marktplaats|willhaben|back\s?market|refurbed|momox|rebuy|shpock/i;
+
+// ------------------------------------------------- Never read the user back
+// Omar's rule: the voice speaks ONLY Owlget's own replies — never the
+// user's typing read back. Assistant status lines love to restate the
+// request ("Searching for Sony WH-1000XM5 headphones under €250
+// now…"), which is exactly his words coming back at him. Before
+// anything is spoken, drop every sentence that is a verbatim copy of
+// the user's last message or mostly built from its words. If nothing
+// of Owlget's own remains, nothing is spoken.
+export function stripUserEcho(text: string, userText: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const u = norm(userText);
+  if (u.length < 8) return text;
+  const uWords = new Set(u.split(" ").filter((w) => w.length > 2));
+  if (uWords.size === 0) return text;
+  const sentences = text.match(/[^.!?…]+[.!?…]*\s*/g) ?? [text];
+  const kept = sentences.filter((s) => {
+    const sn = norm(s);
+    if (!sn) return false;
+    if (sn.includes(u) || (sn.length >= 8 && u.includes(sn))) return false;
+    const sWords = sn.split(" ").filter((w) => w.length > 2);
+    if (sWords.length === 0) return false;
+    const overlap = sWords.filter((w) => uWords.has(w)).length / sWords.length;
+    return overlap < 0.65;
+  });
+  return kept.join(" ").replace(/\s+/g, " ").trim();
+}
 
 // URLs inside chat message text: only a URL that is one of this
 // message's own validated offer links, or a clean product page on a
@@ -5025,6 +5167,416 @@ function ChatDealActions({ deal }: { deal: Deal }) {
   );
 }
 
+// ------------------------------------------- Buy approval card (chat)
+// The whole buy flow in one card: the verified best offer's total,
+// the seller, and the delivery — one Approve tap files the order in
+// Own (tracking + 30-day price protection + passport), and checkout
+// is an honest handoff to the retailer's own page, because no
+// connected checkout exists for retail shops. Owlget never charges
+// anything itself.
+function BuyApprovalCard({ msg, onBought }: { msg: ChatMsg; onBought: (res: ApiResponse<typeof api, "buyDealForMe">) => void }) {
+  useLang();
+  const [res, setRes] = useState<ApiResponse<typeof api, "buyDealForMe"> | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const buyMut = useMutation({
+    mutationFn: async () => api.buyDealForMe({ dealId: msg.buy!.dealId }),
+    onSuccess: (r) => {
+      setRes(r);
+      onBought(r);
+      if (r.checkoutUrl) window.open(r.checkoutUrl, "_blank", "noopener");
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const b = msg.buy!;
+  if (res) {
+    return (
+      <div className="mt-3 rounded-[20px] bg-[#cdf463]/25 p-3.5 text-[var(--text)]">
+        <p className="flex items-center gap-2 font-display text-base font-extrabold"><CheckCircle2 className="h-5 w-5 text-[#7cb518]" aria-hidden /> {t("chat.buyDoneTitle")}</p>
+        <p className="mt-1 text-sm leading-relaxed">{t("chat.buyDoneBody", { retailer: res.retailer, total: fmt(res.totalCents), date: fmtDate(res.protectionUntil) })}</p>
+        {res.checkoutUrl && (
+          <a href={res.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#171321] px-4 text-sm font-bold text-white transition-transform active:scale-95">
+            {t("chat.buyFinish")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+          </a>
+        )}
+      </div>
+    );
+  }
+  if (msg.buyDone) {
+    return <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#cdf463]/25 px-3 py-1.5 text-xs font-bold text-[var(--text)]"><Check className="h-3.5 w-3.5" aria-hidden /> {t("chat.buyFiled")}</p>;
+  }
+  return (
+    <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3.5 text-[var(--text)]">
+      <p className="font-display text-base font-extrabold">{t("chat.buyCardTitle")}</p>
+      <dl className="mt-2 grid gap-1.5 text-sm">
+        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyProduct")}</dt><dd className="min-w-0 truncate text-right font-bold">{b.productName}</dd></div>
+        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buySeller")}</dt><dd className="text-right font-bold">{b.retailer}</dd></div>
+        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyDelivery")}</dt><dd className="text-right font-bold">{b.delivery ?? t("chat.buyDeliveryStd")}</dd></div>
+        <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-1.5"><dt className="font-bold">{t("chat.buyTotal")}</dt><dd className="font-display text-lg font-black">{fmt(b.totalCents)}</dd></div>
+      </dl>
+      <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={buyMut.isPending} onClick={() => buyMut.mutate()}>
+        <CreditCard className="h-4 w-4" aria-hidden /> {buyMut.isPending ? t("chat.buyWorking") : t("chat.buyApprove")}
+      </button>
+      <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("chat.buyHandoff")}</p>
+      {err && <p className="mt-1.5 text-xs font-bold text-[var(--danger)]" role="alert">{err}</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------- Negotiation approval (chat)
+// A negotiation draft is NEVER sent on its own. The user reads the
+// exact text, edits it if they like, and taps Approve & send; only
+// then does the server log the approval and deliver through a
+// connected marketplace API where one genuinely permits it —
+// otherwise it says plainly that the message is ready to paste into
+// the seller's own chat. Nothing binding happens without this tap.
+function NegotiateSendActions({ negId, draft, msgId }: { negId: number; draft: string; msgId: number }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState<string | null>(null);
+  const [approved, setApproved] = useState(false);
+  const sendMut = useMutation({
+    mutationFn: async () => {
+      const el = document.getElementById(`chat-draft-${msgId}`) as HTMLTextAreaElement | null;
+      const message = (el?.value ?? draft).trim();
+      return api.sendNegotiationMessage({ negotiationId: negId, message: message || draft });
+    },
+    onSuccess: (r) => { setApproved(true); setNote(r.note); queryClient.invalidateQueries({ queryKey: ["negotiations"] }); queryClient.invalidateQueries({ queryKey: ["threads"] }); },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  if (approved) {
+    return <p className="mt-2 rounded-2xl bg-[#cdf463]/25 px-3 py-2 text-sm text-[var(--text)]" role="status"><span className="font-bold">{t("chat.negApproved")}</span>{note ? ` ${note}` : ""}</p>;
+  }
+  return (
+    <div className="mt-2">
+      <button type="button" className={btnPrimary} disabled={sendMut.isPending} onClick={() => sendMut.mutate()}>
+        <Send className="h-4 w-4" aria-hidden /> {sendMut.isPending ? t("chat.negSending") : t("chat.negApprove")}
+      </button>
+      <p className="mt-1.5 text-xs text-[var(--dim)]">{t("chat.negApproveHint")}</p>
+      {note && <p className="mt-1 text-xs font-bold text-[var(--danger)]" role="alert">{note}</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------- Live voice orb
+// ChatGPT-style live voice: a full-screen dark stage with one glowing
+// orb in the centre. Tap the orb button in the chat header and you
+// just talk — the orb breathes with your voice while listening (real
+// mic level through an analyser), swirls while Owlget thinks, and
+// pulses while it speaks in its one AI voice (Cartesia → ElevenLabs →
+// Gemini, never the device voice). Captions show what you said and
+// what Owlget answered. Tap the orb mid-reply to interrupt; the mic
+// reopens by itself when Owlget finishes. Mute and End live at the
+// bottom, inside the safe area.
+type LiveRecog = {
+  lang: string; interimResults: boolean; continuous: boolean;
+  start: () => void; stop: () => void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+};
+type LiveState = "listening" | "thinking" | "speaking" | "muted";
+
+function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInterrupt }: {
+  onClose: () => void;
+  onUtterance: (text: string) => void;
+  speaking: boolean;
+  busy: boolean;
+  latestReply: string;
+  onInterrupt: () => void;
+}) {
+  useLang();
+  const [liveState, setLiveState] = useState<LiveState>("listening");
+  const [muted, setMuted] = useState(false);
+  const [caption, setCaption] = useState("");
+  const [youSaid, setYouSaid] = useState("");
+  const [level, setLevel] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+  const closedRef = useRef(false);
+  const mutedRef = useRef(false);
+  const speakingRef = useRef(speaking);
+  const busyRef = useRef(busy);
+  const stateRef = useRef<LiveState>("listening");
+  const recogRef = useRef<LiveRecog | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef(0);
+  const levelRef = useRef(0);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const speechSeenRef = useRef(false);
+  const silenceSinceRef = useRef(0);
+  const discardRecRef = useRef(false);
+  const restartTimerRef = useRef(0);
+  const srSupported = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+
+  const setStateBoth = (s: LiveState) => { stateRef.current = s; setLiveState(s); };
+
+  // ---- listening engines -------------------------------------------------
+  const stopListening = () => {
+    try { recogRef.current?.stop(); } catch { /* already stopped */ }
+    recogRef.current = null;
+    if (recRef.current && recRef.current.state !== "inactive") {
+      discardRecRef.current = true;
+      try { recRef.current.stop(); } catch { /* ignore */ }
+    }
+    recRef.current = null;
+  };
+
+  const submitUtterance = (text: string) => {
+    const clean = text.trim();
+    if (!clean || closedRef.current) return;
+    stopListening();
+    setCaption("");
+    setYouSaid(clean);
+    setStateBoth("thinking");
+    onUtterance(clean);
+  };
+
+  const startRecorderTurn = () => {
+    const stream = streamRef.current;
+    if (!stream || closedRef.current || mutedRef.current || typeof MediaRecorder === "undefined") return;
+    try {
+      const rec = new MediaRecorder(stream);
+      chunksRef.current = [];
+      speechSeenRef.current = false;
+      silenceSinceRef.current = 0;
+      discardRecRef.current = false;
+      rec.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      rec.onstop = async () => {
+        recRef.current = null;
+        if (discardRecRef.current || closedRef.current) return;
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
+        if (blob.size === 0 || !speechSeenRef.current) { if (!closedRef.current && !mutedRef.current && stateRef.current === "listening") startRecorderTurn(); return; }
+        setStateBoth("thinking");
+        try {
+          const file = new File([blob], "voice.webm", { type: blob.type });
+          const { dataBase64, mimeType } = await fileToBase64(file);
+          const res = await api.transcribeAudio({ dataBase64, mimeType, durationSeconds: 4 });
+          if (res.text) { submitUtterance(res.text); return; }
+          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); startRecorderTurn(); }
+        } catch {
+          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); startRecorderTurn(); }
+        }
+      };
+      recRef.current = rec;
+      rec.start();
+    } catch { /* recorder unavailable — SR path or nothing */ }
+  };
+
+  const startListening = () => {
+    if (closedRef.current || mutedRef.current || speakingRef.current || busyRef.current) return;
+    setStateBoth("listening");
+    if (srSupported) {
+      try {
+        const Ctor = (window as unknown as { SpeechRecognition?: new () => LiveRecog; webkitSpeechRecognition?: new () => LiveRecog }).SpeechRecognition
+          ?? (window as unknown as { webkitSpeechRecognition?: new () => LiveRecog }).webkitSpeechRecognition;
+        if (!Ctor) { startRecorderTurn(); return; }
+        if (recogRef.current) return;
+        const rec = new Ctor();
+        rec.lang = localeOf(getLang());
+        rec.interimResults = true;
+        rec.continuous = true;
+        rec.onresult = (e) => {
+          let interim = "";
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const r = e.results[i]!;
+            const transcript = r[0]?.transcript ?? "";
+            if (r.isFinal) { if (transcript.trim()) { submitUtterance(transcript); return; } }
+            else interim += transcript;
+          }
+          if (interim) setCaption(interim);
+        };
+        rec.onerror = (ev) => {
+          recogRef.current = null;
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            setNote(t("chat.vn.blocked"));
+            return;
+          }
+          // Transient errors: quietly reopen below via onend.
+        };
+        rec.onend = () => {
+          recogRef.current = null;
+          if (!closedRef.current && !mutedRef.current && !speakingRef.current && !busyRef.current && stateRef.current === "listening") {
+            window.clearTimeout(restartTimerRef.current);
+            restartTimerRef.current = window.setTimeout(() => startListening(), 250);
+          }
+        };
+        recogRef.current = rec;
+        rec.start();
+      } catch {
+        startRecorderTurn();
+      }
+    } else {
+      startRecorderTurn();
+    }
+  };
+  const startListeningRef = useRef(startListening);
+  startListeningRef.current = startListening;
+
+  // ---- mic level + voice activity (drives the orb + Whisper VAD) --------
+  useEffect(() => {
+    let cancelled = false;
+    let lastPaint = 0;
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+        if (cancelled) { stream.getTracks().forEach((tr) => tr.stop()); return; }
+        streamRef.current = stream;
+        const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AC) return;
+        const ctxAudio = new AC();
+        const analyser = ctxAudio.createAnalyser();
+        analyser.fftSize = 512;
+        ctxAudio.createMediaStreamSource(stream).connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const loop = () => {
+          rafRef.current = requestAnimationFrame(loop);
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) { const v = (data[i]! - 128) / 128; sum += v * v; }
+          const rms = Math.min(1, Math.sqrt(sum / data.length) * 3.2);
+          levelRef.current = rms;
+          // Whisper-turn VAD: once speech is heard, ~0.9s of silence
+          // ends the turn and sends it for transcription.
+          if (!srSupported && recRef.current && stateRef.current === "listening") {
+            if (rms > 0.09) { speechSeenRef.current = true; silenceSinceRef.current = 0; }
+            else if (speechSeenRef.current) {
+              if (!silenceSinceRef.current) silenceSinceRef.current = performance.now();
+              else if (performance.now() - silenceSinceRef.current > 900) {
+                const rec = recRef.current;
+                if (rec && rec.state !== "inactive") { discardRecRef.current = false; try { rec.stop(); } catch { /* ignore */ } }
+              }
+            }
+          }
+          const now = performance.now();
+          if (now - lastPaint > 70) { lastPaint = now; setLevel(rms); }
+        };
+        loop();
+      } catch {
+        if (!cancelled) setNote(t("chat.vn.blocked"));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafRef.current);
+      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- conversation loop: listen → think → speak → listen again ---------
+  useEffect(() => { speakingRef.current = speaking; busyRef.current = busy; }, [speaking, busy]);
+  useEffect(() => {
+    if (speaking) {
+      stopListening();
+      setStateBoth("speaking");
+      setCaption("");
+    } else if (!busy && stateRef.current !== "listening" && stateRef.current !== "muted") {
+      startListeningRef.current();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speaking, busy]);
+  useEffect(() => {
+    startListeningRef.current();
+    return () => {
+      closedRef.current = true;
+      window.clearTimeout(restartTimerRef.current);
+      stopListening();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    mutedRef.current = next;
+    if (next) {
+      stopListening();
+      setStateBoth("muted");
+    } else {
+      setStateBoth("listening");
+      startListeningRef.current();
+    }
+  };
+
+  const endSession = () => {
+    closedRef.current = true;
+    stopListening();
+    onInterrupt();
+    onClose();
+  };
+
+  const orbScale = liveState === "listening" ? 1 + level * 0.22 : 1;
+  const stateLabel = liveState === "listening" ? t("live.listening") : liveState === "thinking" ? t("live.thinking") : liveState === "speaking" ? t("live.speaking") : t("live.muted");
+  const replyCaption = stripUserEcho(latestReply, youSaid);
+
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-[#0a0612] text-white" role="dialog" aria-modal="true" aria-label={t("live.title")}>
+      <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(60% 45% at 50% 38%, rgba(124,92,214,0.28), transparent 70%), radial-gradient(45% 35% at 50% 85%, rgba(205,244,99,0.10), transparent 70%)" }} />
+      <div className="relative flex items-center justify-between px-4 pt-4">
+        <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold ring-1 ring-white/15">
+          <span className={`h-2 w-2 rounded-full ${liveState === "muted" ? "bg-[#ff8a9a]" : "bg-[#cdf463] animate-pulse"}`} aria-hidden />
+          {stateLabel}
+        </span>
+        <span className="flex items-center gap-1.5 text-xs font-bold text-white/60"><OwlMark size={16} beak="#cdf463" /> {t("live.title")}</span>
+      </div>
+
+      <div className="relative flex flex-1 flex-col items-center justify-center px-6">
+        <div className="relative flex items-center justify-center">
+          <div aria-hidden className={`absolute h-72 w-72 rounded-full bg-[#7c5cd6]/30 blur-3xl transition-transform duration-150 ${liveState === "speaking" ? "live-orb-glow" : ""}`} style={{ transform: `scale(${1 + level * 0.35})` }} />
+          <div aria-hidden className={`absolute h-56 w-56 rounded-full bg-[#cdf463]/15 blur-2xl ${liveState === "thinking" ? "live-orb-breathe" : ""}`} />
+          <button
+            type="button"
+            onClick={() => { if (speaking) { onInterrupt(); startListeningRef.current(); } }}
+            aria-label={speaking ? t("live.interrupt") : t("live.title")}
+            className="relative h-44 w-44 rounded-full shadow-[0_30px_80px_rgba(124,92,214,0.45)] ring-1 ring-white/25 transition-transform duration-150 sm:h-52 sm:w-52"
+            style={{
+              transform: `scale(${orbScale})`,
+              background: "radial-gradient(circle at 32% 28%, #fdf6ec 0%, #ffb59d 26%, #ff7a59 45%, #7c5cd6 78%, #3d2320 115%)",
+            }}
+          >
+            <span aria-hidden className={`absolute inset-0 rounded-full ${liveState === "thinking" ? "live-orb-spin" : ""}`} style={{ background: "conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.35) 40deg, transparent 90deg, rgba(205,244,99,0.30) 200deg, transparent 260deg)" }} />
+            <span aria-hidden className={`absolute inset-[13%] rounded-full bg-[#150e18]/25 backdrop-blur-[2px] ${liveState === "speaking" ? "live-orb-speak" : ""}`} />
+            <span className="absolute inset-0 flex items-center justify-center">
+              <OwlMark size={64} beak="#cdf463" />
+            </span>
+          </button>
+        </div>
+        <p className="mt-8 text-center font-display text-xl font-extrabold" aria-live="polite">{stateLabel}</p>
+        <p className="mt-1 text-center text-sm text-white/55">{speaking ? t("live.tapInterrupt") : liveState === "listening" ? t("live.justTalk") : ""}</p>
+
+        <div className="mt-6 w-full max-w-md space-y-2 text-center" aria-live="polite">
+          {(caption || youSaid) && (
+            <p className="rounded-3xl bg-white/8 px-4 py-2.5 text-[15px] leading-relaxed text-white/90 ring-1 ring-white/10">
+              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[#cdf463]">{t("live.you")}</span>
+              {caption || youSaid}
+            </p>
+          )}
+          {replyCaption && liveState !== "listening" && (
+            <p className="rounded-3xl bg-white/8 px-4 py-2.5 text-[15px] leading-relaxed text-white/90 ring-1 ring-white/10">
+              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[#ffb59d]">Owlget</span>
+              {replyCaption.length > 220 ? `${replyCaption.slice(0, 220)}…` : replyCaption}
+            </p>
+          )}
+          {note && <p className="text-sm font-bold text-[#ff8a9a]" role="alert">{note}</p>}
+        </div>
+      </div>
+
+      <div className="relative flex items-center justify-center gap-5 px-6 pb-safe pt-2" style={{ paddingBottom: "max(1.75rem, env(safe-area-inset-bottom))" }}>
+        <button type="button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? t("live.unmute") : t("live.mute")} className={`flex h-14 w-14 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${muted ? "bg-[#ff8a9a] text-black ring-transparent" : "bg-white/10 text-white ring-white/20"}`}>
+          {muted ? <MicOff className="h-6 w-6" aria-hidden /> : <Mic className="h-6 w-6" aria-hidden />}
+        </button>
+        <button type="button" onClick={endSession} aria-label={t("live.end")} className="flex h-14 min-w-32 items-center justify-center gap-2 rounded-full bg-[#e5484d] px-6 font-display text-base font-extrabold text-white shadow-lg transition-transform active:scale-95">
+          <X className="h-5 w-5" aria-hidden /> {t("live.end")}
+        </button>
+        <span className="flex h-14 w-14 items-center justify-center" aria-hidden>
+          <Captions className="h-6 w-6 text-[#cdf463]" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, customUrl }: { seed: { text: string; nonce: number }; go: (t: Tab) => void; prefs: VoicePrefs; onPrefs: (p: VoicePrefs) => void; displayName: string; avatar: string; avatarColor: string; customUrl: string | null }) {
   const queryClient = useQueryClient();
   useLang();
@@ -5056,8 +5608,23 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const recogRef = useRef<SpeechRecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const lastSeed = useRef(0);
+  // The user's most recent message — the voice must never read it
+  // back (see stripUserEcho). Live voice mode: while the orb session
+  // is open, replies are always spoken (that is the point of the
+  // mode), still only Owlget's own words.
+  const lastUserRef = useRef("");
+  const [liveOn, setLiveOn] = useState(false);
+  const liveRef = useRef(false);
+  useEffect(() => { liveRef.current = liveOn; if (!liveOn) stopSmartSpeech(); }, [liveOn]);
 
   const voiceSupported = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+  const latestReply = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role === "assistant") return m.text;
+    }
+    return "";
+  }, [messages]);
 
   // Continue ids after any restored history, persist every change, and
   // restore the scroll position once after a reload/remount.
@@ -5080,19 +5647,24 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   }, [messages]);
 
   function speak(text: string) {
-    if (!voiceOn) return;
+    if (!voiceOn && !liveRef.current) return;
+    // Only Owlget's own words are ever spoken: any sentence that
+    // reads the user's typing back is stripped first, and if the
+    // whole reply was an echo, Owlget stays silent for it.
+    const clean = stripUserEcho(text, lastUserRef.current);
+    if (!clean) return;
     setSpeaking(true);
     setPreparingVoice(false);
     setVoiceFailedText(null);
-    // speakSmart starts with a tiny first chunk and prefetches at most
-    // one chunk ahead; text is never delayed waiting for audio. On any
-    // failure Owlget stays silent (never the device voice) and offers a
-    // retry for this exact reply.
+    // speakSmart starts with a tiny first chunk and prefetches the
+    // next chunks while it plays; text is never delayed waiting for
+    // the full reply's audio. On any failure Owlget stays silent
+    // (never the device voice) and offers a retry for this reply.
     void speakSmart(
-      text,
+      clean,
       prefs,
       () => { setSpeaking(false); setPreparingVoice(false); },
-      (note) => { setVoiceNote(note); setVoiceFailedText(text); },
+      (note) => { setVoiceNote(note); setVoiceFailedText(clean); },
       () => setPreparingVoice(true),
     );
   }
@@ -5126,6 +5698,9 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   function push(role: "user" | "assistant", text: string, extra?: Partial<ChatMsg>): ChatMsg {
     const msg: ChatMsg = { id: idRef.current++, role, text, ...extra };
     setMessages((m) => [...m, msg]);
+    // User messages are NEVER spoken — only assistant replies are,
+    // and speak() strips any echo of this text out of them first.
+    if (role === "user") lastUserRef.current = text;
     if (role === "assistant") speak(text);
     return msg;
   }
@@ -5217,33 +5792,65 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         queryClient.invalidateQueries();
         push("assistant", t("chat.ans.tracked", { product: plan.product, budget: plan.budgetCents != null ? t("chat.ans.trackedBudget", { amount: fmt(plan.budgetCents) }) : "" }));
       } else if (plan.intent === "negotiate") {
-        const { deals } = await api.listDealRequests({ limit: 10 });
         const wanted = (plan.product ?? "").trim().toLowerCase();
-        const target =
-          deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted)) ??
-          deals.find((d) => d.offers.length > 0);
-        if (!target) {
-          push("assistant", t("chat.ans.negNone"));
-        } else {
-          const bestOffer = target.offers[0]!;
+        // "Negotiate with the seller about my order": an owned item
+        // (a real order in the library) wins over deal reports — the
+        // negotiation is then about that order, with its seller.
+        const { items: ownedItems } = await api.listOwned({});
+        const orderItem = wanted
+          ? ownedItems.find((i) => i.name.toLowerCase().includes(wanted) || wanted.includes(i.name.toLowerCase()))
+          : undefined;
+        if (orderItem) {
           const { negotiation: pack } = await api.createNegotiation({
-            productName: target.query,
-            retailer: bestOffer.retailer,
-            dealRequestId: target.id,
-            ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : target.budgetCents != null ? { targetPriceCents: target.budgetCents } : {}),
+            productName: orderItem.name,
+            retailer: orderItem.retailer ?? "Seller",
+            ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : {}),
           });
           queryClient.invalidateQueries();
           const opener = pack.log.find((l) => l.kind === "draft_opener");
           push(
             "assistant",
-            t("chat.ans.negPack", {
+            t("chat.ans.negOrder", {
+              name: orderItem.name,
+              retailer: pack.retailer,
+              opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
+            }),
+            opener ? { draft: opener.text, negId: pack.id } : undefined,
+          );
+        } else {
+          const { deals } = await api.listDealRequests({ limit: 10 });
+          // Marketplace sellers first — they're the ones who can
+          // actually say yes to an offer. Corporate retailers are the
+          // fallback and get a price-match ask, not a haggle.
+          const target =
+            deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted) && d.offers.some((o) => MARKETPLACE_RE.test(o.retailer))) ??
+            deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted)) ??
+            deals.find((d) => d.offers.length > 0 && d.offers.some((o) => MARKETPLACE_RE.test(o.retailer))) ??
+            deals.find((d) => d.offers.length > 0);
+          if (!target) {
+            push("assistant", t("chat.ans.negNone"));
+          } else {
+            const bestOffer = target.offers.find((o) => MARKETPLACE_RE.test(o.retailer)) ?? target.offers[0]!;
+            const { negotiation: pack } = await api.createNegotiation({
+              productName: target.query,
+              retailer: bestOffer.retailer,
+              dealRequestId: target.id,
+              ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : target.budgetCents != null ? { targetPriceCents: target.budgetCents } : {}),
+            });
+            queryClient.invalidateQueries();
+            const opener = pack.log.find((l) => l.kind === "draft_opener");
+            const packText = t("chat.ans.negPack", {
               retailer: pack.retailer,
               opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
               landing: pack.landingLowCents != null && pack.landingHighCents != null ? `${fmt(pack.landingLowCents)} – ${fmt(pack.landingHighCents)}` : "—",
               best: pack.bestVerifiedCents != null ? fmt(pack.bestVerifiedCents) : "—",
-            }),
-            opener ? { draft: opener.text } : undefined,
-          );
+            });
+            push(
+              "assistant",
+              MARKETPLACE_RE.test(pack.retailer) ? packText : `${packText} ${t("chat.ans.negCorporate")}`,
+              opener ? { draft: opener.text, negId: pack.id } : undefined,
+            );
+          }
         }
       } else if (plan.intent === "protect") {
         const { items } = await api.listOwned({});
@@ -5418,6 +6025,10 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 items-center justify-center rounded-full ${voiceOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             {voiceOn ? <Volume2 className="h-5 w-5" aria-hidden /> : <VolumeX className="h-5 w-5" aria-hidden />}
           </button>
+          <button type="button" onClick={() => { stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_24px_rgba(124,92,214,0.5)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+            <Mic className="h-5 w-5" aria-hidden />
+            <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
+          </button>
           {speaking && (
             <button type="button" onClick={stopSpeaking} aria-label={t("chat.stopAria")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ff9d87] text-black">
               <Square className="h-4 w-4 fill-black" aria-hidden />
@@ -5502,7 +6113,22 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                   <button type="button" className={btnGhost} onClick={() => go("deals")}>{t("chat.openDeals")}</button>
                   <button type="button" className={btnGhost} onClick={() => void send(t("chat.chip4"))}>{t("chat.negotiate")}</button>
                   <ChatDealActions deal={m.deal} />
+                  <button type="button" className={btnGhost} onClick={() => {
+                    const o = m.deal!.offers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b));
+                    push("assistant", t("chat.buyPrompt", { name: m.deal!.query }), { buy: { dealId: m.deal!.id, retailer: o.retailer, totalCents: o.totalCents || o.priceCents, delivery: o.deliveryTime ?? null, productName: m.deal!.query } });
+                  }}>
+                    <CreditCard className="h-4 w-4" aria-hidden /> {t("chat.buyCta")}
+                  </button>
                 </div>
+              )}
+              {m.buy && (
+                <BuyApprovalCard
+                  msg={m}
+                  onBought={(r) => {
+                    setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, buyDone: true } : x)));
+                    push("assistant", t("chat.buyDone", { retailer: r.retailer, total: fmt(r.totalCents) }));
+                  }}
+                />
               )}
               {m.draft && (
                 <div className="mt-3">
@@ -5513,6 +6139,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                   }}>
                     {copiedId === m.id ? <><Check className="h-4 w-4" aria-hidden /> {t("chat.copied")}</> : <><Copy className="h-4 w-4" aria-hidden /> {t("chat.copy")}</>}
                   </button>
+                  {m.negId != null && <NegotiateSendActions negId={m.negId} draft={m.draft} msgId={m.id} />}
                 </div>
               )}
             </div>
@@ -5558,6 +6185,16 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         <p className="mt-2 text-center text-xs text-[var(--dim)]">{t("chat.never")}</p>
         </div>
       </div>
+      {liveOn && (
+        <LiveVoiceOrb
+          onClose={() => setLiveOn(false)}
+          onUtterance={(text) => { void send(text); }}
+          speaking={speaking}
+          busy={busy}
+          latestReply={latestReply}
+          onInterrupt={stopSpeaking}
+        />
+      )}
     </section>
   );
 }
@@ -6852,6 +7489,45 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
 // sends the text (never a page URL — the shell owns page sharing):
 // the Web Share API where the device offers it, a WhatsApp deep
 // link, or copy-to-clipboard.
+// ------------------------------------------------------- Referral invite
+// A plain, honest invite: no fake bonus, no invented rewards — just
+// "I use Owlget, try it", shared through the device share sheet,
+// WhatsApp or copy. The more shoppers negotiate together, the more
+// group-buying power everyone gets.
+function ReferralCard() {
+  useLang();
+  const [copied, setCopied] = useState(false);
+  const text = t("ref.text");
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const copy = () => {
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }).catch(() => undefined);
+  };
+  const btnCls = "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-extrabold transition-transform active:scale-95";
+  return (
+    <section aria-label={t("ref.title")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <p className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--text)]"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e3d7ff] text-black"><UserPlus className="h-5 w-5" aria-hidden /></span> {t("ref.title")}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("ref.body")}</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {canShare && (
+          <button type="button" onClick={() => { void navigator.share({ title: "OWLGET.", text }).catch(() => undefined); }} className={`${btnCls} bg-[#171321] text-white`}>
+            <Share2 className="h-4 w-4" aria-hidden /> {t("ref.cta")}
+          </button>
+        )}
+        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp — ${t("ref.cta")}`} className={`${btnCls} bg-[var(--surface-2)] text-[var(--text)]`}>
+          <WhatsAppIcon className="h-5 w-5" /> WhatsApp
+        </a>
+        <button type="button" onClick={copy} className={`${btnCls} bg-[var(--surface-2)] text-[var(--text)]`}>
+          {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />} {copied ? t("ref.copied") : t("ref.copy")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function ShareSavingsCard({ savedCents, dealCount, ownedCount }: { savedCents: number; dealCount: number; ownedCount: number }) {
   useLang();
   const [copied, setCopied] = useState(false);
@@ -7052,6 +7728,8 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         {d && d.totalSavedCents > 0 && (
           <ShareSavingsCard savedCents={d.totalSavedCents} dealCount={d.dealCount} ownedCount={d.ownedCount} />
         )}
+
+        <ReferralCard />
 
         {/* Quick actions */}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label={t("prof.activity")}>
@@ -7338,6 +8016,7 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
     { id: "chat", label: t("nav.chat"), icon: <MessageCircle className="h-4 w-4" aria-hidden /> },
     { id: "deals", label: t("sec.shop"), icon: <Bot className="h-4 w-4" aria-hidden /> },
     { id: "library", label: t("sec.own"), icon: <LibraryBig className="h-4 w-4" aria-hidden /> },
+    { id: "sell", label: t("sec.sell"), icon: <Tag className="h-4 w-4" aria-hidden /> },
     { id: "money", label: t("sec.money"), icon: <Wallet className="h-4 w-4" aria-hidden /> },
     { id: "loyalty", label: t("sec.loyalty"), icon: <Plane className="h-4 w-4" aria-hidden /> },
     { id: "lists", label: t("sec.together"), icon: <ListChecks className="h-4 w-4" aria-hidden /> },
@@ -7353,6 +8032,7 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
 export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
   deals: "bg-[#cdf463] text-black",
   library: "bg-[#e3d7ff] text-black",
+  sell: "bg-[#ffb3c7] text-black",
   money: "bg-[#7cb518] text-white",
   loyalty: "bg-[#ff9d87] text-black",
   lists: "bg-[#ffb3c7] text-black",
@@ -7516,6 +8196,15 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
           <Camera className="h-4 w-4" aria-hidden /> {photoBusy ? t("common.loading") : t("shop.photoGo")}
           <input type="file" accept="image/*" className="sr-only" aria-label={t("shop.photo")} onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhoto(f); e.target.value = ""; }} />
         </label>
+        <button type="button" className="inline-flex min-h-11 items-center gap-2 self-start rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)] transition-transform active:scale-95" onClick={async () => {
+          try {
+            const txt = (await navigator.clipboard.readText()).trim();
+            if (/^https:\/\//i.test(txt)) { setLink(txt); setMsg(null); }
+            else setMsg(t("shop.pasteFail"));
+          } catch { setMsg(t("shop.pasteFail")); }
+        }}>
+          <Copy className="h-4 w-4" aria-hidden /> {t("shop.pasteLink")}
+        </button>
         {msg && <p role="status" className="text-sm text-[var(--dim)]">{msg}</p>}
       </div>
     </section>
@@ -7525,6 +8214,23 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
 // ---------------------------------------------------------- Negotiate Hub
 type HubThreadSel = { kind: "room"; id: number } | { kind: "seller"; id: number } | null;
 
+// ------------------------------------------------------------ Messages
+// One Discord-style home for every conversation Owlget touches:
+// a channel sidebar (Selling inbox, Negotiating, Channels, Direct
+// messages) and one chat pane with presence and reactions. Selling
+// threads are the seller inbox (one per listing, buyer replies are
+// logged there); Negotiating holds the buyer-side seller chats from
+// negotiation packs; channels and DMs are Owlget rooms. Colour-coded
+// categories keep buying and selling unmistakable.
+const HUB_KIND_STYLE: Record<string, { bg: string; label: string }> = {
+  buyer: { bg: "bg-[#cdf463]", label: "#" },
+  group: { bg: "bg-[#d3ecff]", label: "#" },
+  household: { bg: "bg-[#ffd9e8]", label: "#" },
+  community: { bg: "bg-[#fdeeda]", label: "#" },
+  dm: { bg: "bg-[#e3d7ff]", label: "@" },
+  seller: { bg: "bg-[#ffb3c7]", label: "€" },
+};
+
 function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   useLang();
   const queryClient = useQueryClient();
@@ -7533,89 +8239,205 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const threads = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}), refetchInterval: 5000 });
   const negs = useQuery({ queryKey: ["negotiations"], queryFn: () => api.listNegotiations({}) });
   const [roomTitle, setRoomTitle] = useState("");
-  const [roomKind, setRoomKind] = useState<"buyer" | "group" | "household" | "community">("buyer");
+  const [roomKind, setRoomKind] = useState<"buyer" | "group" | "household" | "community" | "dm">("buyer");
   const create = useMutation({
     mutationFn: async () => api.createThread({ kind: roomKind, title: roomTitle.trim() }),
     onSuccess: (r) => { setRoomTitle(""); queryClient.invalidateQueries({ queryKey: ["threads"] }); setSel({ kind: "room", id: r.id }); },
   });
-  if (sel?.kind === "room") return <HubRoom threadId={sel.id} onBack={() => setSel(null)} />;
-  if (sel?.kind === "seller") {
-    const n = negs.data?.negotiations.find((x) => x.id === sel.id);
+  const allThreads = threads.data?.threads ?? [];
+  const match = (s: string) => !q || s.toLowerCase().includes(q.toLowerCase());
+  const sellerThreads = allThreads.filter((th) => th.kind === "seller" && match(`${th.title} ${th.productName ?? ""}`));
+  const dmThreads = allThreads.filter((th) => th.kind === "dm" && match(th.title));
+  const channels = allThreads.filter((th) => th.kind !== "seller" && th.kind !== "dm" && match(th.title));
+  const sellerList = (negs.data?.negotiations ?? []).filter((n) => match(`${n.retailer} ${n.productName}`));
+  const totalUnread = allThreads.reduce((n, th) => n + th.unreadCount, 0);
+
+  const threadRow = (th: (typeof allThreads)[number]) => {
+    const style = HUB_KIND_STYLE[th.kind] ?? HUB_KIND_STYLE.buyer!;
+    const active = sel?.kind === "room" && sel.id === th.id;
     return (
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <button type="button" className={btnGhost} onClick={() => setSel(null)}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("hub.back")}</button>
-        {n && (
-          <div className="mt-3 grid gap-3">
-            <h3 className="font-display text-xl font-extrabold text-[var(--text)]">{n.retailer} — {n.productName}</h3>
-            <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: n.status })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
-            <p className="rounded-2xl bg-[#fde68a]/40 px-3 py-2 text-sm text-[var(--text)]">{t("hub.externalNote")}</p>
-            <div className="grid gap-2">
-              {n.log.map((l, i) => (
-                <div key={i} className={`max-w-[85%] rounded-[20px] px-3.5 py-2.5 text-sm ${l.who === "seller" ? "bg-[var(--surface-2)] text-[var(--text)]" : "ms-auto bg-[#171321] text-white"}`}>
-                  <p>{l.text}</p>
-                  {l.priceCents != null && <p className="mt-1 text-xs font-bold">{fmt(l.priceCents)}</p>}
-                </div>
-              ))}
-            </div>
-            <p className="text-sm text-[var(--dim)]">{t("hub.pasteReply")}</p>
-            <button type="button" className={btnPrimary} onClick={() => go("deals")}>{t("sec.shop")}</button>
-          </div>
-        )}
-      </section>
+      <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full items-center gap-3 rounded-[18px] px-3 text-left transition-all active:scale-[0.99] ${active ? "bg-[var(--text)] text-[var(--bg)] shadow-md" : "bg-[var(--surface-2)] hover:brightness-105"}`}>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-display text-sm font-black text-black ${style.bg}`}>{th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : style.label}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-bold">{th.title}</span>
+          <span className={`block truncate text-xs ${active ? "opacity-70" : "text-[var(--dim)]"}`}>{th.kind === "seller" ? (th.productName ?? t("msg.sellerInbox")) : t(`hub.kind.${th.kind}`)}{th.lastText ? ` · ${th.lastText}` : ""}</span>
+        </span>
+        {th.unreadCount > 0 && <span className="shrink-0 rounded-full bg-[var(--danger)] px-2 py-0.5 text-[11px] font-bold text-white">{th.unreadCount}</span>}
+        <ChevronRight className={`h-4 w-4 shrink-0 rtl:rotate-180 ${active ? "opacity-70" : "text-[var(--dim)]"}`} aria-hidden />
+      </button>
     );
-  }
-  const roomList = (threads.data?.threads ?? []).filter((th) => !q || th.title.toLowerCase().includes(q.toLowerCase()));
-  const sellerList = (negs.data?.negotiations ?? []).filter((n) => !q || `${n.retailer} ${n.productName}`.toLowerCase().includes(q.toLowerCase()));
+  };
+
+  const sectionLabel = (text: string, color: string) => (
+    <h4 className="mt-5 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-widest text-[var(--dim)]">
+      <span className={`h-2 w-2 rounded-full ${color}`} aria-hidden /> {text}
+    </h4>
+  );
+
   return (
-    <div className="grid gap-4">
-      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><MessagesSquare className="h-5 w-5" aria-hidden /> {t("hub.title")}</h3>
-        <p className="mt-1 text-sm text-[var(--dim)]">{t("hub.sub")}</p>
-        <p className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-xs leading-relaxed text-[var(--dim)]">{t("hub.safety")} {t("hub.verifiedWhy")}</p>
+    <div className="grid items-start gap-4 lg:grid-cols-[330px_minmax(0,1fr)]">
+      <aside className={`${sel ? "hidden lg:block" : ""} rounded-[28px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]`} aria-label={t("msg.title")}>
+        <div className="flex items-center gap-2.5 px-1">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#171321] text-[#cdf463]"><MessagesSquare className="h-5 w-5" aria-hidden /></span>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-display text-xl font-extrabold leading-tight text-[var(--text)]">{t("msg.title")}</h3>
+            <p className="truncate text-xs text-[var(--dim)]">{t("msg.sub")}</p>
+          </div>
+          {totalUnread > 0 && <span className="rounded-full bg-[var(--danger)] px-2.5 py-1 text-xs font-bold text-white">{totalUnread}</span>}
+        </div>
+        <div className="mt-3 flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3 py-2 text-xs font-bold text-[var(--text)]">
+          <span className="relative flex h-2.5 w-2.5"><span className="absolute h-full w-full animate-ping rounded-full bg-[#7cb518] opacity-60" aria-hidden /><span className="h-2.5 w-2.5 rounded-full bg-[#7cb518]" aria-hidden /></span>
+          {t("msg.presence")}
+        </div>
         <label className="sr-only" htmlFor="hub-search">{t("hub.searchPh")}</label>
         <input id="hub-search" className={`${inputCls} mt-3`} placeholder={t("hub.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <h4 className="mt-4 text-sm font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("hub.rooms")}</h4>
-        <div className="mt-2 grid gap-2">
-          {roomList.length === 0 && <p className="text-sm text-[var(--dim)]">{t("hub.empty")}</p>}
-          {roomList.map((th) => (
-            <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} className="flex min-h-14 items-center gap-3 rounded-[20px] bg-[var(--surface-2)] px-3.5 text-left transition-transform active:scale-[0.99]" aria-label={`${t("hub.open")}: ${th.title}`}>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#cdf463] font-display text-sm font-black text-black">{th.title.charAt(0).toUpperCase()}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-[var(--text)]">{th.title}</span>
-                <span className="block truncate text-xs text-[var(--dim)]">{t(`hub.kind.${th.kind}`)}{th.lastText ? ` · ${th.lastText}` : ""}</span>
-              </span>
-              {th.unreadCount > 0 && <span className="rounded-full bg-[var(--danger)] px-2 py-0.5 text-[11px] font-bold text-white">{t("hub.unread", { n: String(th.unreadCount) })}</span>}
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
-            </button>
-          ))}
+
+        {sectionLabel(t("msg.catSelling"), "bg-[#ff7a59]")}
+        <div className="mt-2 grid gap-1.5">
+          {sellerThreads.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noSellerThreads")}</p>}
+          {sellerThreads.map(threadRow)}
         </div>
-        <h4 className="mt-4 text-sm font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("hub.sellers")}</h4>
-        <div className="mt-2 grid gap-2">
-          {sellerList.map((n) => (
-            <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} className="flex min-h-14 items-center gap-3 rounded-[20px] bg-[var(--surface-2)] px-3.5 text-left transition-transform active:scale-[0.99]" aria-label={`${t("hub.open")}: ${n.retailer}`}>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{n.retailer.charAt(0).toUpperCase()}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold text-[var(--text)]">{n.retailer} · {n.productName}</span>
-                <span className="block truncate text-xs text-[var(--dim)]">{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</span>
-              </span>
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{n.status}</span>
-            </button>
-          ))}
+
+        {sectionLabel(t("msg.catNegotiating"), "bg-[#7c5cd6]")}
+        <div className="mt-2 grid gap-1.5">
+          {sellerList.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noNegotiations")}</p>}
+          {sellerList.map((n) => {
+            const active = sel?.kind === "seller" && sel.id === n.id;
+            return (
+              <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer}`} className={`flex min-h-14 w-full items-center gap-3 rounded-[18px] px-3 text-left transition-all active:scale-[0.99] ${active ? "bg-[var(--text)] text-[var(--bg)] shadow-md" : "bg-[var(--surface-2)] hover:brightness-105"}`}>
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{n.retailer.charAt(0).toUpperCase()}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">{n.retailer} · {n.productName}</span>
+                  <span className={`block truncate text-xs ${active ? "opacity-70" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</span>
+                </span>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{n.status}</span>
+              </button>
+            );
+          })}
         </div>
-        <form className="mt-4 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3" onSubmit={(e) => { e.preventDefault(); if (roomTitle.trim()) create.mutate(); }}>
-          <span className="text-sm font-bold text-[var(--text)]">{t("hub.newRoom")}</span>
+
+        {sectionLabel(t("msg.catChannels"), "bg-[#7cb518]")}
+        <div className="mt-2 grid gap-1.5">
+          {channels.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("hub.empty")}</p>}
+          {channels.map(threadRow)}
+        </div>
+
+        {sectionLabel(t("msg.catDms"), "bg-[#e3d7ff]")}
+        <div className="mt-2 grid gap-1.5">
+          {dmThreads.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noDms")}</p>}
+          {dmThreads.map(threadRow)}
+        </div>
+
+        <form className="mt-5 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3" onSubmit={(e) => { e.preventDefault(); if (roomTitle.trim()) create.mutate(); }}>
+          <span className="text-sm font-bold text-[var(--text)]">{t("msg.newChannel")}</span>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="hub-room-title">{t("hub.roomTitle")}</label>
             <input id="hub-room-title" {...FIELDS.createThread.title} className={`${inputCls} min-w-0 flex-1`} placeholder={t("hub.roomTitle")} value={roomTitle} onChange={(e) => setRoomTitle(e.target.value)} />
             <label className="sr-only" htmlFor="hub-room-kind">{t("hub.kind.buyer")}</label>
             <select id="hub-room-kind" className={inputCls} value={roomKind} onChange={(e) => setRoomKind(e.target.value as typeof roomKind)}>
-              <option value="buyer">{t("hub.kind.buyer")}</option><option value="group">{t("hub.kind.group")}</option><option value="household">{t("hub.kind.household")}</option><option value="community">{t("hub.kind.community")}</option>
+              <option value="buyer">{t("hub.kind.buyer")}</option>
+              <option value="group">{t("hub.kind.group")}</option>
+              <option value="household">{t("hub.kind.household")}</option>
+              <option value="community">{t("hub.kind.community")}</option>
+              <option value="dm">{t("hub.kind.dm")}</option>
             </select>
             <button type="submit" className={btnPrimary} disabled={create.isPending || !roomTitle.trim()}><Plus className="h-4 w-4" aria-hidden /> {t("hub.create")}</button>
           </div>
         </form>
-      </section>
+        <p className="mt-3 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("hub.safety")}</p>
+      </aside>
+
+      <div className={sel ? "" : "hidden lg:block"}>
+        {sel?.kind === "room" && <HubRoom threadId={sel.id} onBack={() => setSel(null)} />}
+        {sel?.kind === "seller" && <NegotiationPane negId={sel.id} onBack={() => setSel(null)} go={go} />}
+        {!sel && (
+          <section className="flex min-h-64 flex-col items-center justify-center rounded-[28px] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-card)]">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#cdf463] text-black"><MessagesSquare className="h-7 w-7" aria-hidden /></span>
+            <p className="font-display mt-3 text-lg font-extrabold text-[var(--text)]">{t("msg.pick")}</p>
+            <p className="mt-1 max-w-sm text-sm text-[var(--dim)]">{t("msg.pickSub")}</p>
+          </section>
+        )}
+      </div>
     </div>
+  );
+}
+
+function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => void; go: (t: Tab) => void }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const negs = useQuery({ queryKey: ["negotiations"], queryFn: () => api.listNegotiations({}) });
+  const n = negs.data?.negotiations.find((x) => x.id === negId);
+  const [replyText, setReplyText] = useState("");
+  const [counter, setCounter] = useState<{ text: string; cents: number | null } | null>(null);
+  const [sendNote, setSendNote] = useState<string | null>(null);
+  const [paneErr, setPaneErr] = useState<string | null>(null);
+  const logReply = useMutation({
+    mutationFn: async () => api.logSellerReply({ id: negId, text: replyText.trim() }),
+    onSuccess: (r) => {
+      setReplyText("");
+      setPaneErr(null);
+      if (r.draft) setCounter({ text: r.draft, cents: r.suggestedCounterCents });
+      queryClient.invalidateQueries({ queryKey: ["negotiations"] });
+    },
+    onError: (e) => setPaneErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const approveCounter = useMutation({
+    mutationFn: async () => api.sendNegotiationMessage({ negotiationId: negId, message: counter!.text }),
+    onSuccess: (r) => { setSendNote(r.note); setCounter(null); queryClient.invalidateQueries({ queryKey: ["negotiations"] }); },
+    onError: (e) => setPaneErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("hub.back")}</button>
+      {n && (
+        <div className="mt-3 grid gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{n.retailer.charAt(0).toUpperCase()}</span>
+            <h3 className="font-display min-w-0 flex-1 truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {n.productName}</h3>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"><span className="h-2 w-2 rounded-full bg-[#f5b04c]" aria-hidden /> {t("msg.external")}</span>
+          </div>
+          <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: n.status })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
+          <p className="rounded-2xl bg-[#fde68a]/40 px-3 py-2 text-sm text-[var(--text)]">{t("hub.externalNote")}</p>
+          <div className="grid gap-2" aria-live="polite">
+            {n.log.map((l, i) => (
+              <div key={i} className={`max-w-[85%] rounded-[20px] px-3.5 py-2.5 text-sm ${l.who === "seller" ? "bg-[var(--surface-2)] text-[var(--text)]" : "ms-auto bg-[#171321] text-white"}`}>
+                <p>{l.text}</p>
+                {l.priceCents != null && <p className="mt-1 text-xs font-bold">{fmt(l.priceCents)}</p>}
+              </div>
+            ))}
+          </div>
+          {counter && (
+            <div className="rounded-[20px] bg-[#cdf463]/25 p-3.5">
+              <p className="flex flex-wrap items-center gap-2 font-display text-base font-extrabold text-[var(--text)]">
+                <Sparkles className="h-4 w-4" aria-hidden /> {t("msg.autoCounter")}
+                {counter.cents != null && <span className="rounded-full bg-[#171321] px-2.5 py-0.5 text-xs font-extrabold text-white">{fmt(counter.cents)}</span>}
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--text)]">{counter.text}</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                <button type="button" className={btnPrimary} disabled={approveCounter.isPending} onClick={() => approveCounter.mutate()}>
+                  <Send className="h-4 w-4" aria-hidden /> {approveCounter.isPending ? t("chat.negSending") : t("chat.negApprove")}
+                </button>
+                <button type="button" className={btnGhost} onClick={() => setCounter(null)}>{t("common.cancel")}</button>
+              </div>
+              <p className="mt-1.5 text-xs text-[var(--dim)]">{t("chat.negApproveHint")}</p>
+            </div>
+          )}
+          {sendNote && <p className="rounded-2xl bg-[#cdf463]/25 px-3 py-2 text-sm text-[var(--text)]" role="status"><span className="font-bold">{t("chat.negApproved")}</span> {sendNote}</p>}
+          <form className="grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3" onSubmit={(e) => { e.preventDefault(); if (replyText.trim().length >= 2) logReply.mutate(); }}>
+            <label className="text-sm font-bold text-[var(--text)]" htmlFor={`neg-reply-${negId}`}>{t("msg.logReply")}</label>
+            <textarea id={`neg-reply-${negId}`} {...FIELDS.logSellerReply.text} rows={2} className={`${inputCls} w-full`} placeholder={t("neg.logReplyPh")} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="submit" className={btnGhost} disabled={logReply.isPending || replyText.trim().length < 2}>
+                <Sparkles className="h-4 w-4" aria-hidden /> {logReply.isPending ? t("msg.countering") : t("msg.logReplyBtn")}
+              </button>
+              <span className="text-xs text-[var(--dim)]">{t("hub.pasteReply")}</span>
+            </div>
+            {paneErr && <p className="text-xs font-bold text-[var(--danger)]" role="alert">{paneErr}</p>}
+          </form>
+          <button type="button" className={btnGhost} onClick={() => go("deals")}>{t("sec.shop")}</button>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -7629,12 +8451,18 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
   const [amount, setAmount] = useState("");
   const [theirPrice, setTheirPrice] = useState("");
   const [suggestion, setSuggestion] = useState<{ cents: number; message: string } | null>(null);
+  const [asBuyer, setAsBuyer] = useState(false);
+  const [openReactId, setOpenReactId] = useState<number | null>(null);
   const send = useMutation({
     mutationFn: async (args: { text: string; offerKind?: "offer" | "counter" | "accept" | "decline" }) => {
       const cents = amount.trim() ? parseEurToCents(amount) : null;
-      return api.sendThreadMessage({ threadId, text: args.text, ...(cents != null && args.offerKind ? { offerCents: cents, offerKind: args.offerKind } : {}) });
+      return api.sendThreadMessage({ threadId, text: args.text, ...(asBuyer ? { asWho: "them" as const } : {}), ...(cents != null && args.offerKind && !asBuyer ? { offerCents: cents, offerKind: args.offerKind } : {}) });
     },
     onSuccess: () => { setText(""); setAmount(""); queryClient.invalidateQueries({ queryKey: ["thread-msgs", threadId] }); queryClient.invalidateQueries({ queryKey: ["threads"] }); },
+  });
+  const react = useMutation({
+    mutationFn: async (args: { messageId: number; emoji: string }) => api.toggleThreadReaction({ messageId: args.messageId, emoji: args.emoji }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["thread-msgs", threadId] }); },
   });
   const flags = useMutation({
     mutationFn: async (f: { blocked?: boolean; reported?: boolean }) => api.setThreadFlags({ threadId, ...f }),
@@ -7655,18 +8483,54 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       </div>
       {flags.isSuccess && <p role="status" className="mt-2 text-sm text-[var(--dim)]">{t("hub.reported")}</p>}
       {thread?.productName && <p className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-sm font-bold text-[var(--text)]">{thread.productName}</p>}
+      <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t("msg.members")}>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--text)]"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> Owlget · {t("msg.online")}</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--text)]"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> {t("msg.you")} · {t("msg.online")}</span>
+        {thread?.kind === "seller" && <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ffb3c7]/50 px-2.5 py-1 text-xs font-bold text-[var(--text)]"><span className="h-2 w-2 rounded-full bg-[#9a8fa3]" aria-hidden /> {thread.title} · {t("msg.external")}</span>}
+      </div>
       <div className="mt-3 grid max-h-[46vh] gap-2 overflow-y-auto pe-1" aria-live="polite">
         {(msgs.data?.messages ?? []).map((m) => (
-          <div key={m.id} className={`max-w-[85%] rounded-[20px] px-3.5 py-2.5 text-sm ${m.who === "me" ? "ms-auto bg-[#171321] text-white" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
-            <p>{m.text}</p>
-            {m.offerCents != null && <p className="mt-1 text-xs font-bold">{t("hub.offerLine", { kind: t(`hub.kindLabel.${m.offerKind ?? "offer"}`), amount: fmt(m.offerCents) })}</p>}
-            <p className="mt-0.5 text-[10px] opacity-60">{new Date(m.at).toLocaleTimeString(localeOf(getLang()), { hour: "2-digit", minute: "2-digit" })}</p>
+          <div key={m.id} className={`flex max-w-[85%] flex-col ${m.who === "me" ? "ms-auto items-end" : "items-start"}`}>
+            <div className={`rounded-[20px] px-3.5 py-2.5 text-sm ${m.who === "me" ? "bg-[#171321] text-white" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+              <p>{m.text}</p>
+              {m.offerCents != null && <p className="mt-1 text-xs font-bold">{t("hub.offerLine", { kind: t(`hub.kindLabel.${m.offerKind ?? "offer"}`), amount: fmt(m.offerCents) })}</p>}
+              <p className="mt-0.5 text-[10px] opacity-60">{new Date(m.at).toLocaleTimeString(localeOf(getLang()), { hour: "2-digit", minute: "2-digit" })}</p>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {m.reactions.map((r) => (
+                <button key={r.emoji} type="button" onClick={() => react.mutate({ messageId: m.id, emoji: r.emoji })} aria-pressed={r.mine} aria-label={`${t("msg.react")}: ${r.emoji}`} className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-xs font-bold transition-transform active:scale-95 ${r.mine ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+                  <span aria-hidden>{r.emoji}</span> {r.count}
+                </button>
+              ))}
+              <button type="button" onClick={() => setOpenReactId(openReactId === m.id ? null : m.id)} aria-expanded={openReactId === m.id} aria-label={t("msg.react")} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--dim)] transition-transform active:scale-95">
+                <Smile className="h-4 w-4" aria-hidden />
+              </button>
+            </div>
+            {openReactId === m.id && (
+              <div className="mt-1 flex gap-1 rounded-full bg-[var(--surface)] p-1 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.react")}>
+                {["👍", "❤️", "🔥", "👏", "👀"].map((emoji) => (
+                  <button key={emoji} type="button" onClick={() => { react.mutate({ messageId: m.id, emoji }); setOpenReactId(null); }} aria-label={`${t("msg.react")}: ${emoji}`} className="flex h-9 w-9 items-center justify-center rounded-full text-lg transition-transform hover:scale-110 active:scale-95">
+                    <span aria-hidden>{emoji}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ))}
         {(msgs.data?.messages ?? []).length === 0 && <p className="text-sm text-[var(--dim)]">{t("hub.empty")}</p>}
       </div>
       {blocked && <p role="alert" className="mt-3 text-sm font-bold text-[var(--danger)]">{t("hub.blocked")}</p>}
       <div className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3">
+        {thread?.kind === "seller" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("msg.logAs")}</span>
+            <div className="flex rounded-full bg-[var(--surface)] p-0.5 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
+              <button type="button" aria-pressed={!asBuyer} onClick={() => setAsBuyer(false)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${!asBuyer ? "bg-[#171321] text-white" : "text-[var(--dim)]"}`}>{t("msg.logMine")}</button>
+              <button type="button" aria-pressed={asBuyer} onClick={() => setAsBuyer(true)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${asBuyer ? "bg-[#ff7a59] text-black" : "text-[var(--dim)]"}`}>{t("msg.logBuyer")}</button>
+            </div>
+            <span className="text-xs text-[var(--dim)]">{t("msg.logBuyerHint")}</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="hub-their-price">{t("hub.theirPrice")}</label>
           <input id="hub-their-price" inputMode="decimal" className={`${inputCls} w-36`} placeholder={t("hub.theirPrice")} value={theirPrice} onChange={(e) => setTheirPrice(e.target.value)} />
@@ -7731,16 +8595,413 @@ function ShopView({ go }: { go: (t: Tab) => void }) {
   );
 }
 
+// ---------------------------------------------------------- Sell everywhere
+// The seller hub: list one thing on every marketplace at once, keep
+// every buyer conversation in Messages, and see views, messages,
+// sales, revenue and conversion for ALL platforms in one place.
+// Honest by design: no marketplace account is connected until its
+// real connect flow says so (see ConnectedAccounts) — until then the
+// numbers are entered/imported by the user, and Owlget never invents
+// a view, a sale or a cent of revenue.
+const SELL_PLATFORMS = [
+  { id: "ebay", name: "eBay", home: "https://www.ebay.de" },
+  { id: "kleinanzeigen", name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de" },
+  { id: "facebook", name: "Facebook Marketplace", home: "https://www.facebook.com/marketplace" },
+  { id: "vinted", name: "Vinted", home: "https://www.vinted.de" },
+  { id: "depop", name: "Depop", home: "https://www.depop.com" },
+  { id: "wallapop", name: "Wallapop", home: "https://es.wallapop.com" },
+  { id: "marktplaats", name: "Marktplaats", home: "https://www.marktplaats.nl" },
+  { id: "willhaben", name: "willhaben", home: "https://www.willhaben.at" },
+  { id: "other", name: "Other", home: "" },
+] as const;
+type SellPlatformId = (typeof SELL_PLATFORMS)[number]["id"];
+type Listing = ApiResponse<typeof api, "listListings">["listings"][number];
+type ListingChannel = Listing["channels"][number];
+
+function platformName(id: string): string {
+  return SELL_PLATFORMS.find((p) => p.id === id)?.name ?? id;
+}
+
+function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const data = useQuery({ queryKey: ["listings"], queryFn: () => api.listListings({}) });
+  const owned = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
+  const threads = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}) });
+  const [selThread, setSelThread] = useState<number | null>(null);
+  const [ownedPick, setOwnedPick] = useState("");
+  const [title, setTitle] = useState("");
+  const [price, setPrice] = useState("");
+  const [platforms, setPlatforms] = useState<SellPlatformId[]>(["ebay", "kleinanzeigen"]);
+  const [formErr, setFormErr] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: async () => {
+      const ownedId = ownedPick ? Number(ownedPick) : null;
+      return api.createListing({
+        title: title.trim(),
+        askingPriceCents: parseEurToCents(price) ?? 0,
+        ...(ownedId != null && Number.isFinite(ownedId) ? { ownedItemId: ownedId } : {}),
+        platforms,
+      });
+    },
+    onSuccess: () => { setTitle(""); setPrice(""); setOwnedPick(""); queryClient.invalidateQueries({ queryKey: ["listings"] }); },
+    onError: (e) => setFormErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const openInbox = useMutation({
+    mutationFn: async (listing: Listing) => {
+      const existing = (threads.data?.threads ?? []).find((th) => th.kind === "seller" && th.listingId === listing.id);
+      if (existing) return existing.id;
+      const r = await api.createThread({ kind: "seller", title: listing.title, productName: listing.title, listingId: listing.id });
+      return r.id;
+    },
+    onSuccess: (id) => { queryClient.invalidateQueries({ queryKey: ["threads"] }); setSelThread(id); },
+  });
+
+  if (selThread != null) {
+    return (
+      <div className="grid gap-4">
+        <button type="button" className={btnGhost} onClick={() => setSelThread(null)}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("sell.back")}</button>
+        <HubRoom threadId={selThread} onBack={() => setSelThread(null)} />
+      </div>
+    );
+  }
+
+  const totals = data.data?.totals;
+  const statCards = totals ? [
+    { label: t("sell.statViews"), value: String(totals.views), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
+    { label: t("sell.statMessages"), value: String(totals.messages), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb3c7]" },
+    { label: t("sell.statSales"), value: String(totals.sales), icon: <CheckCircle2 className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
+    { label: t("sell.statRevenue"), value: fmt(totals.revenueCents), icon: <HandCoins className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
+    { label: t("sell.statConversion"), value: totals.conversionPct != null ? `${totals.conversionPct}%` : "—", icon: <TrendingUp className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
+  ] : [];
+
+  return (
+    <div className="grid gap-4">
+      <SectionHero
+        badge={t("sec.sell")}
+        title={t("sell.title")}
+        sub={t("sell.sub")}
+        gradient="bg-gradient-to-br from-[#ff7a59] via-[#e5484d] to-[#7c2d4e]"
+        icon={<Tag className="h-6 w-6" aria-hidden />}
+        photos={[
+          { src: sneakersImg, alt: t("prod.sneakersAlt") },
+          { src: headphonesImg, alt: t("prod.headphonesAlt") },
+          { src: laptopImg, alt: t("prod.laptopAlt") },
+        ]}
+        ask={ask}
+        chips={[
+          { label: t("sell.chipList"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => document.getElementById("sell-create")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
+          { label: t("sell.chipMessages"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden />, onClick: () => go("deals") },
+        ]}
+      />
+
+      {totals && (
+        <section aria-label={t("sell.statsTitle")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {statCards.map((s, i) => (
+            <div key={s.label} className={`rounded-[22px] p-4 text-[#171321] shadow-[var(--shadow-card)] ${s.bg} ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{s.icon}</span>
+              <p className="font-display mt-2 text-[26px] font-black leading-none">{s.value}</p>
+              <p className="mt-1 text-xs font-bold opacity-70">{s.label}</p>
+            </div>
+          ))}
+        </section>
+      )}
+      <p className="-mt-1 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("sell.statsNote")}</p>
+
+      <ConnectedAccounts />
+
+      <section id="sell-create" className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plus className="h-5 w-5" aria-hidden /> {t("sell.createTitle")}</h3>
+        <form className="mt-3 grid gap-3" onSubmit={(e) => {
+          e.preventDefault();
+          setFormErr(null);
+          if (!title.trim()) { setFormErr(t("sell.errTitle")); return; }
+          if (parseEurToCents(price) == null) { setFormErr(t("sell.errPrice")); return; }
+          if (platforms.length === 0) { setFormErr(t("sell.errPlatform")); return; }
+          create.mutate();
+        }}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t("sell.fromLibrary")}>
+              <select aria-label={t("sell.fromLibrary")} className={inputCls} value={ownedPick} onChange={(e) => {
+                setOwnedPick(e.target.value);
+                const item = (owned.data?.items ?? []).find((i) => i.id === Number(e.target.value));
+                if (item) { setTitle(item.name); if (!price) setPrice(dispMajor(item.pricePaidCents)); }
+              }}>
+                <option value="">{t("sell.manualItem")}</option>
+                {(owned.data?.items ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              </select>
+            </Field>
+            <Field label={t("sell.itemTitle")}>
+              <input aria-label={t("sell.itemTitle")} {...FIELDS.createListing.title} className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t("sell.itemTitlePh")} />
+            </Field>
+            <Field label={t("sell.askingPrice")}>
+              <input aria-label={t("sell.askingPrice")} inputMode="decimal" className={inputCls} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
+            </Field>
+            <div>
+              <span className={labelCls}>{t("sell.platforms")}</span>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {SELL_PLATFORMS.map((p) => {
+                  const on = platforms.includes(p.id);
+                  return (
+                    <button key={p.id} type="button" aria-pressed={on} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`min-h-10 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${on ? "bg-[#171321] text-white" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+                      {p.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          {formErr && <p className="text-sm font-bold text-[var(--danger)]" role="alert">{formErr}</p>}
+          <div>
+            <button type="submit" className={btnPrimary} disabled={create.isPending}><Tag className="h-4 w-4" aria-hidden /> {create.isPending ? t("sell.creating") : t("sell.create")}</button>
+          </div>
+        </form>
+      </section>
+
+      <section aria-label={t("sell.listingsTitle")} className="grid gap-3">
+        <h3 className="font-display px-1 text-xl font-extrabold text-[var(--text)]">{t("sell.listingsTitle")}</h3>
+        {(data.data?.listings ?? []).length === 0 && !data.isPending && (
+          <p className="rounded-[24px] bg-[var(--surface)] p-5 text-sm text-[var(--dim)] shadow-[var(--shadow-card)]">{t("sell.empty")}</p>
+        )}
+        {(data.data?.listings ?? []).map((l) => (
+          <ListingCard key={l.id} listing={l} onOpenInbox={() => openInbox.mutate(l)} />
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: () => void }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [soldPrice, setSoldPrice] = useState("");
+  const [soldPlatform, setSoldPlatform] = useState<string>("ebay");
+  const [note, setNote] = useState<string | null>(null);
+  const setStatus = useMutation({
+    mutationFn: async (args: { status: "draft" | "live" | "sold" | "ended" }) => api.setListingStatus({
+      listingId: listing.id, status: args.status,
+      ...(args.status === "sold" ? { soldPriceCents: parseEurToCents(soldPrice) ?? listing.askingPriceCents, soldPlatform } : {}),
+    }),
+    onSuccess: () => { setNote(t("sell.saved")); queryClient.invalidateQueries({ queryKey: ["listings"] }); queryClient.invalidateQueries({ queryKey: ["owned"] }); },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  const del = useMutation({
+    mutationFn: async () => api.deleteListing({ listingId: listing.id }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["listings"] }),
+  });
+  const statusChip = listing.status === "sold" ? "bg-[#cdf463] text-black" : listing.status === "live" ? "bg-[#7cb518] text-white" : listing.status === "ended" ? "bg-[var(--surface-2)] text-[var(--dim)]" : "bg-[#fdeeda] text-black";
+  return (
+    <article className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ffb3c7] font-display text-base font-black text-black">{listing.title.charAt(0).toUpperCase()}</span>
+        <div className="min-w-0 flex-1">
+          <h4 className="font-display truncate text-lg font-extrabold text-[var(--text)]">{listing.title}</h4>
+          <p className="text-sm text-[var(--dim)]">{t("sell.askingPrice")}: <span className="font-bold text-[var(--text)]">{fmt(listing.askingPriceCents)}</span>
+            {listing.status === "sold" && listing.soldPriceCents != null && <> · {t("sell.soldFor")} <span className="font-bold text-[var(--text)]">{fmt(listing.soldPriceCents)}</span>{listing.soldPlatform ? ` · ${platformName(listing.soldPlatform)}` : ""}</>}
+          </p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${statusChip}`}>{t(`sell.status.${listing.status}`)}</span>
+      </div>
+
+      <div className="mt-4 grid gap-2">
+        {listing.channels.map((c) => <ChannelRow key={c.id} channel={c} />)}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" className={btnPrimary} onClick={onOpenInbox}><MessagesSquare className="h-4 w-4" aria-hidden /> {t("sell.inbox")}</button>
+        {listing.status !== "sold" && listing.status !== "ended" && (
+          <>
+            <label className="sr-only" htmlFor={`sold-price-${listing.id}`}>{t("sell.soldPrice")}</label>
+            <input id={`sold-price-${listing.id}`} inputMode="decimal" className={`${inputCls} w-28`} placeholder={t("sell.soldPrice")} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} />
+            <label className="sr-only" htmlFor={`sold-platform-${listing.id}`}>{t("sell.soldPlatform")}</label>
+            <select id={`sold-platform-${listing.id}`} className={inputCls} value={soldPlatform} onChange={(e) => setSoldPlatform(e.target.value)}>
+              {SELL_PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+            <button type="button" className={btnGhost} disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: "sold" })}><Check className="h-4 w-4" aria-hidden /> {t("sell.markSold")}</button>
+            <button type="button" className={btnGhost} disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: "ended" })}>{t("sell.endListing")}</button>
+          </>
+        )}
+        {listing.status === "ended" && <button type="button" className={btnGhost} disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: "live" })}>{t("sell.relist")}</button>}
+        <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-bold text-[var(--danger)]" disabled={del.isPending} onClick={() => del.mutate()} aria-label={`${t("sell.delete")}: ${listing.title}`}><Trash2 className="h-4 w-4" aria-hidden /> {t("sell.delete")}</button>
+      </div>
+      {note && <p className="mt-2 text-sm text-[var(--dim)]" role="status">{note}</p>}
+    </article>
+  );
+}
+
+function ChannelRow({ channel }: { channel: ListingChannel }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState(channel.url ?? "");
+  const [status, setStatus] = useState(channel.status);
+  const [views, setViews] = useState(String(channel.views));
+  const [watchers, setWatchers] = useState(String(channel.watchers));
+  const [inquiries, setInquiries] = useState(String(channel.inquiries));
+  const [saved, setSaved] = useState(false);
+  const save = useMutation({
+    mutationFn: async () => api.updateListingChannel({
+      channelId: channel.id,
+      url: url.trim() ? url.trim() : null,
+      status: status as "not_listed" | "listed" | "sold",
+      views: Math.max(0, Number(views) || 0),
+      watchers: Math.max(0, Number(watchers) || 0),
+      inquiries: Math.max(0, Number(inquiries) || 0),
+    }),
+    onSuccess: () => { setSaved(true); queryClient.invalidateQueries({ queryKey: ["listings"] }); },
+  });
+  const home = SELL_PLATFORMS.find((p) => p.id === channel.platform)?.home;
+  const numField = (label: string, value: string, set: (v: string) => void, id: string) => (
+    <span className="flex items-center gap-1.5">
+      <label htmlFor={id} className="text-xs font-bold text-[var(--dim)]">{label}</label>
+      <input id={id} inputMode="numeric" className="min-h-10 w-20 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={value} onChange={(e) => { set(e.target.value.replace(/[^0-9]/g, "")); setSaved(false); }} />
+    </span>
+  );
+  return (
+    <div className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-display text-sm font-extrabold text-[var(--text)]">{platformName(channel.platform)}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status === "listed" ? "bg-[#cdf463] text-black" : status === "sold" ? "bg-[#7cb518] text-white" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{t(`sell.chanStatus.${status}`)}</span>
+        <span className="ms-auto flex items-center gap-2">
+          {home && <a href={home} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] ring-1 ring-[var(--border)]">{t("sell.openPlatform")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden /></a>}
+          {url.trim() && <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-full bg-[#171321] px-3 text-xs font-bold text-white">{t("sell.viewListing")}</a>}
+        </span>
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-end gap-2">
+        <label className="sr-only" htmlFor={`chan-url-${channel.id}`}>{t("sell.listingUrl")}</label>
+        <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-10 min-w-44 flex-1 rounded-xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
+        <label className="sr-only" htmlFor={`chan-status-${channel.id}`}>{t("sell.chanStatusLabel")}</label>
+        <select id={`chan-status-${channel.id}`} className="min-h-10 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={status} onChange={(e) => { setStatus(e.target.value as ListingChannel["status"]); setSaved(false); }}>
+          <option value="not_listed">{t("sell.chanStatus.not_listed")}</option>
+          <option value="listed">{t("sell.chanStatus.listed")}</option>
+          <option value="sold">{t("sell.chanStatus.sold")}</option>
+        </select>
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {numField(t("sell.statViews"), views, setViews, `chan-views-${channel.id}`)}
+        {numField(t("sell.watchers"), watchers, setWatchers, `chan-watchers-${channel.id}`)}
+        {numField(t("sell.inquiries"), inquiries, setInquiries, `chan-inq-${channel.id}`)}
+        <button type="button" className="ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#171321] px-4 text-[13px] font-bold text-white transition-transform active:scale-95 disabled:opacity-50" disabled={save.isPending} onClick={() => save.mutate()}>
+          {saved && !save.isPending ? <><Check className="h-4 w-4" aria-hidden /> {t("sell.saved")}</> : t("sell.saveChannel")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------- Connected marketplace accounts
+// The honest connection board. eBay has a real OAuth flow the owner
+// completes with their own free eBay developer app (credentials and
+// tokens stay server-side; only a masked client id is ever shown).
+// Amazon and Facebook Marketplace are partner-gated, Kleinanzeigen
+// and Vinted publish no public seller API — those rows say so and
+// stay manual. No row ever pretends to be connected.
+function ConnectedAccounts() {
+  useLang();
+  const queryClient = useQueryClient();
+  const data = useQuery({ queryKey: ["connected-accounts"], queryFn: () => api.getConnectedAccounts({}) });
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [ruName, setRuName] = useState("");
+  const [code, setCode] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["connected-accounts"] });
+  const saveCreds = useMutation({
+    mutationFn: async () => api.saveEbayCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), ruName: ruName.trim() }),
+    onSuccess: () => { setNote(t("conn.saved")); setClientSecret(""); refresh(); },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  const authUrl = useMutation({
+    mutationFn: async () => api.getEbayAuthorizeUrl({}),
+    onSuccess: (r) => {
+      if (r.url) { window.open(r.url, "_blank", "noopener"); setNote(t("conn.ebayOpened")); }
+      else setNote(r.note ?? t("common.error"));
+    },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  const connect = useMutation({
+    mutationFn: async () => api.connectEbayWithCode({ code: code.trim() }),
+    onSuccess: (r) => { setNote(r.ok ? t("conn.ebayConnected") : (r.note ?? t("common.error"))); if (r.ok) { setCode(""); refresh(); } },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  const disconnect = useMutation({
+    mutationFn: async () => api.removeEbayCredentials({}),
+    onSuccess: () => { setNote(t("conn.disconnected")); refresh(); },
+    onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
+  });
+  const ebay = data.data?.accounts.find((a) => a.platform === "ebay");
+  const others = (data.data?.accounts ?? []).filter((a) => a.platform !== "ebay");
+  const stateChip = (state: string) => state === "connected"
+    ? <span className="rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.connected")}</span>
+    : state === "ready"
+      ? <span className="rounded-full bg-[#fdeeda] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.ready")}</span>
+      : state === "partner_gated"
+        ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.partner")}</span>
+        : state === "no_api"
+          ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.noApi")}</span>
+          : <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.none")}</span>;
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("conn.title")}>
+      <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("conn.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("conn.sub")}</p>
+      {note && <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-bold text-[var(--text)]" role="status">{note}</p>}
+
+      <div className="mt-4 rounded-[22px] bg-[var(--surface-2)] p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-display text-base font-extrabold text-[var(--text)]">eBay</span>
+          {ebay?.clientIdMasked && <span className="text-xs font-bold text-[var(--dim)]">{t("conn.appKey")} {ebay.clientIdMasked}</span>}
+          <span className="ms-auto">{ebay && stateChip(ebay.state)}</span>
+        </div>
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("conn.ebayBody")}</p>
+        {ebay?.state === "not_configured" && (
+          <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) saveCreds.mutate(); }}>
+            <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
+            <div className="sm:col-span-3"><button type="submit" className={btnPrimary} disabled={saveCreds.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>{t("conn.saveKeys")}</button></div>
+          </form>
+        )}
+        {ebay?.state === "ready" && (
+          <div className="mt-3 grid gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={btnPrimary} disabled={authUrl.isPending} onClick={() => authUrl.mutate()}>{t("conn.connectEbay")}</button>
+              <button type="button" className={btnGhost} disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>{t("conn.removeKeys")}</button>
+            </div>
+            <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) connect.mutate(); }}>
+              <label className="sr-only" htmlFor="ebay-code">{t("conn.codePh")}</label>
+              <input id="ebay-code" {...FIELDS.connectEbayWithCode.code} className={`${inputCls} min-w-0 flex-1`} placeholder={t("conn.codePh")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+              <button type="submit" className={btnGhost} disabled={connect.isPending || !code.trim()}>{t("conn.finishConnect")}</button>
+            </form>
+          </div>
+        )}
+        {ebay?.state === "connected" && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><CheckCircle2 className="h-4 w-4 text-[#7cb518]" aria-hidden /> {t("conn.ebayLive")}</span>
+            <button type="button" className={btnGhost} disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>{t("conn.disconnect")}</button>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3 grid gap-2">
+        {others.map((a) => (
+          <div key={a.platform} className="flex flex-wrap items-center gap-2 rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
+            <span className="font-display text-sm font-extrabold text-[var(--text)]">{platformName(a.platform)}</span>
+            <span className="min-w-0 flex-1 text-xs text-[var(--dim)]">{a.state === "partner_gated" ? t("conn.partnerBody") : t("conn.noApiBody")}</span>
+            {stateChip(a.state)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ---------------------------------------------------------- Money section
 function MoneySection({ dashboard, ask }: { dashboard?: ApiResponse<typeof api, "getDashboard">; ask: (text: string) => void }) {
   useLang();
-  const [sub, setSub] = useState("overview");
-  const moneyTabs = [
-    { id: "overview", label: t("money.tab.overview"), icon: <PiggyBank className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "plans", label: t("money.tab.plans"), icon: <CreditCard className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "contracts", label: t("money.tab.contracts"), icon: <ListChecks className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "goals", label: t("money.tab.goals"), icon: <TrendingUp className="h-3.5 w-3.5" aria-hidden /> },
-  ];
+  // Decluttered on purpose: Owlget is about buying smarter, not
+  // budgeting depth. The overview (spending, subscriptions, savings)
+  // is the page; installment plans, contracts and savings goals are
+  // still here, one tap down under "More money tools".
+  const [toolsOpen, setToolsOpen] = useState(false);
   return (
     <div className="grid gap-4">
       <SectionHero
@@ -7751,7 +9012,6 @@ function MoneySection({ dashboard, ask }: { dashboard?: ApiResponse<typeof api, 
         darkText
         icon={<PiggyBank className="h-6 w-6" aria-hidden />}
         ask={ask}
-        chips={moneyTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
       >
         {dashboard && dashboard.totalSavedCents > 0 && (
           <p className="hero-in mt-4 inline-flex items-center gap-2 rounded-full bg-[#171321] px-4 py-2 text-sm font-bold text-white shadow-lg" style={{ "--hero-delay": "270ms" } as CSSProperties}>
@@ -7759,11 +9019,18 @@ function MoneySection({ dashboard, ask }: { dashboard?: ApiResponse<typeof api, 
           </p>
         )}
       </SectionHero>
-      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#7cb518] text-white" tabs={moneyTabs} />
-      {sub === "overview" && (<><MoneyView dashboard={dashboard} /><RemindersSection /></>)}
-      {sub === "plans" && <PlansPanel />}
-      {sub === "contracts" && <ContractsPanel />}
-      {sub === "goals" && <GoalsPanel />}
+      <MoneyView dashboard={dashboard} />
+      <RemindersSection />
+      <button type="button" onClick={() => setToolsOpen((o) => !o)} aria-expanded={toolsOpen} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--surface)] px-5 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
+        <Wallet className="h-4 w-4" aria-hidden /> {t("money.moreTools")} <ChevronDown className={`h-4 w-4 transition-transform ${toolsOpen ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {toolsOpen && (
+        <div className="grid gap-4">
+          <PlansPanel />
+          <ContractsPanel />
+          <GoalsPanel />
+        </div>
+      )}
     </div>
   );
 }
@@ -7911,12 +9178,12 @@ function GoalsPanel() {
 // ---------------------------------------------------------- Loyalty & cards
 function LoyaltyPage({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
-  const [sub, setSub] = useState("miles");
-  const loyTabs = [
-    { id: "miles", label: t("prof.loyalty"), icon: <Plane className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "gift", label: t("gift.title"), icon: <Gift className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "card", label: t("card.title"), icon: <CreditCard className="h-3.5 w-3.5" aria-hidden /> },
-  ];
+  // Waitlist-first: the Owlget Card and automatic loyalty sync launch
+  // with partners, so this page leads with the waitlist. The wallets
+  // Omar already keeps (miles, gift cards, coupons) stay one tap down
+  // — nothing he saved is taken away, it just stops shouting.
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [walletTab, setWalletTab] = useState("miles");
   return (
     <div className="grid gap-4">
       <SectionHero
@@ -7927,12 +9194,25 @@ function LoyaltyPage({ go, ask }: { go: (t: Tab) => void; ask: (text: string) =>
         darkText
         icon={<Plane className="h-6 w-6" aria-hidden />}
         ask={ask}
-        chips={loyTabs.map((tb) => ({ label: tb.label, icon: tb.icon, onClick: () => setSub(tb.id) }))}
       />
-      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ff9d87] text-black" tabs={loyTabs} />
-      {sub === "miles" && <LoyaltyWallet />}
-      {sub === "gift" && <GiftWallet />}
-      {sub === "card" && <OwlgetCardView go={go} />}
+      <OwlgetCardView go={go} />
+      <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+        <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Sparkles className="h-5 w-5" aria-hidden /> {t("loy.waitlistTitle")}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("loy.waitlistBody")}</p>
+      </section>
+      <button type="button" onClick={() => setWalletOpen((o) => !o)} aria-expanded={walletOpen} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--surface)] px-5 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
+        <Gift className="h-4 w-4" aria-hidden /> {t("loy.yourWallet")} <ChevronDown className={`h-4 w-4 transition-transform ${walletOpen ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {walletOpen && (
+        <div className="grid gap-4">
+          <SubTabs value={walletTab} onChange={setWalletTab} activeCls="bg-[#ff9d87] text-black" tabs={[
+            { id: "miles", label: t("prof.loyalty") },
+            { id: "gift", label: t("gift.title") },
+          ]} />
+          {walletTab === "miles" && <LoyaltyWallet />}
+          {walletTab === "gift" && <GiftWallet />}
+        </div>
+      )}
     </div>
   );
 }
@@ -8786,6 +10066,7 @@ export function App() {
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} />}
           {tab === "library" && <LibraryView ask={ask} />}
+          {tab === "sell" && <SellView go={go} ask={ask} />}
           {tab === "money" && <MoneySection dashboard={dash.data} ask={ask} />}
           {tab === "loyalty" && <LoyaltyPage go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}

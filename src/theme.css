@@ -332,3 +332,32 @@ body {
   transform: none;
   filter: none;
 }
+
+/* ---------- Live voice orb ----------
+   The ChatGPT-style live voice stage: the glow breathes while Owlget
+   thinks, a conic sheen slowly orbits the orb, and the inner core
+   pulses while Owlget speaks. Listening scale comes from the real
+   microphone level (inline transform), so these keyframes only carry
+   the state motion. The global reduced-motion rule collapses them. */
+@keyframes owlget-orb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.18); opacity: 0.9; }
+}
+.live-orb-breathe { animation: owlget-orb-breathe 2.6s ease-in-out infinite; }
+@keyframes owlget-orb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.live-orb-spin { animation: owlget-orb-spin 3.2s linear infinite; }
+@keyframes owlget-orb-speak {
+  0%, 100% { transform: scale(1); }
+  30% { transform: scale(1.10); }
+  55% { transform: scale(0.97); }
+  75% { transform: scale(1.06); }
+}
+.live-orb-speak { animation: owlget-orb-speak 1.15s ease-in-out infinite; }
+@keyframes owlget-orb-glow {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+.live-orb-glow { animation: owlget-orb-glow 1.6s ease-in-out infinite; }
