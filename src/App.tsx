@@ -4133,6 +4133,8 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
   const dealsQ = useQuery({ queryKey: ["deals"], queryFn: () => api.listDealRequests({}) });
   const wishQ = useQuery({ queryKey: ["wishlist"], queryFn: () => api.listWishlist({}) });
   const [session, setSession] = useState<DeckSession | null>(() => {
+    // Deck progress is OPTIONAL on-device storage (consent choice).
+    if (!optionalStorageAllowed()) return null;
     try {
       const raw = window.localStorage.getItem(DECK_STORE_KEY);
       if (raw) {
@@ -4143,6 +4145,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     return null;
   });
   const [streak, setStreak] = useState<number>(() => {
+    if (!optionalStorageAllowed()) return 0;
     try {
       const raw = window.localStorage.getItem(DECK_STREAK_KEY);
       if (raw) return (JSON.parse(raw) as { streak?: number }).streak ?? 0;
@@ -4200,7 +4203,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
 
   const persist = (next: DeckSession) => {
     setSession(next);
-    try { window.localStorage.setItem(DECK_STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+    try { if (optionalStorageAllowed()) window.localStorage.setItem(DECK_STORE_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   };
 
   // Pick today's five once the real data has had its chance to load:
@@ -4236,7 +4239,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       const y = new Date();
       y.setDate(y.getDate() - 1);
       const next = prev.last === localDayKey(y) ? (prev.streak ?? 0) + 1 : 1;
-      window.localStorage.setItem(DECK_STREAK_KEY, JSON.stringify({ last: session.date, streak: next }));
+      if (optionalStorageAllowed()) window.localStorage.setItem(DECK_STREAK_KEY, JSON.stringify({ last: session.date, streak: next }));
       setStreak(next);
     } catch { /* private mode */ }
   }, [complete, session]);
@@ -5163,6 +5166,9 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   useLang();
   const greeting = t("chat.greeting", { name: displayName });
   const [messages, setMessages] = useState<ChatMsg[]>(() => {
+    // Chat history on this device is OPTIONAL storage (consent
+    // choice): with "Essential only" the chat always starts fresh.
+    if (!optionalStorageAllowed()) return [{ id: 0, role: "assistant", text: greeting }];
     try {
       const raw = window.localStorage.getItem("modo-chat-v1");
       if (raw) {
@@ -5215,7 +5221,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     try {
       const slim = messages.slice(-50).map((m) => ({ ...m, deal: m.deal ? { ...m.deal, offers: m.deal.offers.slice(0, 8) } : undefined }));
       const json = JSON.stringify(slim);
-      if (json.length < 700_000) window.localStorage.setItem("modo-chat-v1", json);
+      if (json.length < 700_000 && optionalStorageAllowed()) window.localStorage.setItem("modo-chat-v1", json);
     } catch { /* storage full/blocked — chat still works in memory */ }
     if (!restoredScroll.current && listRef.current) {
       restoredScroll.current = true;
@@ -6858,6 +6864,9 @@ function readClientErrors(): ClientError[] {
   } catch { return []; }
 }
 function recordClientError(message: string, source: ClientError["source"]) {
+  // The error log is OPTIONAL on-device storage (see the consent
+  // block below): an "Essential only" choice stops every write here.
+  if (!optionalStorageAllowed()) return;
   try {
     const clean = message.trim().slice(0, 300);
     if (!clean) return;
@@ -6931,7 +6940,64 @@ function ErrorLogPanel() {
   );
 }
 
+// ------------------------------------------------- Consent & storage
+// Privacy-light, consent-first (launch checklist §7): Owlget runs NO
+// advertising or analytics trackers — the Privacy page already says
+// so, and this notice makes the on-device storage match it. Two kinds
+// of local storage exist: ESSENTIAL (sign-in session, theme, language,
+// country/currency — the app cannot work without them) and OPTIONAL
+// convenience storage (chat history kept on this device, the deals
+// deck session + streak, the on-device error log, the onboarding
+// dismissal). The first visit shows the notice; the choice is stored
+// in localStorage and can be changed any time from the footer's
+// "Privacy choices" link. Choosing "Essential only" also deletes the
+// optional stores already on this device, and every optional write
+// (chat persist, deck persist, error log) checks the choice first.
+type ConsentChoice = { decided: boolean; optional: boolean };
+const CONSENT_KEY = "owlget-consent-v1";
+function optionalStoreKeys(): string[] {
+  return ["modo-chat-v1", DECK_STORE_KEY, DECK_STREAK_KEY, ERROR_LOG_KEY, "modo-onboarding-dismissed"];
+}
+function readConsent(): ConsentChoice {
+  try {
+    const raw = window.localStorage.getItem(CONSENT_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as { optional?: unknown };
+      if (typeof p.optional === "boolean") return { decided: true, optional: p.optional };
+    }
+  } catch { /* private mode — treat as undecided */ }
+  return { decided: false, optional: true };
+}
+function optionalStorageAllowed(): boolean {
+  const c = readConsent();
+  return !c.decided || c.optional;
+}
+function saveConsentChoice(optional: boolean) {
+  try { window.localStorage.setItem(CONSENT_KEY, JSON.stringify({ optional, at: Date.now() })); } catch { /* ignore */ }
+  if (!optional) {
+    for (const k of optionalStoreKeys()) { try { window.localStorage.removeItem(k); } catch { /* ignore */ } }
+  }
+}
+function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: boolean) => void; onPrivacy: () => void; status?: string }) {
+  useLang();
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:bottom-6 lg:pb-0" role="region" aria-label={t("consent.title")}>
+      <div className="mx-auto w-full max-w-2xl rounded-[28px] bg-[var(--surface)] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)]">
+        <h2 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5 shrink-0" aria-hidden /> {t("consent.title")}</h2>
+        <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{t("consent.body")}</p>
+        {status && <p role="status" className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-[var(--text)]">{status}</p>}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => onChoose(true)} className="inline-flex min-h-11 items-center rounded-full bg-[#cdf463] px-5 text-sm font-extrabold text-black shadow" aria-label={t("consent.accept")}>{t("consent.accept")}</button>
+          <button type="button" onClick={() => onChoose(false)} className="inline-flex min-h-11 items-center rounded-full bg-[var(--surface-2)] px-5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" aria-label={t("consent.essential")}>{t("consent.essential")}</button>
+          <button type="button" onClick={onPrivacy} className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-[var(--dim)] underline underline-offset-4" aria-label={t("footer.privacy")}>{t("footer.privacy")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "Privacy choices are now real controls, not just words in the Privacy policy: a first-visit notice explains the two kinds of on-device storage (essential: sign-in, theme, language — optional: chat history, deals-deck progress, the on-device error log). “Essential only” deletes the optional stores from the device and stops every optional write; the footer’s “Privacy choices” link reopens the choice at any time. Owlget still runs no advertising or analytics trackers.", de: "Die Datenschutz-Auswahl ist jetzt eine echte Einstellung, nicht nur Worte in der Datenschutzerklärung: Ein Hinweis beim ersten Besuch erklärt die zwei Arten der Geräte-Speicherung (notwendig: Anmeldung, Design, Sprache — optional: Chatverlauf, Fortschritt im Deals-Stapel, das Fehlerprotokoll auf dem Gerät). „Nur notwendige“ löscht die optionalen Speicher vom Gerät und stoppt jeden optionalen Schreibzugriff; der Fußzeilen-Link „Datenschutz-Auswahl“ öffnet die Wahl jederzeit erneut. Owlget nutzt weiterhin keine Werbe- oder Analyse-Tracker." },
   { status: "fixed", en: "Error visibility: Owlget now records its own crashes and failed requests on the device and lists the latest 25 for the owner in Admin → Error log — a broken button no longer stays invisible until a user reports it. The log stays on the device and nothing is sent anywhere; an external reporter can forward it later.", de: "Fehler-Sichtbarkeit: Owlget zeichnet jetzt eigene Abstürze und fehlgeschlagene Anfragen auf dem Gerät auf und listet die letzten 25 für den Besitzer unter Admin → Fehlerprotokoll — ein kaputter Button bleibt nicht mehr unsichtbar, bis ein Nutzer ihn meldet. Das Protokoll bleibt auf dem Gerät, nichts wird gesendet; ein externer Melder kann es später weiterleiten." },
   { status: "ok", en: "Data notice checked against reality: the profile and sign-in copy say data is stored server-side and attached to your account when you sign in. The old “stored on this device only” wording from the retired stub build appears nowhere in the app.", de: "Daten-Hinweis gegen die Realität geprüft: Profil- und Anmelde-Texte sagen, dass Daten serverseitig gespeichert und beim Anmelden mit dem Konto verknüpft werden. Der alte Wortlaut „nur auf diesem Gerät gespeichert“ aus dem stillgelegten Stub-Build kommt nirgends in der App vor." },
   { status: "fixed", en: "The standalone backend function crashed on load with “module not found: _lib/actions”. The package is pure ESM, and Node's ESM loader — which runs the Vercel Function — rejects extensionless relative imports, even though TypeScript's bundler resolution accepted them. Every relative import in the backend now carries its explicit .js extension, the API typecheck runs under NodeNext resolution so it can never regress silently, and the compiled function was verified loading under plain Node ESM. The deploy package was re-synced with all of the fixes below in the same pass.", de: "Die eigenständige Backend-Funktion stürzte beim Laden mit „module not found: _lib/actions“. Das Paket ist reines ESM, und der ESM-Loader von Node — der die Vercel Function ausführt — verweigert relative Importe ohne Dateiendung, obwohl die Bundler-Auflösung von TypeScript sie akzeptierte. Jeder relative Import im Backend trägt jetzt seine explizite .js-Endung, die API-Typprüfung läuft mit NodeNext-Auflösung, damit das nie wieder still durchrutscht, und die kompilierte Funktion wurde unter reinem Node ESM als ladend verifiziert. Das Deploy-Paket wurde im selben Durchlauf mit allen folgenden Fixes neu synchronisiert." },
@@ -9468,6 +9534,18 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
+  // Consent & storage choice: shown on first visit, reopenable any
+  // time from the footer's "Privacy choices" link. `consentHidden`
+  // only covers the detour to read the Privacy policy first.
+  const [consent, setConsent] = useState<ConsentChoice>(() => readConsent());
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentHidden, setConsentHidden] = useState(false);
+  const chooseConsent = (optional: boolean) => {
+    saveConsentChoice(optional);
+    setConsent({ decided: true, optional });
+    setConsentOpen(false);
+    setConsentHidden(false);
+  };
   const dash = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => api.getDashboard({}),
@@ -9672,6 +9750,7 @@ export function App() {
         { label: t("footer.help"), action: () => goInfo("help") },
         { label: t("info.trust.title"), action: () => goInfo("trust") },
         { label: t("footer.privacy"), action: () => goInfo("privacy") },
+        { label: t("consent.choices"), action: () => { setConsentHidden(false); setConsentOpen(true); } },
         { label: t("footer.terms"), action: () => goInfo("terms") },
         { label: t("footer.affiliate"), action: () => goInfo("affiliate") },
         { label: t("footer.imprint"), action: () => goInfo("imprint") },
@@ -9875,6 +9954,14 @@ export function App() {
             ))}
           </div>
         </nav>
+      )}
+
+      {((!consent.decided && !consentHidden) || consentOpen) && (
+        <ConsentNotice
+          onChoose={chooseConsent}
+          onPrivacy={() => { setConsentOpen(false); setConsentHidden(true); goInfo("privacy"); }}
+          status={consent.decided ? t(consent.optional ? "consent.statusOptional" : "consent.statusEssential") : undefined}
+        />
       )}
 
     </div>

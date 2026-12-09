@@ -2415,6 +2415,34 @@ const EXTRA17: Partial<Record<Lang, Dict>> = {
 for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA17[l] = { ...EXTRA17.en };
 for (const l of Object.keys(EXTRA17) as Lang[]) { const d = EXTRA17[l]; if (d) Object.assign(DICTS[l], d); }
 
+// EXTRA18 — consent & storage choices: a first-visit notice plus a
+// footer control that make the Privacy page's promises real. Owlget
+// runs no advertising or analytics trackers; the choice governs only
+// the optional on-device convenience storage (chat history, deals
+// deck progress, the error log).
+const EXTRA18: Partial<Record<Lang, Dict>> = {
+  en: {
+    "consent.title": "Your privacy choices",
+    "consent.body": "Owlget stores a few things on this device so the app works. Your sign-in, theme and language are essential — the app cannot run without them. Your chat history, deals-deck progress and the on-device error log are optional extras kept only on this device so you can pick up where you left off. Owlget runs no advertising or analytics trackers, ever.",
+    "consent.accept": "Accept all",
+    "consent.essential": "Essential only",
+    "consent.choices": "Privacy choices",
+    "consent.statusOptional": "Optional storage is on — chat history, deck progress and the error log are kept on this device.",
+    "consent.statusEssential": "Essential only — no optional storage is kept on this device.",
+  },
+  de: {
+    "consent.title": "Deine Datenschutz-Auswahl",
+    "consent.body": "Owlget speichert einige Dinge auf diesem Gerät, damit die App funktioniert. Anmeldung, Design und Sprache sind notwendig — ohne sie läuft die App nicht. Chatverlauf, Fortschritt im Deals-Stapel und das Fehlerprotokoll auf dem Gerät sind optionale Extras, die nur auf diesem Gerät bleiben, damit du weitermachen kannst, wo du aufgehört hast. Owlget nutzt niemals Werbe- oder Analyse-Tracker.",
+    "consent.accept": "Alle akzeptieren",
+    "consent.essential": "Nur notwendige",
+    "consent.choices": "Datenschutz-Auswahl",
+    "consent.statusOptional": "Optionale Speicherung ist an — Chatverlauf, Stapel-Fortschritt und Fehlerprotokoll bleiben auf diesem Gerät.",
+    "consent.statusEssential": "Nur notwendige — auf diesem Gerät wird keine optionale Speicherung behalten.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA18[l] = { ...EXTRA18.en };
+for (const l of Object.keys(EXTRA18) as Lang[]) { const d = EXTRA18[l]; if (d) Object.assign(DICTS[l], d); }
+
 
 export function t(key: string, vars?: Record<string, string>): string {
   let s = DICTS[current][key] ?? en[key] ?? key;
