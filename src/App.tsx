@@ -63,7 +63,18 @@ VolumeX, Wrench,
 X,
 Share2,
 Download,
-UserPlus
+UserPlus,
+Pause,
+ChevronLeft,
+Flame,
+Wallet,
+Cpu,
+Shirt,
+Dumbbell,
+Gamepad2,
+Baby,
+Car,
+Armchair
 } from "lucide-react";
 import headphonesImg from "./assets/headphones.webp";
 import espressoImg from "./assets/espresso.webp";
@@ -74,6 +85,10 @@ import featBuyImg from "./assets/feat-buy.webp";
 import featNegotiateImg from "./assets/feat-negotiate.webp";
 import featOwnImg from "./assets/feat-own.webp";
 import featSellImg from "./assets/feat-sell.webp";
+import artShopImg from "./assets/art-shop.webp";
+import artOwnImg from "./assets/art-own.webp";
+import artSellImg from "./assets/art-sell.webp";
+import artMessagesImg from "./assets/art-messages.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
@@ -1729,11 +1744,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffd9e8] to-[#fdeeda]"
         darkText
         icon={<LibraryBig className="h-6 w-6" aria-hidden />}
-        photos={[
-          { src: laptopImg, alt: t("prod.laptopAlt") },
-          { src: espressoImg, alt: t("prod.espressoAlt") },
-          { src: headphonesImg, alt: t("prod.headphonesAlt") },
-        ]}
+        photos={[{ src: artOwnImg, alt: t("art.alt") }]}
         ask={ask}
         chips={[
           { label: t("lib.add"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => setShowForm(true) },
@@ -1741,31 +1752,59 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
           { label: t("chat.chip6"), icon: <LibraryBig className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip6")) },
         ]}
       />
-      <div className="flex items-center justify-end gap-3">
-        <button
-          type="button"
-          className={btnPrimary}
-          aria-expanded={showForm}
-          onClick={() => setShowForm((s) => !s)}
-        >
-          <Plus className="h-4 w-4" aria-hidden /> {t("lib.add")}
-        </button>
-      </div>
+      {/* Library at a glance: four honest numbers from your own
+          rows, so the section explains itself before the list. */}
+      {items.data && items.data.items.length > 0 && (() => {
+        const list = items.data.items;
+        const totalValue = list.reduce((n, i) => n + i.pricePaidCents, 0);
+        const underWarranty = list.filter((i) => i.warrantyEndDate && i.warrantyEndDate >= todayStr()).length;
+        const watchingN = list.filter((i) => i.protectionStatus === "watching" || i.protectionStatus === "drop_found").length;
+        const tiles: { label: string; value: string; icon: ReactNode; bg: string }[] = [
+          { label: t("prof.statOwned"), value: String(list.length), icon: <Package className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
+          { label: t("own.statValue"), value: fmt(totalValue), icon: <Wallet className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
+          { label: t("own.statWarranty"), value: String(underWarranty), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
+          { label: t("wid.protection"), value: String(watchingN), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
+        ];
+        return (
+          <section aria-label={t("own.statValue")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {tiles.map((tile) => (
+              <div key={tile.label} className={`rounded-[22px] p-4 text-[#171321] shadow-[var(--shadow-card)] ${tile.bg}`}>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{tile.icon}</span>
+                <p className="font-display mt-2 truncate text-[24px] font-black leading-none tabular-nums">{tile.value}</p>
+                <p className="mt-1 text-xs font-bold opacity-70">{tile.label}</p>
+              </div>
+            ))}
+          </section>
+        );
+      })()}
 
+      {/* One add card: scan a receipt photo, type a receipt into
+          the inbox below, or add a product by hand — the three ways
+          in, in one place, instead of scattered buttons and cards. */}
       <div className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
         <p className="font-display flex items-center gap-2 text-base font-extrabold text-[var(--text)]"><Camera className="h-5 w-5" aria-hidden /> {t("lib.scanTitle")}</p>
         <p className="mt-1 text-sm text-[var(--dim)]">{t("lib.scanBody")}</p>
-        <label className={`${btnGhost} mt-3 cursor-pointer`}>
-          <Camera className="h-4 w-4" aria-hidden /> {scanning ? t("lib.reading") : t("lib.choosePhoto")}
-          <input
-            type="file"
-            accept="image/jpeg,image/png"
-            className="sr-only"
-            aria-label={t("lib.scanAria")}
-            disabled={scanning}
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) void scanPhoto(f); e.target.value = ""; }}
-          />
-        </label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <label className={`${btnGhost} cursor-pointer`}>
+            <Camera className="h-4 w-4" aria-hidden /> {scanning ? t("lib.reading") : t("lib.choosePhoto")}
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              className="sr-only"
+              aria-label={t("lib.scanAria")}
+              disabled={scanning}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) void scanPhoto(f); e.target.value = ""; }}
+            />
+          </label>
+          <button
+            type="button"
+            className={btnPrimary}
+            aria-expanded={showForm}
+            onClick={() => setShowForm((s) => !s)}
+          >
+            <Plus className="h-4 w-4" aria-hidden /> {t("lib.add")}
+          </button>
+        </div>
         {scanMsg && <p role="status" className="mt-3 text-sm font-medium text-[var(--text)]">{scanMsg}</p>}
       </div>
 
@@ -2654,16 +2693,28 @@ function ReceiptInbox() {
   );
 }
 
-// Generic category artwork for an owned item (the user's own photo
-// is never invented — these are the site's product photos matched
-// by what the item is, shown as a clean card thumbnail).
-function ownedPhoto(item: OwnedItem): string {
-  const s = `${item.name} ${item.category}`.toLowerCase();
-  if (/headphone|earbud|kopfhörer|airpod/.test(s)) return headphonesImg;
-  if (/espresso|coffee|kaffee|café/.test(s)) return espressoImg;
-  if (/sneaker|shoe|schuh|trainer/.test(s)) return sneakersImg;
-  if (/playstation|console|konsole|xbox|nintendo|gaming/.test(s)) return consoleImg;
-  return laptopImg;
+// Category artwork for an owned item: no product photos at all —
+// each category gets its own Owlget-palette gradient tile with a
+// line icon, so the library reads as one designed system and never
+// shows a photo of a product the user doesn't own.
+const CAT_ART: Record<string, { cls: string; icon: ReactNode }> = {
+  Tech: { cls: "from-[#d3ecff] to-[#a5c8f5]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
+  Home: { cls: "from-[#fdeeda] to-[#ffb59d]", icon: <Armchair className="h-6 w-6" aria-hidden /> },
+  Fashion: { cls: "from-[#ffd9e8] to-[#ffb3c7]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
+  Sports: { cls: "from-[#e9fbc8] to-[#cdf463]", icon: <Dumbbell className="h-6 w-6" aria-hidden /> },
+  Gaming: { cls: "from-[#e3d7ff] to-[#67c7ff]", icon: <Gamepad2 className="h-6 w-6" aria-hidden /> },
+  Beauty: { cls: "from-[#ffe9a8] to-[#ffd9e8]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  Kids: { cls: "from-[#d3ecff] to-[#ffd9e8]", icon: <Baby className="h-6 w-6" aria-hidden /> },
+  Motors: { cls: "from-[#ece9f7] to-[#b79ced]", icon: <Car className="h-6 w-6" aria-hidden /> },
+  Other: { cls: "from-[#f3e7dd] to-[#e3d7ff]", icon: <Package className="h-6 w-6" aria-hidden /> },
+};
+function CatTile({ category, sizeCls = "h-14 w-14 rounded-[18px]" }: { category: string; sizeCls?: string }) {
+  const art = CAT_ART[category] ?? CAT_ART.Other!;
+  return (
+    <span aria-hidden className={`flex shrink-0 items-center justify-center bg-gradient-to-br text-[#171321] shadow-inner ring-1 ring-black/5 ${art.cls} ${sizeCls}`}>
+      {art.icon}
+    </span>
+  );
 }
 
 function OwnedCard({ item }: { item: OwnedItem }) {
@@ -2698,12 +2749,41 @@ function OwnedCard({ item }: { item: OwnedItem }) {
         aria-label={`${item.name} — ${t("lib.passport")}`}
         onClick={() => setOpen((o) => !o)}
       >
-        <img src={ownedPhoto(item)} alt="" className="h-14 w-14 shrink-0 rounded-[18px] object-cover" loading="lazy" />
+        <CatTile category={item.category} />
         <span className="min-w-0 flex-1">
           <span className="font-display block truncate text-[17px] font-bold tracking-tight text-[var(--text)]">{item.name}</span>
           <span className="block truncate text-xs text-[var(--dim)]">
             {catLabel(item.category)}
             {item.retailer ? ` · ${item.retailer}` : ""} · {fmt(item.pricePaidCents)}
+          </span>
+          {/* Status at a glance: where the order is, whether the
+              price is being watched, whether it's up for resale —
+              the three things the old card buried in five panels. */}
+          <span className="mt-1.5 flex flex-wrap gap-1">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--text)]">
+              <Truck className="h-3 w-3" aria-hidden />
+              {item.orderStatus === "ordered" ? t("ship.state.ordered") : item.orderStatus === "delivered" ? t("ship.state.delivered") : item.orderStatus === "returned" ? t("ship.state.returned") : t("ship.state.shipped")}
+            </span>
+            {item.protectionStatus === "watching" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--text)]">
+                <ShieldCheck className="h-3 w-3" aria-hidden /> {t("prot.state.watching")}
+              </span>
+            )}
+            {item.protectionStatus === "drop_found" && item.protectionBestCents != null && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-black text-black">
+                <TrendingDown className="h-3 w-3" aria-hidden /> −{fmt(item.pricePaidCents - item.protectionBestCents)}
+              </span>
+            )}
+            {item.protectionStatus === "claimed" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--text)]">
+                <ShieldCheck className="h-3 w-3" aria-hidden /> {t("prot.state.claimed")}
+              </span>
+            )}
+            {item.resaleStatus !== "none" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ffd9e8] px-2 py-0.5 text-[11px] font-bold text-[#171321]">
+                <Tag className="h-3 w-3" aria-hidden /> {t(`resale.state.${item.resaleStatus}`)}
+              </span>
+            )}
           </span>
         </span>
         {warrantyState && (
@@ -3665,10 +3745,10 @@ type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "se
 type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
 
 const HERO_PRODUCTS = [
-  { brand: "SONY", nameKey: "prod.headphones", name: "Wireless headphones", img: headphonesImg, altKey: "prod.headphonesAlt" },
-  { brand: "DE'LONGHI", nameKey: "prod.espresso", name: "Espresso machine", img: espressoImg, altKey: "prod.espressoAlt" },
-  { brand: "ADIDAS", nameKey: "", name: "Stan Smith", img: sneakersImg, altKey: "prod.sneakersAlt" },
-  { brand: "DELL", nameKey: "prod.laptop", name: "XPS laptop", img: laptopImg, altKey: "prod.laptopAlt" },
+  { brand: "SONY", nameKey: "prod.headphones", name: "Wireless headphones", img: headphonesImg, altKey: "prod.headphonesAlt", catKey: "cat.Tech", detailKey: "hero.card.headphones" },
+  { brand: "DE'LONGHI", nameKey: "prod.espresso", name: "Espresso machine", img: espressoImg, altKey: "prod.espressoAlt", catKey: "cat.Home", detailKey: "hero.card.espresso" },
+  { brand: "ADIDAS", nameKey: "", name: "Stan Smith", img: sneakersImg, altKey: "prod.sneakersAlt", catKey: "cat.Fashion", detailKey: "hero.card.sneakers" },
+  { brand: "DELL", nameKey: "prod.laptop", name: "XPS laptop", img: laptopImg, altKey: "prod.laptopAlt", catKey: "cat.Tech", detailKey: "hero.card.laptop" },
 ];
 
 const SAVINGS = [
@@ -3884,8 +3964,9 @@ function StatusBarIcons() {
 // Max hardware, measured off the device: body 77.6 × 163 mm (ratio
 // 0.476), display 1320 × 2868, body corner radius ≈ 13% of width (the
 // previous 18.5% made it read as a watch face — that was the "weird"
-// look), bezel ≈ 3% of width per side, Dynamic Island ≈ 29% of the
-// screen width sitting ≈ 2.5% below the screen's top edge. Buttons sit
+// look), bezel ≈ 3% of width per side, Dynamic Island ≈ 23.5% of the
+// screen width sitting ≈ 2% below the screen's top edge, small
+// enough to clear the status-bar icons at its sides. Buttons sit
 // where the hardware has them: Action button + volume up/down on the
 // left edge (upper third), the long Side button on the right edge, and
 // the flush Camera Control lower on the right edge. The phone stands
@@ -3904,8 +3985,8 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
         <div aria-hidden className="absolute -right-[0.55cqw] top-[97cqw] h-[15cqw] w-[0.7cqw] rounded-r-md bg-[#43434b]" />
         <div className="rounded-[12.3cqw] bg-black p-[2.1cqw]">
           <div className="relative flex flex-col overflow-hidden rounded-[10.4cqw] bg-white text-[#171321]" style={{ aspectRatio: "1320 / 2868" }}>
-            <div aria-hidden className="absolute left-1/2 top-[2.5cqw] z-20 flex h-[7.2cqw] w-[29cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.6cqw]">
-              <span className="block h-[2.4cqw] w-[2.4cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
+            <div aria-hidden className="absolute left-1/2 top-[2.1cqw] z-20 flex h-[5.4cqw] w-[23.5cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.2cqw]">
+              <span className="block h-[1.9cqw] w-[1.9cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
             </div>
             <div aria-hidden className="pointer-events-none absolute inset-0 z-30 bg-gradient-to-br from-white/10 via-transparent to-transparent" />
             <div className="relative z-10 flex items-center justify-between pl-[10cqw] pr-[8.5cqw] pt-[4.1cqw] text-[4.4cqw] font-bold leading-none text-black">
@@ -4320,60 +4401,61 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     else if (e.key === "ArrowLeft") { e.preventDefault(); decide(rtl ? 1 : -1); }
   };
 
-  // Clean two-part card (rebuilt after Omar called the old giant
-  // full-bleed deck "shit"): the real product photo sits in its own
-  // zone on top — badges overlaid, nothing else — and every fact
-  // (retailer logo chip, title, price, struck-through comparison,
-  // lime savings pill) lives in a calm info panel underneath on the
-  // theme surface, so the card reads identically in dark and light
-  // mode and nothing is ever white text floating over a photo. One
-  // layout for every card, so nothing jumps between cards. A card
-  // with no genuine photo for its product keeps a pastel stage with
-  // the same panel below; never a photo of a different product.
+  // Full-bleed stage card: the photo (or pastel art stage) fills the
+  // whole card, a soft scrim rises from the bottom, and every fact
+  // floats in one frosted-glass panel — retailer logo chip, title,
+  // a big display price, the struck-through comparison and the lime
+  // savings pill. One layout for every card, so nothing jumps
+  // between cards; a card with no genuine photo for its product
+  // keeps the pastel stage with the giant monogram — never a photo
+  // of a different product.
   const renderCard = (card: DeckCard, top: boolean) => {
     const logo = companyLogo(card.retailer);
     return (
-      <article className="flex h-full flex-col overflow-hidden rounded-[28px] bg-[var(--surface)] text-left shadow-[var(--shadow-card)] ring-1 ring-black/5">
-        <div className={`relative min-h-0 flex-1 ${card.img ? "bg-white" : card.bg}`}>
+      <article className="relative flex h-full flex-col overflow-hidden rounded-[32px] bg-[var(--surface)] text-left shadow-[0_30px_60px_rgba(10,4,24,0.35)] ring-1 ring-black/10">
+        <div className={`absolute inset-0 ${card.img ? "bg-white" : card.bg}`}>
           {card.img ? (
             <img src={card.img} alt={top ? card.alt : ""} className="absolute inset-0 h-full w-full object-cover" draggable={false} />
           ) : (
             <div aria-hidden className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-[#171321]">
-              <span className="font-display select-none text-[120px] font-black leading-none tracking-tight opacity-[0.12]">{card.title.charAt(0).toUpperCase()}</span>
-              <span className="absolute flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-xl ring-1 ring-black/5">
-                <OwlMark size={34} beak="#7cb518" />
+              <span className="font-display select-none text-[150px] font-black leading-none tracking-tight opacity-[0.12]">{card.title.charAt(0).toUpperCase()}</span>
+              <span className="absolute flex h-20 w-20 items-center justify-center rounded-full bg-white shadow-2xl ring-1 ring-black/5">
+                <OwlMark size={42} beak="#7cb518" />
               </span>
             </div>
           )}
-          <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-4">
-            {card.kind === "example"
-              ? <span className="rounded-full bg-black/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm">{t("swipe.example")}</span>
-              : <span aria-hidden />}
-            {card.badge && <span className="rounded-full bg-[#ff9d87] px-3 py-1.5 font-display text-sm font-black text-[#171321] shadow-lg">{card.badge}</span>}
-          </div>
+          <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/55 via-black/15 to-transparent" aria-hidden />
         </div>
-        <div className="shrink-0 p-5">
-          {logo
-            ? <div className="mb-2.5"><CompanyChipLogo logo={logo} /></div>
-            : card.sub ? (
-              <p className="mb-2 flex items-center gap-1.5 truncate text-[13px] font-semibold text-[var(--dim)]">
-                <span className={`h-2 w-2 shrink-0 rounded-full ${card.kind === "deal" ? "bg-[#7cb518]" : card.kind === "wish" ? "bg-[#ff9d87]" : "bg-[#b79ced]"}`} aria-hidden />
-                {card.sub}
-              </p>
-            ) : null}
-          <h3 className="font-display line-clamp-2 text-[22px] font-extrabold leading-[1.12] tracking-tight text-[var(--text)] sm:text-2xl">{card.title}</h3>
-          {card.priceCents != null && (
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="font-display text-[32px] font-black leading-none tabular-nums text-[var(--text)]">{fmt(card.priceCents)}</span>
-              {card.wasCents != null && <span className="text-base font-bold tabular-nums text-[var(--dim)] line-through">{fmt(card.wasCents)}</span>}
-              {card.saveCents != null && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-black text-black">
-                  <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {t("swipe.save", { amount: fmt(card.saveCents) })}
-                </span>
-              )}
-            </div>
-          )}
-          {card.note && <span className="mt-2.5 inline-block rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black">{card.note}</span>}
+        <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-4">
+          {card.kind === "example"
+            ? <span className="rounded-full bg-black/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm">{t("swipe.example")}</span>
+            : <span aria-hidden />}
+          {card.badge && <span className="rounded-full bg-[#ff9d87] px-3.5 py-1.5 font-display text-base font-black text-[#171321] shadow-xl ring-1 ring-black/10">{card.badge}</span>}
+        </div>
+        <div className="relative mt-auto p-4 sm:p-5">
+          <div className="rounded-[24px] bg-white/[0.92] p-4 shadow-[0_18px_40px_rgba(10,4,24,0.35)] ring-1 ring-white/60 backdrop-blur-md sm:p-5">
+            {logo
+              ? <div className="mb-2"><CompanyChipLogo logo={logo} /></div>
+              : card.sub ? (
+                <p className="mb-1.5 flex items-center gap-1.5 truncate text-[13px] font-semibold text-black/55">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${card.kind === "deal" ? "bg-[#7cb518]" : card.kind === "wish" ? "bg-[#ff9d87]" : "bg-[#b79ced]"}`} aria-hidden />
+                  {card.sub}
+                </p>
+              ) : null}
+            <h3 className="font-display line-clamp-2 text-[24px] font-extrabold leading-[1.08] tracking-tight text-[#171321] sm:text-[28px]">{card.title}</h3>
+            {card.priceCents != null && (
+              <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-1.5">
+                <span className="font-display text-[38px] font-black leading-none tabular-nums text-[#171321] sm:text-[42px]">{fmt(card.priceCents)}</span>
+                {card.wasCents != null && <span className="pb-1 text-lg font-bold tabular-nums text-black/40 line-through">{fmt(card.wasCents)}</span>}
+                {card.saveCents != null && (
+                  <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-3 py-1 text-[13px] font-black text-black shadow">
+                    <TrendingDown className="h-4 w-4" aria-hidden /> {t("swipe.save", { amount: fmt(card.saveCents) })}
+                  </span>
+                )}
+              </div>
+            )}
+            {card.note && <span className="mt-2.5 inline-block rounded-full bg-[#171321] px-3 py-1 text-xs font-extrabold text-white">{card.note}</span>}
+          </div>
         </div>
       </article>
     );
@@ -4395,7 +4477,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
           <div className="flex items-center gap-2">
             {streak > 0 && (
               <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#cdf463] px-3 text-sm font-extrabold text-black">
-                <Sparkles className="h-4 w-4" aria-hidden /> {t("swipe.streak", { n: String(streak) })}
+                <Flame className="h-4 w-4" aria-hidden /> {t("swipe.streak", { n: String(streak) })}
               </span>
             )}
             {total > 0 && (
@@ -4461,7 +4543,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
               <p className="max-w-xs text-[15px] leading-relaxed text-[var(--dim)]">{t("swipe.doneSub")}</p>
               {streak > 0 && (
                 <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[#cdf463] px-3 text-sm font-extrabold text-black">
-                  <Sparkles className="h-4 w-4" aria-hidden /> {t("swipe.streak", { n: String(streak) })}
+                  <Flame className="h-4 w-4" aria-hidden /> {t("swipe.streak", { n: String(streak) })}
                 </span>
               )}
               <button type="button" onClick={() => ask("")} className="mt-2 inline-flex min-h-[50px] items-center gap-2 rounded-full bg-black px-6 font-display text-base font-extrabold text-white shadow-lg transition-transform active:scale-[0.98]">
@@ -4475,18 +4557,25 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       </Reveal>
 
       {current && (
-        <div className="mx-auto mt-6 flex w-full max-w-4xl items-center gap-3 sm:gap-4">
-          <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-16 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-[var(--surface)] font-display text-lg font-extrabold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-[0.98] sm:h-[72px] sm:text-xl">
-            <X className="h-7 w-7 shrink-0 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
-            {t("swipe.no")}
-          </button>
-          <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
-            <RotateCcw className="h-5 w-5" aria-hidden />
-          </button>
-          <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-16 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-[#cdf463] font-display text-lg font-extrabold text-black shadow-[0_12px_28px_rgba(163,204,40,0.4)] ring-1 ring-black/10 transition-transform active:scale-[0.98] sm:h-[72px] sm:text-xl">
-            <Heart className="h-7 w-7 shrink-0 fill-black text-black" aria-hidden />
-            {t("swipe.yes")}
-          </button>
+        <div className="mx-auto mt-7 flex w-full max-w-4xl items-center justify-center gap-5 sm:gap-7">
+          <div className="flex flex-col items-center gap-1.5">
+            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[76px] sm:w-[76px]">
+              <X className="h-8 w-8 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
+            </button>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("swipe.no")}</span>
+          </div>
+          <div className="flex flex-col items-center gap-1.5">
+            <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="mt-2 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
+              <RotateCcw className="h-5 w-5" aria-hidden />
+            </button>
+            <span className="text-[11px] font-bold text-[var(--dim)]">{t("swipe.undo")}</span>
+          </div>
+          <div className="flex flex-col items-center gap-1.5">
+            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[84px] w-[84px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[92px] sm:w-[92px]">
+              <Heart className="h-10 w-10 fill-black text-black" aria-hidden />
+            </button>
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text)]">{t("swipe.yes")}</span>
+          </div>
         </div>
       )}
       {!current && complete && doneCount > 0 && (
@@ -4505,8 +4594,297 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
   );
 }
 
+// ------------------------------------------------------------ Site tour
+// "See how it works" next to "Get started for free" opens this: a
+// 42-second video-style showcase of the site itself — six chapters,
+// seven seconds each, animated scenes of the real Owlget flows (ask,
+// compare, negotiate, protection, passports, home) in the brand
+// colours, with captions, chapter segments that fill as it plays,
+// play/pause, skip and restart. No footage and no sound: the scenes
+// are the site's own UI language, so it never goes stale when the
+// design changes. Reduced-motion users get a still poster with
+// manual chapter stepping instead of autoplay.
+const TOUR_CHAPTERS = 6;
+const TOUR_SECONDS = 7;
+
+function TourScene({ i }: { i: number }) {
+  useLang();
+  if (i === 0) {
+    // Ask Owlget: a typed request and Owlget's reply bubble.
+    return (
+      <div className="flex h-full flex-col justify-center gap-3 p-5 sm:p-8" aria-hidden>
+        <div className="msg-in ms-auto max-w-[75%] rounded-[20px] rounded-br-md bg-black px-4 py-3 text-sm font-semibold text-white shadow-lg">{t("chat.chip1")}</div>
+        <div className="msg-in flex max-w-[85%] items-end gap-2" style={{ animationDelay: "500ms" }}>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] shadow"><OwlMark size={20} beak="#3d2320" /></span>
+          <span className="rounded-[20px] rounded-bl-md bg-white px-4 py-3 text-sm font-semibold text-[#171321] shadow-lg">{t("chat.chip2")}</span>
+        </div>
+        <div className="msg-in mt-1 flex items-center gap-2 rounded-full bg-white/95 py-2 pe-2 ps-5 shadow-lg" style={{ animationDelay: "1000ms" }}>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-black/45">{t("hero.ask")}</span>
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#171321] text-white"><Send className="h-4 w-4" /></span>
+        </div>
+      </div>
+    );
+  }
+  if (i === 1) {
+    // Compare honestly: three price bars racing, cash vs installments.
+    const bars = [
+      { w: "92%", price: fmt(25900), cls: "bg-white/25" },
+      { w: "74%", price: fmt(21200), cls: "bg-[#ff9d87]" },
+      { w: "58%", price: fmt(18900), cls: "bg-[#cdf463]" },
+    ];
+    return (
+      <div className="flex h-full flex-col justify-center gap-3 p-5 sm:p-8" aria-hidden>
+        {bars.map((b, j) => (
+          <div key={j} className="flex items-center gap-3">
+            <span className="relative h-11 min-w-0 flex-1 overflow-hidden rounded-2xl bg-white/10">
+              <span key={`${i}-${j}`} className={`tour-bar absolute inset-y-0 left-0 rounded-2xl ${b.cls}`} style={{ width: b.w, animationDelay: `${j * 220}ms` }} />
+            </span>
+            <span className="font-display w-20 shrink-0 text-lg font-black text-white">{b.price}</span>
+          </div>
+        ))}
+        <div className="mt-1 flex flex-wrap gap-2">
+          <span className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-black">{t("pay.cash")}</span>
+          <span className="rounded-full bg-[#e3d7ff] px-3 py-1.5 text-xs font-black text-black">{t("pay.perMonth", { amount: fmt(1575), n: "12" })} · {t("pay.inst")}</span>
+        </div>
+      </div>
+    );
+  }
+  if (i === 2) {
+    // Negotiate: an offer goes out, a counter comes back lower.
+    return (
+      <div className="flex h-full flex-col justify-center gap-3 p-5 sm:p-8" aria-hidden>
+        <div className="msg-in ms-auto max-w-[70%] rounded-[20px] rounded-br-md bg-[#5a342e] px-4 py-3 text-white shadow-lg ring-1 ring-[#cdf463]/30">
+          <span className="block text-[10px] font-black uppercase tracking-[0.12em] text-white/60">{t("hub.makeOffer")}</span>
+          <span className="font-display text-xl font-black">{fmt(17000)}</span>
+        </div>
+        <div className="msg-in max-w-[70%] rounded-[20px] rounded-bl-md bg-white px-4 py-3 text-[#171321] shadow-lg" style={{ animationDelay: "600ms" }}>
+          <span className="block text-[10px] font-black uppercase tracking-[0.12em] text-black/45">{t("hub.counter")}</span>
+          <span className="font-display text-xl font-black">{fmt(18500)}</span>
+        </div>
+        <span className="msg-in inline-flex w-fit items-center gap-1.5 rounded-full bg-[#cdf463] px-3 py-1.5 text-xs font-black text-black shadow" style={{ animationDelay: "1100ms" }}>
+          <TrendingDown className="h-3.5 w-3.5" /> {fmt(7400)}
+        </span>
+      </div>
+    );
+  }
+  if (i === 3) {
+    // Protected after buying: shield, then the refund lands.
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-5 text-center sm:p-8" aria-hidden>
+        <span className="live-orb-glow flex h-24 w-24 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-[0_20px_50px_rgba(205,244,99,0.4)]"><ShieldCheck className="h-12 w-12" /></span>
+        <span className="msg-in inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 font-display text-base font-black text-[#171321] shadow-lg" style={{ animationDelay: "600ms" }}>
+          <TrendingDown className="h-5 w-5 text-[#c93a22]" /> {fmt(3200)}
+        </span>
+      </div>
+    );
+  }
+  if (i === 4) {
+    // Receipts become passports: receipt card → passport card.
+    return (
+      <div className="flex h-full items-center justify-center gap-3 p-5 sm:gap-5 sm:p-8" aria-hidden>
+        <div className="msg-in w-32 rounded-[18px] bg-white p-3 shadow-xl sm:w-40">
+          <span className="block h-2 w-3/4 rounded bg-black/15" />
+          <span className="mt-2 block h-2 w-full rounded bg-black/10" />
+          <span className="mt-1.5 block h-2 w-5/6 rounded bg-black/10" />
+          <span className="mt-1.5 block h-2 w-2/3 rounded bg-black/10" />
+          <span className="font-display mt-3 block text-base font-black text-[#171321]">{fmt(44900)}</span>
+        </div>
+        <ArrowRight className="h-6 w-6 shrink-0 text-[#cdf463] rtl:rotate-180" />
+        <div className="msg-in w-32 rounded-[18px] bg-[#e3d7ff] p-3 shadow-xl sm:w-40" style={{ animationDelay: "500ms" }}>
+          <span className="flex items-center gap-1.5 text-[#171321]"><ShieldCheck className="h-4 w-4" /><span className="text-[11px] font-black uppercase tracking-wide">{t("lib.passport")}</span></span>
+          <span className="mt-2 block h-2 w-full rounded bg-black/15" />
+          <span className="mt-1.5 block h-2 w-4/6 rounded bg-black/15" />
+          <span className="mt-3 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-black text-black">{t("lib.warrantyEnds")}</span>
+        </div>
+      </div>
+    );
+  }
+  // Your home: four live widgets.
+  return (
+    <div className="grid h-full content-center grid-cols-2 gap-3 p-5 sm:p-8" aria-hidden>
+      {[
+        { icon: <PiggyBank className="h-6 w-6" />, label: t("prof.statSaved"), value: fmt(128400), cls: "bg-[#e3d7ff]" },
+        { icon: <TrendingDown className="h-6 w-6" />, label: t("wid.drops"), value: "3", cls: "bg-[#d3ecff]" },
+        { icon: <ShieldCheck className="h-6 w-6" />, label: t("wid.protection"), value: fmt(3200), cls: "bg-[#cdf463]" },
+        { icon: <MessagesSquare className="h-6 w-6" />, label: t("wid.negotiations"), value: "2", cls: "bg-[#ffd9e8]" },
+      ].map((w, j) => (
+        <div key={j} className={`msg-in rounded-[20px] p-4 text-[#171321] shadow-lg ${w.cls}`} style={{ animationDelay: `${j * 160}ms` }}>
+          {w.icon}
+          <span className="font-display mt-2 block text-xl font-black leading-none">{w.value}</span>
+          <span className="mt-1 block text-[11px] font-bold uppercase tracking-wide opacity-60">{w.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SiteTour({ onClose }: { onClose: () => void }) {
+  useLang();
+  const [chapter, setChapter] = useState(0);
+  const [playing, setPlaying] = useState(() => !(typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches));
+  const [captions, setCaptions] = useState(true);
+  const [cycle, setCycle] = useState(0); // restarts the segment fill on replay
+  const last = chapter === TOUR_CHAPTERS - 1;
+
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setTimeout(() => {
+      if (last) setPlaying(false);
+      else setChapter((c) => Math.min(TOUR_CHAPTERS - 1, c + 1));
+    }, TOUR_SECONDS * 1000);
+    return () => window.clearTimeout(id);
+  }, [playing, chapter, cycle, last]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const jump = (n: number) => { setChapter(Math.max(0, Math.min(TOUR_CHAPTERS - 1, n))); setCycle((c) => c + 1); };
+  const restart = () => { setChapter(0); setCycle((c) => c + 1); setPlaying(true); };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={t("tour.title")} onClick={onClose}>
+      <div className="w-full max-w-2xl overflow-hidden rounded-t-[28px] bg-[#1d1220] text-white shadow-2xl ring-1 ring-white/15 sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 px-5 pb-1 pt-4">
+          <p className="font-display min-w-0 flex-1 truncate text-lg font-extrabold">{t("tour.title")}</p>
+          <button type="button" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={t("tour.cc")} className={`flex h-10 w-10 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${captions ? "bg-[#cdf463] text-black ring-black/10" : "bg-white/10 text-white ring-white/15"}`}>
+            <Captions className="h-5 w-5" aria-hidden />
+          </button>
+          <button type="button" onClick={onClose} aria-label={t("tour.close")} autoFocus className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition-transform active:scale-95">
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
+        {/* Chapter segments */}
+        <div className="flex gap-1.5 px-5 pt-2" aria-hidden>
+          {Array.from({ length: TOUR_CHAPTERS }, (_, i) => (
+            <span key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+              {i < chapter && <span className="block h-full w-full rounded-full bg-[#cdf463]" />}
+              {i === chapter && (playing
+                ? <span key={cycle} className="tour-fill block h-full w-full rounded-full bg-[#cdf463]" />
+                : <span className="block h-full w-full rounded-full bg-[#cdf463]" />)}
+            </span>
+          ))}
+        </div>
+        {/* Stage */}
+        <div className="relative mx-5 mt-4 h-64 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#3d2320] via-[#2b1e35] to-[#150e18] ring-1 ring-white/10 sm:h-72">
+          <TourScene key={chapter} i={chapter} />
+          <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-white/85">{t("tour.chapter")} {chapter + 1}/{TOUR_CHAPTERS}</span>
+        </div>
+        {/* Captions */}
+        <div className="px-5 pt-4" aria-live="polite">
+          <p className="font-display text-xl font-extrabold leading-tight">{t(`tour.s${chapter + 1}t`)}</p>
+          {captions && <p className="mt-1 text-sm leading-relaxed text-white/75">{t(`tour.s${chapter + 1}c`)}</p>}
+          <p className="mt-2 text-xs font-medium text-white/45">{t("tour.soundNote")}</p>
+        </div>
+        {/* Controls */}
+        <div className="flex items-center gap-2 px-5 pb-5 pt-3">
+          <button type="button" onClick={() => jump(chapter - 1)} disabled={chapter === 0} aria-label={t("tour.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-35">
+            <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
+          </button>
+          {last && !playing ? (
+            <button type="button" onClick={restart} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#cdf463] font-display text-base font-extrabold text-black shadow-lg transition-transform active:scale-[0.98]">
+              <RotateCcw className="h-5 w-5" aria-hidden /> {t("tour.restart")}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? t("tour.pause") : t("tour.play")} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#cdf463] font-display text-base font-extrabold text-black shadow-lg transition-transform active:scale-[0.98]">
+              {playing ? <Pause className="h-5 w-5 fill-black" aria-hidden /> : <Play className="ms-0.5 h-5 w-5 fill-black" aria-hidden />} {playing ? t("tour.pause") : t("tour.play")}
+            </button>
+          )}
+          <button type="button" onClick={() => jump(chapter + 1)} disabled={last} aria-label={t("tour.next")} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-35">
+            <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+// ------------------------------------------------------- Owlget effect
+// The homepage's live-numbers section: Owlget's autopilot, measured
+// on the visitor's own account — total saved so far, wishlist items
+// sitting at or under target right now, purchases under price
+// protection, negotiations in flight — plus the freshest drops as a
+// tappable feed. Every number is a real row from the user's own
+// data (the same queries the profile hub uses); a new account sees
+// honest zeroes and the feed simply stays away.
+function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
+  useLang();
+  const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
+  const wishQ = useQuery({ queryKey: ["wishlist"], queryFn: () => api.listWishlist({}) });
+  const ownedQ = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
+  const d = dash.data;
+  const drops = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
+  const watching = (ownedQ.data?.items ?? []).filter((o) => o.protectionStatus === "watching" || o.protectionStatus === "drop_found");
+  const found = (ownedQ.data?.items ?? []).filter((o) => o.protectionStatus === "drop_found" && o.protectionBestCents != null);
+  const stats: { label: string; value: string; icon: ReactNode; bg: string; action: () => void }[] = [
+    { label: t("prof.statSaved"), value: d ? fmt(d.totalSavedCents) : "—", icon: <PiggyBank className="h-6 w-6" aria-hidden />, bg: "bg-[#cdf463]", action: () => go("profile") },
+    { label: t("wid.drops"), value: String(drops.length), icon: <TrendingDown className="h-6 w-6" aria-hidden />, bg: "bg-[#d3ecff]", action: () => go("wishlist") },
+    { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), icon: <ShieldCheck className="h-6 w-6" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("library") },
+    { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("messages") },
+  ];
+  return (
+    <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[32px] bg-[#171321] p-5 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-7">
+      <img src={artShopImg} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-45" loading="lazy" />
+      <div className="relative">
+        <Reveal>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest ring-1 ring-white/20">
+                <span className="relative flex h-2 w-2"><span className="absolute h-full w-full animate-ping rounded-full bg-[#cdf463] opacity-70" aria-hidden /><span className="h-2 w-2 rounded-full bg-[#cdf463]" aria-hidden /></span>
+                {t("fx.live")}
+              </p>
+              <h2 className="font-display mt-3 max-w-md text-[30px] font-black leading-[1.02] tracking-tight sm:text-5xl">{t("fx.title")}</h2>
+              <p className="mt-2 max-w-md text-[15px] font-medium leading-relaxed text-white/75">{t("fx.sub")}</p>
+            </div>
+          </div>
+        </Reveal>
+        <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {stats.map((s, i) => (
+            <Reveal key={s.label} delay={i * 70}>
+              <button type="button" onClick={s.action} className={`lift block h-full w-full rounded-[24px] p-4 text-left text-[#171321] shadow-lg ring-1 ring-black/10 ${s.bg}`} aria-label={s.label}>
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70 shadow-sm">{s.icon}</span>
+                <span className="font-display mt-3 block truncate text-[26px] font-black leading-none tabular-nums sm:text-3xl">{s.value}</span>
+                <span className="mt-1.5 block text-xs font-extrabold uppercase tracking-wider opacity-60">{s.label}</span>
+              </button>
+            </Reveal>
+          ))}
+        </div>
+        {(drops.length > 0 || found.length > 0) && (
+          <Reveal delay={120}>
+            <ul className="mt-4 grid gap-2">
+              {found.slice(0, 2).map((o) => (
+                <li key={`f-${o.id}`}>
+                  <button type="button" onClick={() => go("library")} className="flex w-full items-center gap-3 rounded-[20px] bg-white/[0.08] px-4 py-3 text-left ring-1 ring-white/12 backdrop-blur transition-transform active:scale-[0.99]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><TrendingDown className="h-4.5 w-4.5" aria-hidden /></span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold">{o.name}</span>
+                    <span className="shrink-0 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-black text-black">−{fmt(o.pricePaidCents - (o.protectionBestCents ?? o.pricePaidCents))}</span>
+                  </button>
+                </li>
+              ))}
+              {drops.slice(0, 2).map((w) => (
+                <li key={`w-${w.id}`}>
+                  <button type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-3 rounded-[20px] bg-white/[0.08] px-4 py-3 text-left ring-1 ring-white/12 backdrop-blur transition-transform active:scale-[0.99]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d3ecff] text-black"><Heart className="h-4.5 w-4.5" aria-hidden /></span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold">{w.name}</span>
+                    <span className="shrink-0 font-display text-base font-black">{fmt(w.currentPriceCents)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+        )}
+        <p className="mt-4 text-xs font-medium text-white/50">{t("fx.watching", { n: String(watching.length) })}</p>
+      </div>
+    </section>
+  );
+}
+
 function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void }) {
   useLang();
+  const [tourOpen, setTourOpen] = useState(false);
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
 
   // Homepage features = exactly Owlget's four pillars, in Omar's
@@ -4524,38 +4902,74 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   return (
     <div className="grid min-w-0 gap-10 sm:gap-14 [&>*]:min-w-0">
       {/* ---------------------------------------------------------- Hero */}
-      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[36px] bg-[var(--hero-bg)] px-5 pb-10 pt-7 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-8 sm:pb-12 sm:pt-9 lg:px-12 lg:pb-16 lg:pt-12">
+      {/* Regenerated layout (Dec 2026): the headline stays exactly
+          "Find it. Compare it. Get it smarter." — everything around
+          it is new. Copy and phone sit side by side on desktop; the
+          CTA row carries BOTH actions Omar asked about — "Get
+          started for free" and, right next to it, "See how it works",
+          which opens the SiteTour video showcase of the site.
+          Underneath, a full-width row of
+          four informative hunt cards: each one says what the product
+          is, which category it sits in and exactly what Owlget does
+          with it — tapping one starts that live hunt in chat. */}
+      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[36px] bg-[var(--hero-bg)] px-5 pb-10 pt-7 text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:px-8 sm:pb-12 sm:pt-9 lg:px-12 lg:pb-14 lg:pt-12">
         <div className="mx-auto max-w-7xl">
-          <span className="hero-in inline-block rounded-full bg-[#fdeeda] px-4 py-2 text-sm font-bold text-[#171321] ring-1 ring-black/10">{t("hero.badge")}</span>
-          <h1 className="font-display mt-5 max-w-2xl text-[40px] font-black leading-[0.98] tracking-tight sm:mt-6 sm:text-[76px] lg:max-w-4xl lg:text-[100px] xl:text-[112px]">
-            {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
-          </h1>
-          <p className="hero-in mt-5 max-w-xl text-lg leading-relaxed text-[var(--hero-sub)] lg:max-w-2xl lg:text-xl" style={{ "--hero-delay": "380ms" } as CSSProperties}>
-            {t("hero.sub")}
-          </p>
-          <div className="hero-in mt-7 flex flex-wrap gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
-            <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-black px-7 text-base font-bold text-white shadow-xl transition-transform active:scale-[0.98]">
-              {t("hero.start")} <ArrowRight className="h-5 w-5" aria-hidden />
-            </button>
-          </div>
-          <div className="mt-10 flex flex-col items-center gap-8 md:flex-row md:items-start">
-            <div className="grid w-full max-w-md grid-cols-2 gap-3 lg:max-w-xl lg:gap-4">
-              {HERO_PRODUCTS.map((p, i) => {
-                const displayName = p.nameKey ? t(p.nameKey) : p.name;
-                return (
-                  <button key={p.brand} type="button" onClick={() => ask(t("hero.findPrompt", { name: displayName }))} className="hero-in rounded-[24px] bg-white p-3 text-center shadow-lg transition-transform active:scale-[0.98]" style={{ "--hero-delay": `${650 + i * 70}ms` } as CSSProperties} aria-label={t("hero.findAria", { name: displayName })}>
-                    <img src={p.img} alt={t(p.altKey)} className="mx-auto aspect-[3/2] w-full rounded-[16px] object-cover" loading="lazy" />
-                    <span className="mt-2 block text-[11px] font-bold tracking-[0.14em] text-black/45">{p.brand}</span>
-                    <span className="block text-sm font-bold text-[#171321]">{displayName}</span>
-                  </button>
-                );
-              })}
+          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-12 xl:gap-16">
+            <div className="min-w-0">
+              <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-4 py-2 text-sm font-bold text-[#171321] ring-1 ring-black/10">
+                <Sparkles className="h-4 w-4" aria-hidden /> {t("hero.badge")}
+              </span>
+              <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-tight sm:mt-6 sm:text-[72px] lg:text-[80px] xl:text-[96px]">
+                {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
+              </h1>
+              <p className="hero-in mt-5 max-w-xl text-lg leading-relaxed text-[var(--hero-sub)] lg:text-xl" style={{ "--hero-delay": "380ms" } as CSSProperties}>
+                {t("hero.sub")}
+              </p>
+              <div className="hero-in mt-7 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
+                <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-black px-7 text-base font-bold text-white shadow-xl transition-transform active:scale-[0.98]">
+                  {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+                </button>
+                <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] items-center gap-2.5 rounded-full bg-[#fff8f1] py-2 pe-6 ps-2 text-base font-bold text-[#171321] shadow-xl ring-1 ring-black/10 transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><Play className="ms-0.5 h-4 w-4 fill-black" /></span>
+                  {t("hero.how")}
+                </button>
+              </div>
+              <ul className="hero-in mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
+                <li className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.free")}</li>
+                <li className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.noCard")}</li>
+                <li className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> {t("hero.approveNote")}</li>
+              </ul>
             </div>
-            <div className="hero-in shrink-0" style={{ "--hero-delay": "650ms" } as CSSProperties}>
+            <div className="hero-in shrink-0 justify-self-center" style={{ "--hero-delay": "560ms" } as CSSProperties}>
               <PhoneMockup savedCents={dash.data?.totalSavedCents ?? null} />
             </div>
           </div>
 
+          {/* Informative hunt cards: photo, brand + category, what
+              the product is, what Owlget actually does with it, and
+              the action — instead of the old photo-and-name tiles. */}
+          <div className="mt-12 lg:mt-14">
+            <p className="hero-in max-w-lg text-base font-bold leading-snug text-[var(--hero-text)] sm:text-lg" style={{ "--hero-delay": "640ms" } as CSSProperties}>{t("hero.cardsTitle")}</p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {HERO_PRODUCTS.map((p, i) => {
+                const displayName = p.nameKey ? t(p.nameKey) : p.name;
+                return (
+                  <button key={p.brand} type="button" onClick={() => ask(t("hero.findPrompt", { name: displayName }))} className="hero-in lift flex h-full flex-col rounded-[24px] bg-white p-3 text-left shadow-lg ring-1 ring-black/5" style={{ "--hero-delay": `${720 + i * 70}ms` } as CSSProperties} aria-label={t("hero.findAria", { name: displayName })}>
+                    <img src={p.img} alt={t(p.altKey)} className="aspect-[16/9] w-full rounded-[16px] object-cover" loading="lazy" />
+                    <span className="flex items-center justify-between gap-2 px-1 pt-3">
+                      <span className="text-[11px] font-bold tracking-[0.14em] text-black/45">{p.brand}</span>
+                      <span className="rounded-full bg-[#f3e7dd] px-2.5 py-1 text-[11px] font-bold text-[#171321]">{t(p.catKey)}</span>
+                    </span>
+                    <span className="font-display block px-1 pt-1.5 text-lg font-extrabold leading-tight text-[#171321]">{displayName}</span>
+                    <span className="block px-1 pt-1 text-sm leading-relaxed text-black/60">{t(p.detailKey)}</span>
+                    <span className="mt-auto flex items-center gap-1.5 px-1 pb-1 pt-3 text-sm font-bold text-[#171321]">
+                      {t("hero.card.cta")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -4567,34 +4981,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
       </div>
 
-      {/* ------------------------------------------- How Owlget works */}
-      {/* One compact strip — the whole loop in three steps, nothing
-          more. It was lost when the homepage was slimmed down; Omar
-          asked for it back, clean and without duplicate blocks. */}
-      <Reveal>
-        <section aria-label={t("how.title")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <h2 className="font-display text-2xl font-black tracking-tight text-[var(--text)] sm:text-3xl">{t("how.title")}</h2>
-            <p className="text-sm font-medium text-[var(--dim)]">{t("how.sub")}</p>
-          </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {[
-              { n: 1, icon: <Send className="h-5 w-5" aria-hidden />, title: t("how.s1t"), body: t("how.s1b"), action: () => ask("") },
-              { n: 2, icon: <HandCoins className="h-5 w-5" aria-hidden />, title: t("how.s2t"), body: t("how.s2b"), action: () => go("deals") },
-              { n: 3, icon: <ShieldCheck className="h-5 w-5" aria-hidden />, title: t("how.s3t"), body: t("how.s3b"), action: () => go("library") },
-            ].map((s) => (
-              <button key={s.n} type="button" onClick={s.action} className="lift rounded-[20px] bg-[var(--surface-2)] p-4 text-left" aria-label={`${s.n}. ${s.title}`}>
-                <span className="flex items-center gap-2.5">
-                  <span className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-sm font-black text-black">{s.n}</span>
-                  <span className="text-[var(--text)]">{s.icon}</span>
-                  <span className="font-display text-base font-extrabold leading-tight text-[var(--text)]">{s.title}</span>
-                </span>
-                <span className="mt-2 block text-sm leading-relaxed text-[var(--dim)]">{s.body}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      </Reveal>
+      {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
       {/* ------------------------------------------------------ Features */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
@@ -4625,11 +5012,12 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         </div>
       </section>
 
+      {/* Live numbers: the autopilot measured on your own account. */}
+      <OwlgetEffect go={go} />
+
       {/* Swipe deck: the homepage's one interactive centrepiece —
-          clean yes/no deal cards, Tinder-style. Yes tracks the
-          deal for real; No skips it. Nothing else sits on the
-          homepage: hero, retailers, the four features, this deck,
-          then the footer. */}
+          big yes/no deal cards. Yes tracks the deal for real; No
+          skips it. */}
       <SwipeDeck go={go} ask={ask} />
     </div>
   );
@@ -5619,7 +6007,21 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         {i === 0 && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
                         {o.note && <span className="block truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
-                      <span className="font-display text-base font-extrabold">{fmt(o.priceCents)}</span>
+                      <span className="shrink-0 text-right">
+                        <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.priceCents)}</span>
+                        {/* Every price says how it's paid: one-off
+                            cash, or the installment plan next to it —
+                            never a bare number that could be either. */}
+                        {o.monthlyCents != null ? (
+                          <span className="mt-0.5 inline-block rounded-full bg-[#e3d7ff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#171321]">
+                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                          </span>
+                        ) : (
+                          <span className="mt-0.5 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-black">
+                            {t("pay.cash")}
+                          </span>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -7825,36 +8227,101 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [{ label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" }] : []),
       { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[#ffe9a8]" },
     ];
+    const dropItem = drops[0] ?? null;
+    const protDrop = (ownedQ.data?.items ?? []).find((o) => o.protectionStatus === "drop_found" && o.protectionBestCents != null) ?? null;
+    const tracked = (wishQ.data?.items ?? []).slice(0, 2);
     return (
-      <div className="mx-auto grid w-full max-w-3xl gap-4">
-        {/* Greeting */}
-        <div className="flex items-center gap-3.5 px-1">
-          <AvatarDisplay avatar={form.avatar} avatarColor={form.avatarColor} name={form.name} customUrl={null} sizeCls="h-12 w-12" textCls="text-xl" />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-[var(--dim)]">{greet},</p>
-            <h2 className="font-display truncate text-[26px] font-black leading-tight text-[var(--text)]">{firstName}</h2>
+      <div className="mx-auto grid w-full max-w-[430px] gap-4">
+        {/* The profile IS the phone: the hub mirrors the hero phone's
+            screen block for block — logo + avatar header, greeting,
+            the lavender saved card, a price-drop row, "Tracked for
+            you", the negotiate card and the bottom icon nav — all
+            fed by the same real data the phone mockup previews. */}
+        <section aria-label={t("nav.profile")} className="overflow-hidden rounded-[36px] bg-white p-4 text-[#171321] shadow-[0_30px_60px_rgba(10,4,24,0.35)] ring-1 ring-black/10 sm:p-5">
+          <div className="flex items-center justify-between">
+            <p className="owlget-logo font-display flex items-center gap-1.5 text-[19px] tracking-tight">
+              <span className="block h-[22px] w-[22px] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
+              <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
+            </p>
+            <AvatarDisplay avatar={form.avatar} avatarColor={form.avatarColor} name={form.name} customUrl={null} sizeCls="h-9 w-9" textCls="text-sm" />
           </div>
-          <span className="ml-auto flex items-center gap-1.5 text-[var(--dim)]" aria-hidden><OwlMark size={22} beak="#b8e62e" /></span>
-        </div>
+          <p className="font-display mt-4 text-[19px] font-extrabold leading-tight">{greet}, {firstName}</p>
+
+          <div className="mt-3 rounded-[20px] bg-[#e3d7ff] p-4">
+            <p className="text-xs font-semibold">{t("hero.youSaved")}</p>
+            <p className="font-display mt-0.5 text-[34px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
+            <p className="mt-1 text-xs">{t("hero.savedMonth")} · {t("prof.statDeals")}: {d?.dealCount ?? 0} · {t("prof.statOwned")}: {d?.ownedCount ?? 0}</p>
+            <svg viewBox="0 0 260 56" className="mt-2 w-full" aria-hidden="true" preserveAspectRatio="none" style={{ height: 34 }}>
+              <polyline points={sparkPts} fill="none" stroke="#7c5cd6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(d?.protectionPendingCents ?? 0) > 0 && <span className="rounded-full bg-white/60 px-2.5 py-1 text-[11px] font-bold ring-1 ring-black/5">{t("wid.protection")}: {fmt(d!.protectionPendingCents)}</span>}
+              {(d?.negotiatedSavingsCents ?? 0) > 0 && <span className="rounded-full bg-white/60 px-2.5 py-1 text-[11px] font-bold ring-1 ring-black/5">{t("wid.negotiations")}: {fmt(d!.negotiatedSavingsCents)}</span>}
+              {(d?.protectionReceivedCents ?? 0) > 0 && <span className="rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold ring-1 ring-black/5">{t("wid.protection")}: {fmt(d!.protectionReceivedCents)}</span>}
+            </div>
+          </div>
+
+          {(dropItem || protDrop) && (
+            <button type="button" onClick={() => go(protDrop && !dropItem ? "library" : "wishlist")} className="mt-4 flex w-full items-center gap-2.5 text-left transition-transform active:scale-[0.99]" aria-label={t("hero.priceDrop")}>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-[#ffe3e0] text-[#c93a22]"><TrendingDown className="h-5 w-5" aria-hidden /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold leading-tight">{t("hero.priceDrop")}</span>
+                <span className="block truncate text-xs text-black/60">
+                  {protDrop && !dropItem ? `${protDrop.name} · ${fmt(protDrop.protectionBestCents)}` : `${dropItem!.name} · ${fmt(dropItem!.currentPriceCents)}`}
+                </span>
+              </span>
+              {protDrop && !dropItem && protDrop.protectionBestCents != null && (
+                <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-xs font-bold text-[#c93a22]">−{fmt(protDrop.pricePaidCents - protDrop.protectionBestCents)}</span>
+              )}
+              <ChevronRight className="h-4 w-4 shrink-0 text-black/40 rtl:rotate-180" aria-hidden />
+            </button>
+          )}
+
+          {tracked.length > 0 && (
+            <div className="mt-4 border-t border-black/5 pt-3">
+              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-black/40">{t("hero.trackedForYou")}</p>
+              <div className="mt-2 grid gap-2.5">
+                {tracked.map((w) => (
+                  <button key={w.id} type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-2.5 text-left transition-transform active:scale-[0.99]" aria-label={w.name}>
+                    <CatTile category={w.category} sizeCls="h-10 w-10 rounded-[12px]" />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{w.name}</span>
+                    <span className="shrink-0 text-[13px] font-bold tabular-nums">
+                      {fmt(w.currentPriceCents ?? w.targetPriceCents)}
+                      {w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents && <span className="text-[#c93a22]"> · {t("swipe.atTarget")}</span>}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <button type="button" onClick={() => go("messages")} className="mt-4 flex w-full items-center gap-2.5 rounded-[18px] bg-[#f2f8d8] p-3 text-left transition-transform active:scale-[0.99]" aria-label={t("pillar.negotiate")}>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><MessagesSquare className="h-4.5 w-4.5" aria-hidden /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold leading-tight">{t("pillar.negotiate")}</span>
+              <span className="block text-xs leading-snug text-black/60">{t("wid.negotiations")}: {d?.activeNegotiations ?? 0}{unread > 0 ? ` · ${t("prof.unread", { n: String(unread) })}` : ""}</span>
+            </span>
+            <span className="shrink-0 rounded-full bg-black px-2.5 py-1 text-xs font-bold text-white">{t("chat.approve")}</span>
+          </button>
+
+          <nav className="mt-4 border-t border-black/5 pt-3" aria-label={t("nav.sections")}>
+            <div className="flex items-center justify-around text-black/30">
+              <button type="button" onClick={() => go("home")} aria-label={t("nav.home")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><Home className="h-6 w-6" aria-hidden /></button>
+              <button type="button" onClick={() => go("deals")} aria-label={t("sec.shop")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><Tag className="h-6 w-6" aria-hidden /></button>
+              <button type="button" onClick={() => go("messages")} aria-label={t("shop.tab.hub")} className="relative flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95">
+                <MessagesSquare className="h-6 w-6" aria-hidden />
+                {unread > 0 && <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9px] font-black text-white">{unread}</span>}
+              </button>
+              <button type="button" onClick={() => go("library")} aria-label={t("sec.own")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><LibraryBig className="h-6 w-6" aria-hidden /></button>
+              <span className="flex h-10 w-10 items-center justify-center rounded-full text-black" aria-current="page" aria-label={t("nav.profile")}><User className="h-6 w-6" aria-hidden /></span>
+            </div>
+            <span className="mx-auto mt-2 block h-[5px] w-32 rounded-full bg-black/85" aria-hidden />
+          </nav>
+        </section>
 
         {/* Get-started checklist lives here now, not on the homepage —
             it renders nothing once every step is done or dismissed. */}
         <OnboardingChecklist go={go} ask={ask} profile={profile} />
-
-        {/* Balance hero */}
-        <section aria-label={t("prof.statSaved")} className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)] sm:p-6">
-          <p className="text-xs font-extrabold uppercase tracking-widest text-white/60">{t("prof.statSaved")}</p>
-          <p className="font-display mt-1 text-[42px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
-          <svg viewBox="0 0 260 56" className="mt-3 w-full" aria-hidden="true" preserveAspectRatio="none" style={{ height: 56 }}>
-            <polyline points={sparkPts} fill="none" stroke="#cdf463" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          </svg>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {(d?.protectionPendingCents ?? 0) > 0 && <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold ring-1 ring-white/20">{t("wid.protection")}: {fmt(d!.protectionPendingCents)}</span>}
-            {(d?.negotiatedSavingsCents ?? 0) > 0 && <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold ring-1 ring-white/20">{t("wid.negotiations")}: {fmt(d!.negotiatedSavingsCents)}</span>}
-            {(d?.protectionReceivedCents ?? 0) > 0 && <span className="rounded-full bg-[#cdf463] px-3 py-1.5 text-xs font-extrabold text-black">{t("wid.protection")}: {fmt(d!.protectionReceivedCents)}</span>}
-            <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold ring-1 ring-white/20">{t("prof.statDeals")}: {d?.dealCount ?? 0} · {t("prof.statOwned")}: {d?.ownedCount ?? 0}</span>
-          </div>
-        </section>
 
         {/* Share card — only with real savings to brag about */}
         {d && d.totalSavedCents > 0 && (
@@ -8375,16 +8842,6 @@ function companyLogoFromUrl(url: string | null | undefined): { name: string; src
   try { return companyLogo(new URL(url).hostname); } catch { return null; }
 }
 
-// The company's profile picture: its real logo, contained on a white
-// rounded tile so every brand mark stays readable on the dark glass.
-function CompanyLogoTile({ logo, size = 44 }: { logo: { name: string; src: string }; size?: number }) {
-  return (
-    <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white shadow-md ring-1 ring-white/25" style={{ width: size, height: size }} aria-hidden>
-      <img src={logo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" />
-    </span>
-  );
-}
-
 // The company logo as a small badge on the corner of a PERSON's
 // profile picture: the buyer/seller stays the avatar (their initial
 // disc), the company mark rides on top — two distinct elements, and
@@ -8519,13 +8976,14 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const showNegPreview = !q && !negs.isLoading && negGroups.length === 0;
   const showPreview = showSellerPreview || showNegPreview;
 
-  // Discord-style server rail: one orb per conversation world.
-  // Picking an orb filters the sidebar to that world and, on mobile,
-  // jumps back to the list.
-  const railBtn = (id: typeof rail, icon: ReactNode, label: string, badge = 0) => (
-    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} aria-label={label} title={label} className={`relative flex h-12 w-12 shrink-0 items-center justify-center transition-all duration-300 active:scale-95 ${rail === id ? "rounded-[16px] bg-[#cdf463] text-black shadow-[0_10px_24px_rgba(205,244,99,0.35)]" : "rounded-full bg-white/[0.06] text-[var(--dim)] ring-1 ring-white/10 hover:rounded-[16px] hover:bg-white/[0.12] hover:text-white"}`}>
-      {icon}
-      {badge > 0 && <span className="absolute -end-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff7a59] px-1 text-[10px] font-black text-black ring-2 ring-[#1d1220]">{badge}</span>}
+  // Filter pills: one per conversation world (all, selling,
+  // negotiating, channels, DMs). The old Discord-style orb rail is
+  // gone — the worlds are plain labelled pills above the list, so
+  // the hub reads as a normal, calm inbox.
+  const railPill = (id: typeof rail, label: string, badge = 0) => (
+    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black shadow-[0_8px_20px_rgba(205,244,99,0.3)]" : "bg-white/[0.06] text-[var(--text)] ring-1 ring-white/10 hover:bg-white/[0.12]"}`}>
+      {label}
+      {badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff7a59] px-1 text-[10px] font-black text-black">{badge}</span>}
     </button>
   );
 
@@ -8583,14 +9041,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
 
   return (
     <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[30px] p-3 shadow-[0_30px_80px_rgba(10,4,24,0.45)] ring-1 ring-white/10 sm:p-4">
-    <div className="grid min-w-0 items-start gap-3 lg:h-[760px] lg:max-h-[calc(100vh-120px)] lg:min-h-[560px] lg:grid-cols-[56px_minmax(0,340px)_minmax(0,1fr)] lg:items-stretch">
-      <nav className="flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-col lg:items-center lg:overflow-visible lg:pb-0" aria-label={t("msg.title")}>
-        {railBtn("all", <MessagesSquare className="h-5 w-5" aria-hidden />, t("msg.title"), totalUnread)}
-        {railBtn("seller", <Tag className="h-5 w-5" aria-hidden />, t("msg.catSelling"), sellerUnread)}
-        {railBtn("neg", <HandCoins className="h-5 w-5" aria-hidden />, t("msg.catNegotiating"))}
-        {railBtn("channels", <Hash className="h-5 w-5" aria-hidden />, t("msg.catChannels"))}
-        {railBtn("dm", <User className="h-5 w-5" aria-hidden />, t("msg.catDms"), dmUnread)}
-      </nav>
+    <div className="grid min-w-0 items-start gap-3 lg:h-[760px] lg:max-h-[calc(100vh-120px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:items-stretch">
       <aside className={`${sel ? "hidden lg:block" : ""} msg-glass msg-scroll min-w-0 overflow-x-hidden rounded-[26px] p-4 lg:h-full lg:overflow-y-auto`} aria-label={t("msg.title")}>
         <div className="flex min-w-0 items-center gap-2.5 px-1">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#cdf463] to-[#ff7a59] text-black shadow-lg"><MessagesSquare className="h-5 w-5" aria-hidden /></span>
@@ -8600,12 +9051,15 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
           </div>
           {totalUnread > 0 && <span className="shrink-0 rounded-full bg-[#ff7a59] px-2.5 py-1 text-xs font-bold text-black shadow">{totalUnread}</span>}
         </div>
-        <div className="mt-3 flex items-start gap-2 rounded-[18px] bg-white/[0.05] px-3 py-2 text-xs font-bold text-[var(--text)] ring-1 ring-white/10">
-          <span className="relative mt-0.5 flex h-2.5 w-2.5 shrink-0"><span className="absolute h-full w-full animate-ping rounded-full bg-[#7cb518] opacity-60" aria-hidden /><span className="h-2.5 w-2.5 rounded-full bg-[#7cb518]" aria-hidden /></span>
-          <span className="min-w-0 leading-snug">{t("msg.presence")}</span>
-        </div>
         <label className="sr-only" htmlFor="hub-search">{t("hub.searchPh")}</label>
         <input id="hub-search" className={`${inputCls} mt-3`} placeholder={t("hub.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={t("msg.title")}>
+          {railPill("all", t("msg.all"), totalUnread)}
+          {railPill("seller", t("msg.catSellingShort"), sellerUnread)}
+          {railPill("neg", t("msg.catNegotiatingShort"))}
+          {railPill("channels", t("msg.catChannels"))}
+          {railPill("dm", t("msg.catDmsShort"), dmUnread)}
+        </div>
 
         {(rail === "all" || rail === "seller") && (<>
         {sectionLabel(t("msg.catSelling"), "bg-[#ff7a59]", sellerThreads.length)}
@@ -8704,10 +9158,6 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-[0_14px_30px_rgba(205,244,99,0.35)]"><MessagesSquare className="h-7 w-7" aria-hidden /></span>
             <p className="font-display mt-3 text-lg font-extrabold text-[var(--text)]">{t("msg.pick")}</p>
             <p className="mt-1 max-w-sm text-sm text-[var(--dim)]">{t("msg.pickSub")}</p>
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              {COMPANY_LOGOS.slice(0, 6).map((c) => <CompanyLogoTile key={c.name} logo={c} size={40} />)}
-            </div>
-            <p className="mt-3 max-w-sm text-xs leading-relaxed text-[var(--dim)]">{t("msg.previewLogos")}</p>
           </section>
         )}
       </div>
@@ -8857,7 +9307,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
     if (el) el.scrollTop = el.scrollHeight;
   }, [msgCount, threadId]);
 
-  // The message stream, Discord-style: a day divider whenever the
+  // The message stream, clean messenger style: a day divider whenever the
   // calendar day changes, a sender avatar on incoming bubbles, and
   // offers as bright price pills inside the bubble (amber offer,
   // violet counter, lime accept, pink decline) so a negotiation
@@ -8896,10 +9346,12 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
             </span>
           )}
           <div className={`flex min-w-0 flex-col ${m.who === "me" ? "items-end" : "items-start"}`}>
-            <p className="mb-1 flex items-baseline gap-2 px-1 text-[11px] font-semibold tabular-nums text-[var(--dim)]">
-              <span className="font-display text-xs font-extrabold tracking-tight text-[var(--text)]">{senderName}</span>
-              {new Date(m.at).toLocaleTimeString(localeOf(getLang()), { hour: "2-digit", minute: "2-digit" })}
-            </p>
+            {m.who !== "me" && (
+              <p className="mb-1 flex items-baseline gap-2 px-1 text-[11px] font-semibold tabular-nums text-[var(--dim)]">
+                <span className="font-display text-xs font-extrabold tracking-tight text-[var(--text)]">{senderName}</span>
+                {new Date(m.at).toLocaleTimeString(localeOf(getLang()), { hour: "2-digit", minute: "2-digit" })}
+              </p>
+            )}
             <div className={`rounded-[22px] px-4 py-2.5 text-sm leading-relaxed ${m.who === "me" ? "msg-bubble-me rounded-ee-md text-white" : "rounded-es-md bg-white/[0.07] text-[var(--text)] shadow-sm ring-1 ring-white/10 backdrop-blur"}`}>
               <p>{m.text}</p>
               {m.offerCents != null && (
@@ -8956,15 +9408,6 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
             </span>
           )}
         </div>
-        <div className="-space-x-2 hidden sm:flex" aria-label={t("msg.members")}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#c8f169] to-[#7cb518] text-[#20300a] ring-2 ring-[#1d1332]" aria-hidden><OwlMark size={16} beak="#171321" /></span>
-          <span className="font-display flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#67c7ff] to-[#2563eb] text-[11px] font-black text-white ring-2 ring-[#1d1332]" aria-hidden>{t("msg.you").charAt(0).toUpperCase()}</span>
-          {thread?.kind === "seller" && (threadLogo ? (
-            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[#1d1332]" aria-hidden><img src={threadLogo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" /></span>
-          ) : (
-            <span className="font-display flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-[11px] font-black text-white ring-2 ring-[#1d1332]" aria-hidden>{thread.title.charAt(0).toUpperCase()}</span>
-          ))}
-        </div>
         <button type="button" className={btnGhost} onClick={() => flags.mutate({ reported: true })}>{t("hub.report")}</button>
         <button type="button" className={btnGhost} onClick={() => flags.mutate({ blocked: !blocked })}>{blocked ? t("hub.unblock") : t("hub.block")}</button>
       </div>
@@ -8976,11 +9419,6 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
           {thread && <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ring-1 ring-white/15">{t(`hub.kind.${thread.kind}`)}</span>}
         </p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t("msg.members")}>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs font-bold text-[var(--text)] ring-1 ring-white/10"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> Owlget · {t("msg.online")}</span>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.05] px-2.5 py-1 text-xs font-bold text-[var(--text)] ring-1 ring-white/10"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> {t("msg.you")} · {t("msg.online")}</span>
-        {thread?.kind === "seller" && <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ff9d87]/15 px-2.5 py-1 text-xs font-bold text-[var(--text)] ring-1 ring-white/10"><span className="h-2 w-2 rounded-full bg-[#9a8fa3]" aria-hidden /> {thread.title} · {t("msg.external")}</span>}
-      </div>
       </div>
       <div ref={listRef} className="msg-scroll mx-4 mt-3 grid min-h-0 flex-1 content-start gap-1.5 overflow-y-auto overflow-x-hidden scroll-smooth py-1 pe-1 sm:mx-5" aria-live="polite">
         {messageRows}
@@ -9037,7 +9475,6 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
     { id: "deals", label: t("shop.tab.deals"), icon: <Tag className="h-3.5 w-3.5" aria-hidden /> },
     { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-3.5 w-3.5" aria-hidden /> },
     { id: "scan", label: t("shop.tab.scan"), icon: <Camera className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "hub", label: t("shop.tab.hub"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden /> },
   ];
   return (
     <div className="grid gap-4">
@@ -9047,18 +9484,33 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
         sub={t("feat.compare.c")}
         gradient="bg-gradient-to-br from-[#3d2320] via-[#472335] to-[#5a342e]"
         icon={<Tag className="h-6 w-6" aria-hidden />}
-        photos={[
-          { src: headphonesImg, alt: t("prod.headphonesAlt") },
-          { src: espressoImg, alt: t("prod.espressoAlt") },
-          { src: sneakersImg, alt: t("prod.sneakersAlt") },
-          { src: laptopImg, alt: t("prod.laptopAlt") },
-        ]}
+        photos={[{ src: artShopImg, alt: t("art.alt") }]}
       />
       <SubTabs value={sub} onChange={setSub} activeCls="bg-[#cdf463] text-black" tabs={shopTabs} />
       {sub === "deals" && <DealsView />}
       {sub === "wishlist" && <WishlistView />}
       {sub === "scan" && <ScanPanel go={go} />}
-      {sub === "hub" && <NegotiateHub go={go} />}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- Negotiate
+// Messages is its own top section now (it used to be a sub-tab inside
+// Shop, so the two sections showed literally the same screen). It
+// opens with its own blue hero and the conversation hub underneath.
+function MessagesView({ go }: { go: (t: Tab) => void }) {
+  useLang();
+  return (
+    <div className="grid gap-4">
+      <SectionHero
+        badge={t("shop.tab.hub")}
+        title={t("msg.heroT")}
+        sub={t("msg.heroS")}
+        gradient="bg-gradient-to-br from-[#38bdf8] via-[#2563eb] to-[#172554]"
+        icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
+        photos={[{ src: artMessagesImg, alt: t("art.alt") }]}
+      />
+      <NegotiateHub go={go} />
     </div>
   );
 }
@@ -9153,11 +9605,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         sub={t("sell.sub")}
         gradient="bg-gradient-to-br from-[#ff7a59] via-[#e5484d] to-[#7c2d4e]"
         icon={<Tag className="h-6 w-6" aria-hidden />}
-        photos={[
-          { src: sneakersImg, alt: t("prod.sneakersAlt") },
-          { src: headphonesImg, alt: t("prod.headphonesAlt") },
-          { src: laptopImg, alt: t("prod.laptopAlt") },
-        ]}
+        photos={[{ src: artSellImg, alt: t("art.alt") }]}
         ask={ask}
         chips={[
           { label: t("sell.chipList"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => document.getElementById("sell-create")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
@@ -9583,16 +10031,19 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
   const soon60 = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
   const soon7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const soon2 = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
-  const items: { text: string; tab: Tab }[] = [];
+  // Every alert carries its own icon, colour and a second line of
+  // context (what it cost → what it costs now, or the exact date
+  // and days left), so the bell reads as information, not noise.
+  const items: { icon: ReactNode; tint: string; text: string; sub: string; tab: Tab }[] = [];
   for (const o of ownedQ.data?.items ?? []) {
-    if (o.protectionStatus === "drop_found" && o.protectionBestCents != null) items.push({ text: t("notif.drop", { name: o.name, amount: fmt(o.pricePaidCents - o.protectionBestCents) }), tab: "library" });
-    if (o.warrantyEndDate && o.warrantyEndDate >= todayStr() && o.warrantyEndDate <= soon60) items.push({ text: t("notif.warranty", { name: o.name, date: fmtDate(o.warrantyEndDate) }), tab: "library" });
-    if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), tab: "library" });
-    if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), tab: "library" });
+    if (o.protectionStatus === "drop_found" && o.protectionBestCents != null) items.push({ icon: <TrendingDown className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#cdf463] text-black", text: t("notif.drop", { name: o.name, amount: fmt(o.pricePaidCents - o.protectionBestCents) }), sub: `${fmt(o.pricePaidCents)} → ${fmt(o.protectionBestCents)}${o.protectionRetailer ? ` · ${o.protectionRetailer}` : ""}`, tab: "library" });
+    if (o.warrantyEndDate && o.warrantyEndDate >= todayStr() && o.warrantyEndDate <= soon60) items.push({ icon: <ShieldCheck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#fde8cf] text-[#9a6206]", text: t("notif.warranty", { name: o.name, date: fmtDate(o.warrantyEndDate) }), sub: dueLabel(o.warrantyEndDate), tab: "library" });
+    if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ icon: <RotateCcw className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffd9e8] text-[#171321]", text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), sub: dueLabel(o.returnBy), tab: "library" });
+    if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ icon: <Truck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#d3ecff] text-[#171321]", text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), sub: dueLabel(o.deliveryEta), tab: "library" });
   }
   const wishHits = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
-  for (const w of wishHits) items.push({ text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), tab: "deals" });
-  for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), tab: "library" });
+  for (const w of wishHits) items.push({ icon: <Heart className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffb3c7] text-[#171321]", text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), sub: w.retailer ?? catLabel(w.category), tab: "deals" });
+  for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ icon: <Ticket className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffe9a8] text-[#171321]", text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), sub: `${fmt(g.balanceCents)} · ${dueLabel(g.expiryDate)}`, tab: "library" });
   // Autopilot files a reminder row for the same target hit the wishlist
   // alert above already reports ("{name} hit your target price"), so
   // the bell showed every price hit twice (full-site test, 9 Dec 2026).
@@ -9602,10 +10053,10 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
   for (const r of remQ.data?.reminders ?? []) {
     if (r.done || r.dueDate > new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) continue;
     if (hitNames.some((n) => r.title.toLowerCase().includes(n))) continue;
-    items.push({ text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), tab: "library" });
+    items.push({ icon: <Bell className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#e3d7ff] text-[#171321]", text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), sub: dueLabel(r.dueDate), tab: "library" });
   }
   const unread = (threads.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
-  if (unread > 0) items.push({ text: t("notif.unread", { n: String(unread) }), tab: "messages" });
+  if (unread > 0) items.push({ icon: <MessagesSquare className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ff9d87] text-[#171321]", text: t("notif.unread", { n: String(unread) }), sub: t("msg.sub"), tab: "messages" });
   return (
     <div className="relative" ref={rootRef}>
       <button ref={btnRef} type="button" onClick={() => setOpen((v) => !v)} aria-label={t("notif.title")} aria-expanded={open} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] transition-transform active:scale-95">
@@ -9618,7 +10069,14 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
           {items.length === 0 ? <p className="px-1 pb-1 text-sm text-[var(--dim)]">{t("notif.empty")}</p> : (
             <div className="grid max-h-[50vh] gap-1 overflow-y-auto">
               {items.slice(0, 12).map((it, i) => (
-                <button key={i} type="button" className="rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-left text-sm font-medium transition-transform active:scale-[0.99]" onClick={() => { setOpen(false); go(it.tab); }}>{it.text}</button>
+                <button key={i} type="button" className="flex items-center gap-3 rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-left transition-transform active:scale-[0.99]" onClick={() => { setOpen(false); go(it.tab); }}>
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full shadow-sm ${it.tint}`}>{it.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold leading-snug text-[var(--text)]">{it.text}</span>
+                    {it.sub && <span className="block truncate text-xs font-medium text-[var(--dim)]">{it.sub}</span>}
+                  </span>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
+                </button>
               ))}
             </div>
           )}
@@ -9886,8 +10344,8 @@ export function App() {
     {
       title: t("footer.product"),
       links: [
-        { label: t("footer.shop"), action: () => go("deals") },
-        { label: t("footer.owned"), action: () => go("library") },
+        { label: t("sec.shop"), action: () => go("deals") },
+        { label: t("sec.own"), action: () => go("library") },
         { label: t("sec.sell"), action: () => go("sell") },
         { label: t("sec.together"), action: () => go("lists") },
       ],
@@ -10038,7 +10496,7 @@ export function App() {
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
-          {tab === "messages" && <ShopView go={go} start="hub" />}
+          {tab === "messages" && <MessagesView go={go} />}
           {tab === "library" && <LibraryView ask={ask} />}
           {tab === "sell" && <SellView go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
