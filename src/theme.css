@@ -361,3 +361,50 @@ body {
   50% { opacity: 1; }
 }
 .live-orb-glow { animation: owlget-orb-glow 1.6s ease-in-out infinite; }
+
+/* ---------- Messages: Owlget plum glass world ----------
+   The Messages hub is its own glass environment in BOTH themes, in
+   Owlget's own palette — deep plum surfaces (the site's --surface
+   family), a lime glow at the top left, a coral glow at the top
+   right, frosted panels, brown-plum own-bubbles and a lime send
+   button. No Discord violet: it reads as the same product as the
+   brown hero and lime companion sections. The scoped variables flip
+   every var(--surface)/var(--text)/var(--dim) inside the shell to
+   the dark palette, so shared controls (inputs, ghost buttons,
+   chips) turn to glass automatically. */
+.msg-shell {
+  --bg: #1d1220;
+  --surface: #2b1e35;
+  --surface-2: rgba(255, 255, 255, 0.06);
+  --text: #fff8f1;
+  --dim: #d3c0d2;
+  --border: rgba(255, 255, 255, 0.10);
+  --shadow-card: 0 24px 60px rgba(4, 2, 10, 0.55);
+  color: var(--text);
+  background:
+    radial-gradient(560px 300px at 8% -6%, rgba(205, 244, 99, 0.16), transparent 62%),
+    radial-gradient(520px 320px at 97% -2%, rgba(255, 122, 89, 0.24), transparent 60%),
+    radial-gradient(720px 520px at 55% 118%, rgba(90, 52, 46, 0.55), transparent 65%),
+    linear-gradient(165deg, #2b1e35 0%, #1d1220 55%, #150e18 100%);
+}
+.msg-glass {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.msg-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.msg-scroll::-webkit-scrollbar { width: 6px; }
+.msg-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+}
+.msg-scroll::-webkit-scrollbar-track { background: transparent; }
+.msg-bubble-me {
+  background-image: linear-gradient(135deg, #5a342e 0%, #3d2320 55%, #2b1e35 100%);
+  box-shadow: 0 10px 26px rgba(61, 35, 32, 0.45), inset 0 0 0 1px rgba(205, 244, 99, 0.22);
+}
+.msg-send-glow { box-shadow: 0 8px 24px rgba(205, 244, 99, 0.40); }
