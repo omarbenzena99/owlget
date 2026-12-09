@@ -852,9 +852,13 @@ function DealCard({ deal }: { deal: Deal }) {
   });
 
   const shownDraft = draft ?? deal.negotiationDraft;
-  const profilePay = queryClient.getQueryData<ApiResponse<typeof api, "getProfile">>(["profile"])?.profile;
-  const [payMode, setPayMode] = useState<"cash" | "installments">(profilePay?.payMode ?? "cash");
-  const [payTerm, setPayTerm] = useState<number | null>(profilePay?.payTermMonths ?? 12);
+  // Payment display follows the saved profile preference. Reading
+  // the query cache once at mount raced the profile fetch (empty
+  // cache → always "cash"), so subscribe and sync like AskOwlget.
+  const profQ = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
+  const [payMode, setPayMode] = useState<"cash" | "installments">("cash");
+  const [payTerm, setPayTerm] = useState<number | null>(12);
+  useEffect(() => { const pr = profQ.data?.profile; if (pr) { setPayMode(pr.payMode); setPayTerm(pr.payTermMonths ?? 12); } }, [profQ.data]);
   const trustedOffers = deal.offers.filter((o) => !o.isRisky);
   const riskyOffers = deal.offers.filter((o) => o.isRisky);
   const displayOffers = [...trustedOffers].sort((a, b) => {
@@ -1237,7 +1241,11 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
       return api.approveDealPurchase({
         dealId: deal.id,
         retailer: offer.retailer,
-        priceCents: offer.priceCents,
+        // What the user actually pays is the total incl. delivery —
+        // the same figure buyDealForMe files from chat. Filing the
+        // bare shelf price understated the library value and the
+        // price-protection baseline.
+        priceCents: offer.totalCents || offer.priceCents,
         name: name.trim(),
         category,
         purchaseDate,
@@ -1276,7 +1284,7 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
         >
           {deal.offers.map((o, i) => (
             <option key={i} value={i}>
-              {o.retailer} — {fmt(o.priceCents)}
+              {o.retailer} — {fmt(o.totalCents || o.priceCents)}
             </option>
           ))}
         </select>
@@ -8412,7 +8420,9 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           <div>
             <label htmlFor="profile-currency" className={labelCls}>{t("profile.currency")}</label>
             <select id="profile-currency" className={inputCls} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
-              <option value="EUR">{t("cur.EUR")}</option><option value="GBP">{t("cur.GBP")}</option><option value="USD">{t("cur.USD")}</option><option value="CHF">{t("cur.CHF")}</option>
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>{c === "EUR" || c === "GBP" || c === "USD" || c === "CHF" ? t(`cur.${c}`) : c}</option>
+              ))}
             </select>
           </div>
           <div>
