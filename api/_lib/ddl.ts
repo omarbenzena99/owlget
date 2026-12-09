@@ -1,0 +1,51 @@
+// Postgres DDL for the Owlget backend — generated from
+// drizzle-pg/0001_postgres_schema.sql (do not edit by hand; edit the
+// SQL file and regenerate). Every statement is idempotent
+// (CREATE TABLE/INDEX IF NOT EXISTS); api/_lib/db.ts runs them once
+// per cold start so a fresh Neon database self-provisions.
+
+export const DDL_STATEMENTS: string[] = [
+  "CREATE TABLE IF NOT EXISTS deal_requests ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, query text NOT NULL, input_url text, budget_cents integer, status text NOT NULL DEFAULT 'report', offers_json text NOT NULL DEFAULT '[]', verdict text NOT NULL DEFAULT '', negotiation_draft text, best_price_cents integer, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS wishlist_items ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, category text NOT NULL DEFAULT 'Other', product_url text, retailer text, target_price_cents integer, current_price_cents integer, last_checked_at timestamptz, note text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS owned_items ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, category text NOT NULL DEFAULT 'Other', retailer text, purchase_date text NOT NULL, price_paid_cents integer NOT NULL, warranty_end_date text, manual_url text, repair_guide text, spare_parts text, serial_number text, notes text, deal_request_id integer, protection_status text NOT NULL DEFAULT 'none', protection_until text, protection_best_cents integer, protection_retailer text, protection_url text, protection_checked_at timestamptz, protection_refund_cents integer, resale_status text NOT NULL DEFAULT 'none', resale_price_cents integer, order_status text NOT NULL DEFAULT 'ordered', tracking_number text, tracking_url text, delivery_eta text, return_by text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS negotiations ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, product_name text NOT NULL, retailer text NOT NULL, deal_request_id integer, group_buy_id integer, target_price_cents integer, best_verified_cents integer, opening_cents integer, walkaway_cents integer, landing_low_cents integer, landing_high_cents integer, status text NOT NULL DEFAULT 'draft', seller_offer_cents integer, agreed_price_cents integer, product_url text, log_json text NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS group_buys ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, product_name text NOT NULL, code text NOT NULL, target_price_cents integer, status text NOT NULL DEFAULT 'gathering', agreed_price_cents integer, agreed_url text, deal_request_id integer, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS group_buy_members ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, group_buy_id integer NOT NULL, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS subscriptions ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, amount_cents integer NOT NULL, cycle text NOT NULL DEFAULT 'monthly', next_renewal_date text NOT NULL, category text NOT NULL DEFAULT 'Other', active integer NOT NULL DEFAULT 1, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS expenses ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, label text NOT NULL, amount_cents integer NOT NULL, category text NOT NULL DEFAULT 'Other', date text NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS settings ( key text PRIMARY KEY, value text NOT NULL );",
+  "CREATE TABLE IF NOT EXISTS shared_lists ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS shared_list_items ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, list_id integer NOT NULL, name text NOT NULL, quantity text, added_by text, claimed_by text, bought integer NOT NULL DEFAULT 0, price_cents integer, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS users ( id serial PRIMARY KEY, email text NOT NULL, name text NOT NULL DEFAULT '', password_hash text, provider text NOT NULL DEFAULT 'email', provider_sub text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS auth_sessions ( id serial PRIMARY KEY, user_id integer NOT NULL, token_hash text NOT NULL, expires_at bigint NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS reminders ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, title text NOT NULL, due_date text NOT NULL, note text, done integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS loyalty_accounts ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, program text NOT NULL, kind text NOT NULL DEFAULT 'airline', member_number text, points integer NOT NULL DEFAULT 0, value_cents integer, expiry_date text, note text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS gift_cards ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, store text NOT NULL, balance_cents integer NOT NULL DEFAULT 0, code_hint text, expiry_date text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS coupons ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, title text NOT NULL, store text, code text, discount_text text, expiry_date text, used integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS price_history ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, product_key text NOT NULL, product_name text NOT NULL, retailer text NOT NULL, price_cents integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS installment_plans ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, retailer text, monthly_cents integer NOT NULL, term_months integer NOT NULL, paid_months integer NOT NULL DEFAULT 0, total_cents integer, start_date text NOT NULL, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS contracts ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, kind text NOT NULL DEFAULT 'other', provider text, monthly_cents integer, renewal_date text, cancel_by_date text, note text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS savings_goals ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, name text NOT NULL, target_cents integer NOT NULL, saved_cents integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS gift_plans ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, person text NOT NULL, occasion text NOT NULL, date text NOT NULL, budget_cents integer, idea text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS threads ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, kind text NOT NULL DEFAULT 'buyer', title text NOT NULL, product_name text, group_buy_id integer, unread_count integer NOT NULL DEFAULT 0, blocked integer NOT NULL DEFAULT 0, reported integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS thread_messages ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, thread_id integer NOT NULL, who text NOT NULL DEFAULT 'me', text text NOT NULL, offer_cents integer, offer_kind text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE INDEX IF NOT EXISTS idx_deal_requests_user ON deal_requests (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_wishlist_items_user ON wishlist_items (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_owned_items_user ON owned_items (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_negotiations_user ON negotiations (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_group_buys_user ON group_buys (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_expenses_user ON expenses (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_shared_list_items_list ON shared_list_items (list_id);",
+  "CREATE INDEX IF NOT EXISTS idx_auth_sessions_token ON auth_sessions (token_hash);",
+  "CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_price_history_key ON price_history (product_key);",
+  "CREATE INDEX IF NOT EXISTS idx_thread_messages_thread ON thread_messages (thread_id);",
+  "CREATE TABLE IF NOT EXISTS listings ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, owned_item_id integer, title text NOT NULL, asking_price_cents integer NOT NULL, status text NOT NULL DEFAULT 'draft', sold_price_cents integer, sold_platform text, created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE TABLE IF NOT EXISTS listing_channels ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, listing_id integer NOT NULL, platform text NOT NULL, url text, status text NOT NULL DEFAULT 'not_listed', views integer NOT NULL DEFAULT 0, watchers integer NOT NULL DEFAULT 0, inquiries integer NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now() );",
+  "ALTER TABLE threads ADD COLUMN IF NOT EXISTS listing_id integer;",
+  "ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS reactions_json text NOT NULL DEFAULT '[]';",
+  "CREATE INDEX IF NOT EXISTS idx_listings_user ON listings (user_id);",
+  "CREATE INDEX IF NOT EXISTS idx_listing_channels_listing ON listing_channels (listing_id);;"
+];
