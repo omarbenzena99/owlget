@@ -25,7 +25,6 @@ ListChecks,
 MapPin,
 LifeBuoy,
 Mail,
-Pause,
 Pencil,
 Gift,
 Hash,
@@ -48,8 +47,6 @@ Send,
 Settings,
 ShieldCheck,
 Smile,
-SkipBack,
-SkipForward,
 Sparkles,
 Square,
 Sun,
@@ -4047,62 +4044,6 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
   );
 }
 
-// ------------------------------------------------------------ Support
-// One calm support section for the homepage: help centre guides, quick
-// answers, the honest how-Owlget-makes-money page, contact, and a wide
-// Ask Owlget card. Every card opens a real page or the chat — nothing
-// here is decorative.
-function SupportSection({ ask, info }: { ask: (text: string) => void; info: (p: InfoPage) => void }) {
-  useLang();
-  const cards: { icon: ReactNode; bg: string; title: string; copy: string; action: () => void }[] = [
-    { icon: <LifeBuoy className="h-6 w-6" aria-hidden />, bg: "bg-[#fdeeda] text-[#171321]", title: t("footer.help"), copy: t("support.help.c"), action: () => info("help") },
-    { icon: <MessageCircle className="h-6 w-6" aria-hidden />, bg: "bg-[#e3d7ff] text-[#171321]", title: t("support.faq.t"), copy: t("support.faq.c"), action: () => info("help") },
-    { icon: <HandCoins className="h-6 w-6" aria-hidden />, bg: "bg-[#cdf463] text-[#171321]", title: t("support.money.t"), copy: t("support.money.c"), action: () => info("affiliate") },
-    { icon: <Mail className="h-6 w-6" aria-hidden />, bg: "bg-[#d3ecff] text-[#171321]", title: t("info.contact.title"), copy: t("support.contact.c"), action: () => info("contact") },
-  ];
-  return (
-    <section aria-label={t("support.title")}>
-      <Reveal>
-        <div className="flex items-center gap-3">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-black/5">
-            <LifeBuoy className="h-6 w-6" aria-hidden />
-          </span>
-          <div className="min-w-0">
-            <h2 className="font-display text-[26px] font-black leading-tight tracking-tight text-[var(--text)] sm:text-4xl">{t("support.title")}</h2>
-            <p className="text-[15px] text-[var(--dim)]">{t("support.sub")}</p>
-          </div>
-        </div>
-      </Reveal>
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        {cards.map((c, i) => (
-          <Reveal key={c.title} delay={i * 70}>
-            <button type="button" onClick={c.action} aria-label={c.title} className={`lift flex h-full w-full items-start gap-4 rounded-[28px] p-5 text-left shadow-[0_16px_36px_rgba(23,18,33,0.14)] ring-1 ring-black/5 sm:p-6 ${c.bg}`}>
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/70 shadow-sm">{c.icon}</span>
-              <span className="min-w-0 flex-1">
-                <span className="font-display block text-lg font-extrabold tracking-tight">{c.title}</span>
-                <span className="mt-1 block text-[15px] leading-relaxed opacity-80">{c.copy}</span>
-              </span>
-              <ChevronRight className="mt-1 h-5 w-5 shrink-0 opacity-60 rtl:rotate-180" aria-hidden />
-            </button>
-          </Reveal>
-        ))}
-      </div>
-      <Reveal delay={140}>
-        <button type="button" onClick={() => ask("")} className="lift mt-3 flex w-full items-center gap-4 rounded-[28px] bg-[var(--plan-bg)] p-5 text-left text-[var(--plan-text)] shadow-[var(--shadow-card)] sm:p-6" aria-label={t("info.openChat")}>
-          <OwlMark size={34} className="shrink-0" />
-          <span className="min-w-0 flex-1">
-            <span className="font-display block text-lg font-extrabold tracking-tight">{t("info.openChat")}</span>
-            <span className="mt-0.5 block text-[15px] leading-relaxed opacity-75">{t("support.chat.c")}</span>
-          </span>
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black shadow">
-            <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
-          </span>
-        </button>
-      </Reveal>
-    </section>
-  );
-}
-
 // ------------------------------------------------------------- Swipe deck
 // Tinder-style yes/no deck — the homepage's one interactive
 // centrepiece, run as a daily ritual: five cards a day, chosen from
@@ -4374,7 +4315,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
         {card.priceCents != null && card.img && (
           <div className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-2">
             <p className="flex flex-wrap items-baseline gap-x-2 text-white">
-              <span className="font-display text-[36px] font-black leading-none tracking-tight drop-shadow-md">{fmt(card.priceCents)}</span>
+              <span className="font-display text-[44px] font-black leading-none tracking-tight drop-shadow-md sm:text-[52px]">{fmt(card.priceCents)}</span>
               {card.wasCents != null && <span className="text-base font-bold tabular-nums line-through opacity-75">{fmt(card.wasCents)}</span>}
             </p>
             {card.saveCents != null && (
@@ -4385,8 +4326,8 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
           </div>
         )}
       </div>
-      <div className="p-5 pt-4">
-        <h3 className="font-display line-clamp-2 text-[24px] font-extrabold leading-tight tracking-tight text-[var(--text)]">{card.title}</h3>
+      <div className="p-5 pt-4 sm:p-7 sm:pt-5">
+        <h3 className="font-display line-clamp-2 text-[28px] font-extrabold leading-tight tracking-tight text-[var(--text)] sm:text-[34px]">{card.title}</h3>
         {card.sub && (
           <p className="mt-1.5 flex items-center gap-1.5 truncate text-sm font-semibold text-[var(--dim)]">
             <span className={`h-2 w-2 shrink-0 rounded-full ${card.kind === "deal" ? "bg-[#7cb518]" : card.kind === "wish" ? "bg-[#ff9d87]" : "bg-[#b79ced]"}`} aria-hidden />
@@ -4440,14 +4381,14 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       </Reveal>
 
       {total > 1 && (
-        <div className="mx-auto mt-6 flex max-w-md gap-1.5 px-1" aria-hidden>
+        <div className="mx-auto mt-6 flex max-w-4xl gap-1.5 px-1" aria-hidden>
           {(session?.keys ?? []).map((k, i) => (
             <span key={k} className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${i < doneCount ? "bg-[#cdf463]" : i === doneCount && !complete ? "bg-[var(--text)]" : "bg-[var(--border)]"}`} />
           ))}
         </div>
       )}
       <Reveal delay={70}>
-        <div className="relative mx-auto mt-4 h-[470px] w-full max-w-md sm:h-[530px]">
+        <div className="relative mx-auto mt-4 h-[580px] w-full max-w-4xl sm:h-[700px]">
           {behind.map((card, i) => (
             <div key={card.key} aria-hidden className="absolute inset-0" style={{ transform: `translateY(${(i + 1) * 12 * (1 - dragProg * 0.55)}px) scale(${1 - (i + 1) * 0.045 * (1 - dragProg * 0.7)})`, zIndex: 2 - i }}>
               {renderCard(card, false)}
@@ -4507,22 +4448,16 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       </Reveal>
 
       {current && (
-        <div className="mt-7 flex items-start justify-center gap-6">
-          <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[var(--surface)] text-[#e5484d] shadow-[0_14px_30px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95">
-              <X className="h-9 w-9" strokeWidth={2.75} aria-hidden />
-            </button>
-            <span className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--dim)]">{t("swipe.no")}</span>
-          </div>
-          <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="mt-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
-            <RotateCcw className="h-5 w-5" aria-hidden />
+        <div className="mx-auto mt-7 flex w-full max-w-4xl items-center gap-3 sm:gap-4">
+          <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="font-display flex min-h-[92px] flex-1 items-center justify-center gap-3 rounded-full bg-[var(--surface)] text-2xl font-black uppercase tracking-[0.08em] text-[#e5484d] shadow-[0_16px_34px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:text-3xl">
+            <X className="h-11 w-11" strokeWidth={2.75} aria-hidden /> {t("swipe.no")}
           </button>
-          <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] text-black shadow-[0_14px_30px_rgba(163,204,40,0.45)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95">
-              <Heart className="h-9 w-9 fill-black" aria-hidden />
-            </button>
-            <span className="text-[11px] font-black uppercase tracking-[0.14em] text-[var(--dim)]">{t("swipe.yes")}</span>
-          </div>
+          <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
+            <RotateCcw className="h-6 w-6" aria-hidden />
+          </button>
+          <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="font-display flex min-h-[92px] flex-1 items-center justify-center gap-3 rounded-full bg-[#cdf463] text-2xl font-black uppercase tracking-[0.08em] text-black shadow-[0_16px_34px_rgba(163,204,40,0.45)] ring-1 ring-black/10 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:text-3xl">
+            <Heart className="h-11 w-11 fill-black" aria-hidden /> {t("swipe.yes")}
+          </button>
         </div>
       )}
       {!current && complete && doneCount > 0 && (
@@ -4544,7 +4479,6 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
 function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void }) {
   useLang();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
-  const [tourOpen, setTourOpen] = useState(false);
 
   // Homepage features = exactly Owlget's four pillars, in Omar's
   // own words (the pillar.* strings), each with a real photo of a
@@ -4574,10 +4508,6 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-black px-7 text-base font-bold text-white shadow-xl transition-transform active:scale-[0.98]">
               {t("hero.start")} <ArrowRight className="h-5 w-5" aria-hidden />
             </button>
-            <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-[#cdf463] px-7 text-base font-extrabold text-black shadow-xl ring-2 ring-black/10 transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black text-white"><Play className="h-4 w-4 fill-white" aria-hidden /></span>
-              {t("hero.how")}
-            </button>
           </div>
           <div className="mt-10 flex flex-col items-center gap-8 md:flex-row md:items-start">
             <div className="grid w-full max-w-md grid-cols-2 gap-3 lg:max-w-xl lg:gap-4">
@@ -4597,7 +4527,6 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             </div>
           </div>
 
-          <HowItWorksTour open={tourOpen} onClose={() => setTourOpen(false)} />
         </div>
       </section>
 
@@ -4608,57 +4537,6 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       <div className="relative z-10">
         <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
       </div>
-
-      {/* The four things Owlget does that nobody else does — the
-          positioning, as four tappable pillars straight into the
-          sections that prove them. */}
-      <Reveal>
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4" role="list" aria-label={t("pillar.aria")}>
-          {[
-            { label: t("pillar.buy"), sub: t("pillar.buySub"), bg: "bg-[#cdf463]", icon: <Search className="h-5 w-5" aria-hidden />, onClick: () => go("deals") },
-            { label: t("pillar.negotiate"), sub: t("pillar.negotiateSub"), bg: "bg-[#e3d7ff]", icon: <MessagesSquare className="h-5 w-5" aria-hidden />, onClick: () => go("deals") },
-            { label: t("pillar.own"), sub: t("pillar.ownSub"), bg: "bg-[#d3ecff]", icon: <LibraryBig className="h-5 w-5" aria-hidden />, onClick: () => go("library") },
-            { label: t("pillar.sell"), sub: t("pillar.sellSub"), bg: "bg-[#ffb3c7]", icon: <Tag className="h-5 w-5" aria-hidden />, onClick: () => go("sell") },
-          ].map((p) => (
-            <button key={p.label} type="button" role="listitem" onClick={p.onClick} className={`lift rounded-[24px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ${p.bg}`}>
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/70">{p.icon}</span>
-              <span className="font-display mt-2.5 block text-lg font-black leading-tight">{p.label}</span>
-              <span className="mt-0.5 block text-[13px] font-medium leading-snug opacity-70">{p.sub}</span>
-            </button>
-          ))}
-        </div>
-      </Reveal>
-
-      {/* How it works — the whole loop in four clean steps, using
-          the tour's own translated copy. No Autopilot section on
-          the customer homepage: that feed is owner tooling and it
-          stays off the public page entirely. */}
-      <Reveal>
-        <section aria-label={t("tour.title")} className="rounded-[36px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)] sm:p-8">
-          <h2 className="font-display text-[30px] font-black leading-[1.02] tracking-tight text-[var(--text)] sm:text-4xl">{t("tour.title")}</h2>
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { n: 1, title: t("tour.s1t"), copy: t("tour.s1c"), bg: "bg-[#cdf463]" },
-              { n: 2, title: t("tour.s2t"), copy: t("tour.s2c"), bg: "bg-[#fdeeda]" },
-              { n: 3, title: t("tour.s3t"), copy: t("tour.s3c"), bg: "bg-[#ffd9e8]" },
-              { n: 4, title: t("tour.s5t"), copy: t("tour.s5c"), bg: "bg-[#d3ecff]" },
-            ].map((s) => (
-              <div key={s.n} className="rounded-[24px] bg-[var(--surface-2)] p-4">
-                <span className={`font-display flex h-9 w-9 items-center justify-center rounded-full text-base font-black text-black ${s.bg}`}>{s.n}</span>
-                <p className="font-display mt-3 text-lg font-extrabold leading-tight text-[var(--text)]">{s.title}</p>
-                <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{s.copy}</p>
-              </div>
-            ))}
-          </div>
-          <p className="mt-5 text-sm font-semibold text-[var(--dim)]">{t("hero.ask")}</p>
-        </section>
-      </Reveal>
-
-      {/* Swipe deck: the one interactive centrepiece under the hero —
-          yes/no deal cards, Tinder-style. Everything else that used to
-          sit here (checklist, savings playground, widget grid) is gone
-          from the homepage; the checklist now lives in Profile. */}
-      <SwipeDeck go={go} ask={ask} />
 
       {/* ------------------------------------------------------ Features */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
@@ -4689,29 +4567,12 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         </div>
       </section>
 
-      {/* Approve-buy + voice: two slim doors into the chat, where
-          the one-tap approval card and the live voice orb live. */}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <button type="button" onClick={() => ask("")} className="lift flex items-center gap-3 rounded-[24px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-card)]">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><CreditCard className="h-5 w-5" aria-hidden /></span>
-          <span className="min-w-0">
-            <span className="font-display block text-lg font-extrabold leading-tight text-[var(--text)]">{t("chat.buyCardTitle")}</span>
-            <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-[var(--dim)]">{t("chat.buyHandoff")}</span>
-          </span>
-          <ArrowRight className="ms-auto h-5 w-5 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
-        </button>
-        <button type="button" onClick={() => ask("")} className="lift flex items-center gap-3 rounded-[24px] bg-[var(--surface)] p-4 text-left shadow-[var(--shadow-card)]">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#ff9d87] text-black"><Mic className="h-5 w-5" aria-hidden /></span>
-          <span className="min-w-0">
-            <span className="font-display block text-lg font-extrabold leading-tight text-[var(--text)]">{t("voice.hear")}</span>
-            <span className="mt-0.5 line-clamp-2 block text-sm leading-snug text-[var(--dim)]">{t("voice.spokenHint")}</span>
-          </span>
-          <ArrowRight className="ms-auto h-5 w-5 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
-        </button>
-      </div>
-
-      {/* -------------------------------------------------------- Support */}
-      <SupportSection ask={ask} info={info} />
+      {/* Swipe deck: the homepage's one interactive centrepiece —
+          big, wide yes/no deal cards, Tinder-style. Yes tracks the
+          deal for real; No skips it. Nothing else sits on the
+          homepage: hero, retailers, the four features, this deck,
+          then the footer. */}
+      <SwipeDeck go={go} ask={ask} />
     </div>
   );
 }
@@ -7939,10 +7800,15 @@ const HUB_KIND_STYLE: Record<string, { bg: string; fg: string; label: string }> 
 // negotiating with, or a marketplace one of the user's listings is
 // sold on — carries that company's genuine logo: the same Wikimedia
 // Commons artwork as the homepage retailer strip, plus the
-// marketplace marks in ./assets/logos (see DATA-PLAN.md). The logo
-// sits on a clean white tile in the avatar slot (the company's
-// profile picture) and as a small white chip under the product name
-// in the open conversation. Unknown companies keep the letter avatar.
+// marketplace marks in ./assets/logos (see DATA-PLAN.md). Two
+// distinct elements on EVERY list row and chat header: the buyer/
+// seller PERSON is the profile picture (initial disc), the company
+// logo rides as a badge on its corner AND as a small white chip
+// under the product name — in the closed list itself (seller rows,
+// grouped draft negotiations) and in the opened pane. A negotiation
+// whose label is a person still finds its company via the product
+// URL's marketplace host. Unknown companies keep the letter avatar
+// with no badge.
 const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
   { name: "Amazon", src: amazonLogo, match: /amazon/ },
   { name: "MediaMarkt", src: mediamarktLogo, match: /media\s?markt/ },
@@ -7961,15 +7827,26 @@ const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
 
 function companyLogo(name: string | null | undefined): { name: string; src: string } | null {
   if (!name) return null;
-  const hit = COMPANY_LOGOS.find((c) => c.match.test(name));
+  // Case-insensitive: platform/retailer labels arrive capitalised
+  // ("eBay", "OTTO", "MediaMarkt", "Vinted") while the match
+  // patterns are lowercase — without this, most real names missed
+  // and the logos silently never showed.
+  const lower = name.toLowerCase();
+  const hit = COMPANY_LOGOS.find((c) => c.match.test(lower));
   return hit ? { name: hit.name, src: hit.src } : null;
+}
+
+// Fallback for rows whose label is a person, not a company: a draft
+// negotiation with a marketplace seller still belongs to a company —
+// the marketplace in its product URL (ebay.de, kleinanzeigen.de, …).
+function companyLogoFromUrl(url: string | null | undefined): { name: string; src: string } | null {
+  if (!url) return null;
+  try { return companyLogo(new URL(url).hostname); } catch { return null; }
 }
 
 // The company's profile picture: its real logo, contained on a white
 // rounded tile so every brand mark stays readable on the dark glass.
-function CompanyAvatar({ name, size = 44 }: { name: string | null | undefined; size?: number }) {
-  const logo = companyLogo(name);
-  if (!logo) return null;
+function CompanyLogoTile({ logo, size = 44 }: { logo: { name: string; src: string }; size?: number }) {
   return (
     <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white shadow-md ring-1 ring-white/25" style={{ width: size, height: size }} aria-hidden>
       <img src={logo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" />
@@ -7977,16 +7854,67 @@ function CompanyAvatar({ name, size = 44 }: { name: string | null | undefined; s
   );
 }
 
-// The small company logo shown under a product name: white pill with
-// the real wordmark and the company name.
-function CompanyChip({ name }: { name: string | null | undefined }) {
+function CompanyAvatar({ name, size = 44 }: { name: string | null | undefined; size?: number }) {
   const logo = companyLogo(name);
   if (!logo) return null;
+  return <CompanyLogoTile logo={logo} size={size} />;
+}
+
+// The company logo as a small badge on the corner of a PERSON's
+// profile picture: the buyer/seller stays the avatar (their initial
+// disc), the company mark rides on top — two distinct elements, and
+// the same logo repeats as a chip under the product name.
+function LogoBadge({ logo, size = 20 }: { logo: { name: string; src: string }; size?: number }) {
+  return (
+    <span className="absolute -end-1 -top-1 z-10 flex items-center justify-center overflow-hidden rounded-[6px] bg-white shadow ring-1 ring-black/10" style={{ width: size, height: size }} aria-hidden>
+      <img src={logo.src} alt="" className="max-h-[68%] w-auto max-w-[86%] object-contain" />
+    </span>
+  );
+}
+
+// The small company logo shown under a product name: white pill with
+// the real wordmark and the company name.
+function CompanyChipLogo({ logo }: { logo: { name: string; src: string } }) {
   return (
     <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white py-1 pe-2.5 ps-2 shadow-sm ring-1 ring-black/5">
       <img src={logo.src} alt="" className="h-3.5 w-auto max-w-16 shrink-0 object-contain" aria-hidden />
       <span className="truncate text-[11px] font-black text-[#171321]">{logo.name}</span>
     </span>
+  );
+}
+
+function CompanyChip({ name }: { name: string | null | undefined }) {
+  const logo = companyLogo(name);
+  if (!logo) return null;
+  return <CompanyChipLogo logo={logo} />;
+}
+
+// ------------------------------------------------ Preview rows (Messages)
+// With no conversations yet, the hub is four empty sections and the
+// company logos + profile pictures above are invisible — exactly
+// what Omar reported ("where is the logos in messages"). So an empty
+// hub shows PREVIEW rows carrying the exact row treatment: the
+// person's profile picture (initial disc) with the company logo
+// badged on its corner, and the same logo as a chip under the
+// product name. They are labelled examples — never stored, never
+// clickable, never the user's own chats — and the first real thread
+// or negotiation replaces them.
+function PreviewChatRow({ title, product, platform, discCls }: { title: string; product: string; platform: string; discCls: string }) {
+  const logo = companyLogo(platform);
+  return (
+    <div className="flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 ring-1 ring-dashed ring-white/15">
+      <span className="relative shrink-0">
+        <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${discCls}`}>{title.charAt(0).toUpperCase()}</span>
+        {logo && <LogoBadge logo={logo} />}
+        <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#9a8fa3] ring-2 ring-[#1d1220]" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-bold">{title}</span>
+        <span className="block truncate text-xs text-[var(--dim)]">{product}</span>
+        {logo && <span className="mt-1 block"><CompanyChipLogo logo={logo} /></span>}
+      </span>
+      <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[var(--dim)] ring-1 ring-white/10">{t("msg.previewTag")}</span>
+    </div>
   );
 }
 
@@ -8057,6 +7985,14 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const totalUnread = allThreads.reduce((n, th) => n + th.unreadCount, 0);
   const sellerUnread = sellerThreads.reduce((n, th) => n + th.unreadCount, 0);
   const dmUnread = dmThreads.reduce((n, th) => n + th.unreadCount, 0);
+  // Preview rows: each section that is empty (and not filtered away
+  // by a search) shows labelled examples, so the buyer/seller
+  // profile pictures and the company logos are visible even before
+  // the first real conversation exists in THAT section — an account
+  // can have negotiations but no buyer chats yet, and vice versa.
+  const showSellerPreview = !q && !threads.isLoading && sellerThreads.length === 0;
+  const showNegPreview = !q && !negs.isLoading && negGroups.length === 0;
+  const showPreview = showSellerPreview || showNegPreview;
 
   // Discord-style server rail: one orb per conversation world.
   // Picking an orb filters the sidebar to that world and, on mobile,
@@ -8074,22 +8010,36 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
     const unread = th.unreadCount > 0;
     const preview = th.lastText ?? (th.kind === "seller" ? (th.productName ?? t("msg.sellerInbox")) : t(`hub.kind.${th.kind}`));
     // A seller thread wears its marketplace's logo as its profile
-    // picture (first live channel of the listing it belongs to).
+    // picture (first live channel of the listing it belongs to) and
+    // the same logos as chips under the product name — in the list
+    // itself, not only once the conversation is opened. A thread
+    // titled with a company name wears that logo directly.
     const sellerPlatforms = th.kind === "seller" && th.listingId != null ? (platformsByListing.get(th.listingId) ?? []) : [];
-    const sellerLogoName = sellerPlatforms.find((p) => companyLogo(p)) ?? null;
+    const sellerChips = sellerPlatforms.filter((p) => companyLogo(p)).slice(0, 2);
+    const sellerLogoName = sellerPlatforms.find((p) => companyLogo(p)) ?? (companyLogo(th.title) ? th.title : null);
+    const sellerLogo = sellerLogoName ? companyLogo(sellerLogoName) : null;
+    // Any other row (buyer/group/household/community/DM) whose title
+    // names a company gets the same treatment: badge on the avatar
+    // and the logo chip under the name. Rows with no known company
+    // keep the plain person/channel avatar — no invented logos.
+    const rowChips = sellerChips.length > 0 ? sellerChips : sellerLogo ? [sellerLogo.name] : [];
     return (
       <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
         <span className="relative shrink-0">
-          {sellerLogoName ? <CompanyAvatar name={sellerLogoName} /> : (
-            <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
-              {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
-            </span>
-          )}
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
+            {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
+          </span>
+          {sellerLogo && <LogoBadge logo={sellerLogo} />}
           <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1220] ${th.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-sm ${unread ? "font-black" : "font-bold"}`}>{th.title}</span>
           <span className={`block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"} ${unread && !active ? "font-semibold text-[var(--text)]" : ""}`}>{preview}</span>
+          {rowChips.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-1">
+              {rowChips.map((p) => <CompanyChip key={p} name={p} />)}
+            </span>
+          )}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">
           {th.lastAt && <span className={`text-[11px] font-semibold tabular-nums ${active ? "text-black/55" : "text-[var(--dim)]"}`}>{hubTime(th.lastAt)}</span>}
@@ -8135,7 +8085,14 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
         {(rail === "all" || rail === "seller") && (<>
         {sectionLabel(t("msg.catSelling"), "bg-[#ff7a59]", sellerThreads.length)}
         <div className="mt-2 grid gap-1.5">
-          {sellerThreads.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noSellerThreads")}</p>}
+          {sellerThreads.length === 0 && (showSellerPreview ? (
+            <>
+              <PreviewChatRow title="Jonas K." product="Sony WH-1000XM5 headphones" platform="eBay" discCls="bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-white" />
+              <PreviewChatRow title="Marta L." product="Nike Air Force 1 · EU 42" platform="Vinted" discCls="bg-gradient-to-br from-[#67c7ff] to-[#2563eb] text-white" />
+            </>
+          ) : (
+            <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noSellerThreads")}</p>
+          ))}
           {sellerThreads.map(threadRow)}
         </div>
         </>)}
@@ -8143,20 +8100,32 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
         {(rail === "all" || rail === "neg") && (<>
         {sectionLabel(t("msg.catNegotiating"), "bg-[#cdf463]", negGroups.length)}
         <div className="mt-2 grid min-w-0 gap-1.5">
-          {negGroups.length === 0 && <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noNegotiations")}</p>}
+          {negGroups.length === 0 && (showNegPreview ? (
+            <>
+              <PreviewChatRow title="eBay seller" product="Dyson V15 Detect Absolute" platform="eBay" discCls="bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-white" />
+              <PreviewChatRow title="Kleinanzeigen seller" product="Kindle Paperwhite · 16 GB" platform="Kleinanzeigen" discCls="bg-gradient-to-br from-[#ffc46b] to-[#f97316] text-white" />
+            </>
+          ) : (
+            <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noNegotiations")}</p>
+          ))}
           {negGroups.map(({ rep: n, count }) => {
             const active = sel?.kind === "seller" && sel.id === n.id;
+            // The row's company: the retailer's own name first, then
+            // the marketplace in the product URL (draft packs from a
+            // marketplace seller are labelled with the seller, not
+            // the platform — the logo still has to show in the list).
+            const negLogo = companyLogo(n.retailer) ?? companyLogoFromUrl(n.productUrl);
             return (
               <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer} · ${dealTitle(n.productName)}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
                 <span className="relative shrink-0">
-                  {companyLogo(n.retailer) ? <CompanyAvatar name={n.retailer} /> : (
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
-                  )}
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+                  {negLogo && <LogoBadge logo={negLogo} />}
                   <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold">{n.retailer} · {dealTitle(n.productName)}</span>
-                  <span className={`block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
+                  {negLogo && <span className="mt-1 block"><CompanyChipLogo logo={negLogo} /></span>}
+                  <span className={`mt-0.5 block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
                 </span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-white/10 text-[var(--dim)] ring-1 ring-white/10"}`}>{n.status}</span>
               </button>
@@ -8180,6 +8149,8 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
           {dmThreads.map(threadRow)}
         </div>
         </>)}
+
+        {showPreview && <p className="mt-4 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("msg.previewNote")}</p>}
 
         <form className="mt-5 grid gap-2 rounded-[20px] bg-white/[0.04] p-3 ring-1 ring-white/10" onSubmit={(e) => { e.preventDefault(); if (roomTitle.trim()) create.mutate(); }}>
           <span className="text-sm font-bold text-[var(--text)]">{t("msg.newChannel")}</span>
@@ -8208,6 +8179,10 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-[0_14px_30px_rgba(205,244,99,0.35)]"><MessagesSquare className="h-7 w-7" aria-hidden /></span>
             <p className="font-display mt-3 text-lg font-extrabold text-[var(--text)]">{t("msg.pick")}</p>
             <p className="mt-1 max-w-sm text-sm text-[var(--dim)]">{t("msg.pickSub")}</p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              {COMPANY_LOGOS.slice(0, 6).map((c) => <CompanyLogoTile key={c.name} logo={c} size={40} />)}
+            </div>
+            <p className="mt-3 max-w-sm text-xs leading-relaxed text-[var(--dim)]">{t("msg.previewLogos")}</p>
           </section>
         )}
       </div>
@@ -8221,6 +8196,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
   const queryClient = useQueryClient();
   const negs = useQuery({ queryKey: ["negotiations"], queryFn: () => api.listNegotiations({}) });
   const n = negs.data?.negotiations.find((x) => x.id === negId);
+  const nLogo = n ? (companyLogo(n.retailer) ?? companyLogoFromUrl(n.productUrl)) : null;
   const [replyText, setReplyText] = useState("");
   const [counter, setCounter] = useState<{ text: string; cents: number | null } | null>(null);
   const [sendNote, setSendNote] = useState<string | null>(null);
@@ -8247,14 +8223,13 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
         <div className="mt-3 grid min-w-0 gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <span className="relative shrink-0">
-              {companyLogo(n.retailer) ? <CompanyAvatar name={n.retailer} /> : (
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
-              )}
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+              {nLogo && <LogoBadge logo={nLogo} />}
               <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="font-display truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {dealTitle(n.productName)}</h3>
-              {companyLogo(n.retailer) && <span className="mt-1.5 block"><CompanyChip name={n.retailer} /></span>}
+              {nLogo && <span className="mt-1.5 block"><CompanyChipLogo logo={nLogo} /></span>}
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"><span className="h-2 w-2 rounded-full bg-[#f5b04c]" aria-hidden /> {t("msg.external")}</span>
           </div>
@@ -8320,7 +8295,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
     const live = l.channels.filter((c) => c.status !== "not_listed").map((c) => platformName(c.platform));
     return live.length > 0 ? live : l.channels.map((c) => platformName(c.platform));
   })();
-  const threadLogo = threadPlatforms.map((p) => companyLogo(p)).find((x) => x) ?? null;
+  const threadLogo = threadPlatforms.map((p) => companyLogo(p)).find((x) => x) ?? companyLogo(thread?.title);
   const [text, setText] = useState("");
   const [amount, setAmount] = useState("");
   const [theirPrice, setTheirPrice] = useState("");
@@ -8388,11 +8363,12 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       messageRows.push(
         <div key={m.id} className={`msg-in flex max-w-[88%] items-end gap-2 sm:max-w-[78%] ${m.who === "me" ? "ms-auto flex-row-reverse" : ""}`}>
           {m.who !== "me" && (
-            threadLogo ? <CompanyAvatar name={threadLogo.name} size={36} /> : (
-              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`} aria-hidden>
+            <span className="relative shrink-0">
+              <span className={`flex h-9 w-9 items-center justify-center rounded-full font-display text-[11px] font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`} aria-hidden>
                 {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <OwlMark size={18} beak="#171321" />}
               </span>
-            )
+              {threadLogo && <LogoBadge logo={threadLogo} size={16} />}
+            </span>
           )}
           <div className={`flex min-w-0 flex-col ${m.who === "me" ? "items-end" : "items-start"}`}>
             <p className="mb-1 flex items-baseline gap-2 px-1 text-[11px] font-semibold tabular-nums text-[var(--dim)]">
@@ -8440,11 +8416,10 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 bg-white/[0.03] px-4 py-3.5 sm:px-5">
         <button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("hub.back")}</button>
         <span className="relative shrink-0">
-          {threadLogo ? <CompanyAvatar name={threadLogo.name} /> : (
-            <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
-              {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
-            </span>
-          )}
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
+            {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
+          </span>
+          {threadLogo && <LogoBadge logo={threadLogo} />}
           <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1332] ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
@@ -9114,146 +9089,6 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
         </div>, document.body)}
     </div>
   );
-}
-
-// ---------------------------------------------------------- How it works (animated tour)
-// A video-style player: six captioned chapters that auto-advance every
-// 7 seconds (0:42 total), segmented progress bars that fill as the
-// current chapter plays, play/pause, previous/next, restart, a
-// captions toggle and Esc/backdrop close. Each chapter carries a real
-// graphic — product photos, animated price bars, a price-drop chart —
-// so it feels like a film, not a slideshow of text.
-const TOUR_SCENES = [1, 2, 3, 4, 5, 6] as const;
-const TOUR_SECONDS = 7;
-function tourClock(totalSeconds: number): string {
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-function HowItWorksTour({ open, onClose }: { open: boolean; onClose: () => void }) {
-  useLang();
-  const [scene, setScene] = useState(0);
-  const [playing, setPlaying] = useState(true);
-  const [cc, setCc] = useState(true);
-  const [finished, setFinished] = useState(false);
-  const reduced = useMemo(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches, []);
-  useEffect(() => { if (open) { setScene(0); setFinished(false); setCc(true); setPlaying(!reduced); } }, [open, reduced]);
-  useEffect(() => {
-    if (!open || !playing || reduced) return;
-    const id = window.setTimeout(() => {
-      if (scene < TOUR_SCENES.length - 1) setScene(scene + 1);
-      else { setPlaying(false); setFinished(true); }
-    }, TOUR_SECONDS * 1000);
-    return () => window.clearTimeout(id);
-  }, [open, playing, scene, reduced]);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-  if (!open) return null;
-  const n = TOUR_SCENES[scene]!;
-  const elapsed = scene * TOUR_SECONDS;
-  const total = TOUR_SCENES.length * TOUR_SECONDS;
-  const jump = (i: number) => { setScene(Math.max(0, Math.min(TOUR_SCENES.length - 1, i))); setFinished(false); setPlaying(false); };
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-3 pb-safe sm:items-center" role="dialog" aria-modal="true" aria-label={t("tour.title")} onClick={onClose}>
-      <div className="w-full max-w-lg rounded-[28px] bg-[var(--surface)] p-4 shadow-2xl sm:p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><OwlMark size={22} beak="#b8e62e" /> {t("tour.title")}</p>
-          <button type="button" onClick={onClose} aria-label={t("tour.close")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)] transition-transform active:scale-95"><X className="h-5 w-5" aria-hidden /></button>
-        </div>
-        <div className="relative mt-3 overflow-hidden rounded-[24px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] text-white">
-          <div className="absolute inset-x-3 top-3 z-20 flex gap-1.5" aria-hidden>
-            {TOUR_SCENES.map((c, i) => (
-              <span key={c} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25">
-                {i < scene || finished ? <span className="block h-full w-full rounded-full bg-[#cdf463]" /> : i === scene ? <span key={`fill-${scene}`} className="tour-fill block h-full w-full rounded-full bg-[#cdf463]" style={{ animationPlayState: playing && !reduced ? "running" : "paused" }} /> : null}
-              </span>
-            ))}
-          </div>
-          <div className="flex min-h-[340px] flex-col p-5 pt-8 sm:min-h-[360px]">
-            <div key={n} className={reduced ? "" : "animate-page"}>
-              <p className="text-[11px] font-extrabold uppercase tracking-widest text-white/60">{t("tour.chapter", { n: String(n), total: "6" })}</p>
-              <p className="mt-1.5 font-display text-[26px] font-black leading-tight">{t(`tour.s${n}t`)}</p>
-              <div className="mt-4">
-                {n === 1 && (
-                  <div className="grid gap-3">
-                    <p className="flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm font-medium text-black/60"><MessageCircle className="h-4 w-4 shrink-0 text-black" aria-hidden /> {t("hero.ask")}</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[{ img: headphonesImg, alt: "prod.headphonesAlt" }, { img: sneakersImg, alt: "prod.sneakersAlt" }, { img: espressoImg, alt: "prod.espressoAlt" }].map((p) => (
-                        <img key={p.alt} src={p.img} alt={t(p.alt)} className="h-20 w-full rounded-2xl object-cover ring-1 ring-white/20 sm:h-24" loading="lazy" />
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {n === 2 && (
-                  <div className="grid gap-2.5 text-sm font-bold">
-                    <div>
-                      <div className="flex items-center justify-between gap-2"><span className="rounded-lg bg-white/15 px-2 py-0.5 text-xs">Galaxus</span><span>{fmt(25900)}</span></div>
-                      <div className="mt-1 h-3.5 w-full rounded-full bg-white/15"><div className="h-full w-full rounded-full bg-white/50" /></div>
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between gap-2"><span className="rounded-lg bg-[#cdf463] px-2 py-0.5 text-xs text-black">Owlget · Alternate</span><span className="text-[#cdf463]">{fmt(22900)}</span></div>
-                      <div className="mt-1 h-3.5 w-full rounded-full bg-white/15"><div className="tour-bar h-full rounded-full bg-[#cdf463]" style={{ width: "88%" }} /></div>
-                    </div>
-                    <p className="rounded-xl bg-white px-3 py-2 text-black">{t("calc.cash")}: {fmt(22900)} · {t("calc.inst")}: {fmt(1916)}/mo × 12</p>
-                  </div>
-                )}
-                {n === 3 && (<div className="grid gap-2 text-sm"><p className="max-w-[85%] rounded-2xl rounded-bl-md bg-white px-3.5 py-2.5 text-black">{t("nego.exampleOpen")}</p><p className="ms-auto max-w-[85%] rounded-2xl rounded-br-md bg-[#cdf463] px-3.5 py-2.5 font-semibold text-black">{t("nego.exampleCounter")}</p><p className="ms-auto rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white/85">−{fmt(1500)}</p></div>)}
-                {n === 4 && (
-                  <div>
-                    <svg viewBox="0 0 300 110" className="w-full" role="img" aria-label={t("tour.s4t")}>
-                      <polyline points="0,25 50,30 100,28 150,45 200,60 250,82 300,95" fill="none" stroke="#cdf463" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-                      <circle cx="300" cy="95" r="6" fill="#cdf463" />
-                      <line x1="0" y1="25" x2="300" y2="25" stroke="rgba(255,255,255,0.3)" strokeWidth="1.5" strokeDasharray="5 5" />
-                    </svg>
-                    <p className="mt-1 flex items-baseline gap-2"><span className="font-display text-3xl font-black text-[#cdf463]">+{fmt(3000)}</span><span className="text-sm text-white/75">{fmt(25900)} → {fmt(22900)}</span></p>
-                  </div>
-                )}
-                {n === 5 && (
-                  <div className="flex items-center gap-3 rounded-2xl bg-white p-3 text-black">
-                    <img src={espressoImg} alt={t("prod.espressoAlt")} className="h-16 w-16 shrink-0 rounded-xl object-cover" loading="lazy" />
-                    <div className="min-w-0 text-sm">
-                      <p className="font-display text-base font-extrabold leading-tight">{t("lib.passport")}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-black/60"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> {t("lib.warrantyEnds")} · Mar 2027</p>
-                      <p className="flex items-center gap-1.5 text-black/60"><PackageCheck className="h-4 w-4 shrink-0" aria-hidden /> {t("tour.s5t")}</p>
-                    </div>
-                  </div>
-                )}
-                {n === 6 && (<div className="grid grid-cols-2 gap-2 text-sm"><span className="rounded-2xl bg-[#cdf463] px-3.5 py-3 font-display text-lg font-black text-black">{fmt(4820)}<span className="block text-[11px] font-bold uppercase tracking-wide text-black/55">{t("prof.statSaved")}</span></span><span className="rounded-2xl bg-white px-3.5 py-3 font-bold text-black">{t("wid.drops")}<span className="mt-1 block font-display text-lg font-black">−18%</span></span><span className="rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white">{t("sec.sell")}</span><span dir="ltr" className="flex items-center gap-2 rounded-2xl bg-white/15 px-3.5 py-3 font-bold text-white"><OwlMark size={18} beak="#cdf463" /> OWLGET.</span></div>)}
-              </div>
-            </div>
-            <div className="mt-auto pt-4">
-              {cc && <p aria-live="polite" className="rounded-xl bg-black/55 px-3.5 py-2.5 text-center text-sm font-medium leading-relaxed text-white">{t(`tour.s${n}c`)}</p>}
-              <div className="mt-3 flex items-center gap-1.5">
-                <button type="button" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-95 disabled:opacity-40" aria-label={t("tour.prev")} disabled={scene === 0} onClick={() => jump(scene - 1)}><SkipBack className="h-5 w-5" aria-hidden /></button>
-                {finished ? (
-                  <button type="button" className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#cdf463] font-display text-base font-extrabold text-black transition-transform active:scale-[0.98]" aria-label={t("tour.restart")} onClick={() => { setScene(0); setFinished(false); setPlaying(!reduced); }}><RotateCcw className="h-5 w-5" aria-hidden /> {t("tour.restart")}</button>
-                ) : (
-                  <button type="button" className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black transition-transform active:scale-95" aria-label={playing ? t("tour.pause") : t("tour.play")} onClick={() => setPlaying((v) => !v)}>{playing ? <Pause className="h-5 w-5" aria-hidden /> : <Play className="h-5 w-5 fill-black" aria-hidden />}</button>
-                )}
-                <button type="button" className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white transition-transform active:scale-95 disabled:opacity-40" aria-label={t("tour.next")} disabled={scene === TOUR_SCENES.length - 1} onClick={() => jump(scene + 1)}><SkipForward className="h-5 w-5" aria-hidden /></button>
-                <span className="ml-1 text-xs font-semibold tabular-nums text-white/70">{tourClock(elapsed)} / {tourClock(total)}</span>
-                <button type="button" className={`ml-auto flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-95 ${cc ? "bg-[#cdf463] text-black" : "bg-white/15 text-white"}`} aria-label={t("tour.cc")} aria-pressed={cc} onClick={() => setCc((v) => !v)}><Captions className="h-5 w-5" aria-hidden /></button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label={t("tour.chapters")}>
-          {TOUR_SCENES.map((c, i) => (
-            <button key={c} type="button" onClick={() => jump(i)} aria-current={i === scene} className={`min-h-9 rounded-full px-3 text-xs font-bold transition-transform active:scale-95 ${i === scene ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>{t(`tour.s${c}t`)}</button>
-          ))}
-        </div>
-        <p className="mt-2.5 text-center text-xs text-[var(--dim)]">{t("tour.soundNote")}</p>
-        {reduced && (
-          <div className="mt-3 grid gap-2">
-            {TOUR_SCENES.map((c) => (<p key={c} className="text-sm text-[var(--text)]"><span className="font-bold">{t(`tour.s${c}t`)}.</span> {t(`tour.s${c}c`)}</p>))}
-          </div>
-        )}
-      </div>
-    </div>
-  , document.body);
 }
 
 // ---------------------------------------------------------- Roadmap (private, owner only)

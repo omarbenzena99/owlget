@@ -2292,6 +2292,24 @@ const EXTRA14: Partial<Record<Lang, Dict>> = {
 for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA14[l] = { ...EXTRA14.en };
 for (const l of Object.keys(EXTRA14) as Lang[]) { const d = EXTRA14[l]; if (d) Object.assign(DICTS[l], d); }
 
+// EXTRA15 — Messages preview rows: an empty hub shows labelled
+// examples so the buyer/seller profile pictures and company logos
+// are visible before the first real conversation exists.
+const EXTRA15: Partial<Record<Lang, Dict>> = {
+  en: {
+    "msg.previewTag": "Preview",
+    "msg.previewNote": "These are examples, not your chats — your real buyer conversations and negotiations appear here with the same profile pictures and company logos.",
+    "msg.previewLogos": "Every company conversation carries its real logo, next to the buyer's or seller's profile picture.",
+  },
+  de: {
+    "msg.previewTag": "Vorschau",
+    "msg.previewNote": "Das sind Beispiele, nicht Ihre Chats — Ihre echten Käufer-Gespräche und Verhandlungen erscheinen hier mit denselben Profilbildern und Firmenlogos.",
+    "msg.previewLogos": "Jedes Firmengespräch trägt sein echtes Logo, neben dem Profilbild des Käufers oder Verkäufers.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA15[l] = { ...EXTRA15.en };
+for (const l of Object.keys(EXTRA15) as Lang[]) { const d = EXTRA15[l]; if (d) Object.assign(DICTS[l], d); }
+
 
 export function t(key: string, vars?: Record<string, string>): string {
   let s = DICTS[current][key] ?? en[key] ?? key;
