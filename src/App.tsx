@@ -3819,15 +3819,16 @@ function WhatsAppIcon({ className }: { className?: string }) {
   );
 }
 // Footer social row. X links to Owlget's real account
-// (x.com/owlget, created by Omar). WhatsApp has NO real Owlget
-// channel or number yet, so it renders as a coming-soon button —
-// never a link to an invented number.
-const SOCIALS: { name: string; site: string; href: string | null; soon?: boolean; Icon: ComponentType<{ className?: string }> }[] = [
+// (x.com/owlget, created by Omar). WhatsApp has no Owlget number,
+// so its icon opens a WhatsApp share of Owlget — the same wa.me
+// share pattern the group-buy invite uses — a clean icon like the
+// others, never a link to an invented number.
+const SOCIALS: { name: string; site: string; href: string; Icon: ComponentType<{ className?: string }> }[] = [
   { name: "X", site: "x.com", href: "https://x.com/owlget", Icon: XIcon },
   { name: "Facebook", site: "facebook.com", href: "https://www.facebook.com/people/Owlget/61597209968194/", Icon: FacebookIcon },
   { name: "Instagram", site: "instagram.com", href: "https://www.instagram.com/owlgetapp", Icon: InstagramIcon },
   { name: "TikTok", site: "tiktok.com", href: "https://www.tiktok.com/@owlgetapp", Icon: TikTokIcon },
-  { name: "WhatsApp", site: "whatsapp.com", href: null, soon: true, Icon: WhatsAppIcon },
+  { name: "WhatsApp", site: "whatsapp.com", href: `https://wa.me/?text=${encodeURIComponent("Owlget — Find it. Compare it. Get it smarter. Owl get it for you.")}`, Icon: WhatsAppIcon },
 ];
 
 // Official store badges — Apple's and Google's own badge artwork, unmodified
@@ -4066,6 +4067,9 @@ type DeckCard = {
   kind: "deal" | "wish" | "example";
   title: string;
   sub: string;
+  // The retailer behind the price, when there is one — its real
+  // logo rides on the card as a chip (same treatment as Messages).
+  retailer: string | null;
   priceCents: number | null;
   // Honest comparison prices: wasCents is the priciest other offer in
   // the same verified report (struck through next to the best price);
@@ -4153,6 +4157,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       out.push({
         key: `deal-${d.id}`, kind: "deal", title,
         sub: best ? t("swipe.bestAt", { retailer: best.retailer }) : "",
+        retailer: best?.retailer ?? null,
         priceCents: d.bestPriceCents, wasCents, saveCents,
         note: null,
         img: photo?.img ?? null, alt: photo ? t(photo.altKey) : "", bg: bg(), badge: null, dealId: d.id,
@@ -4164,6 +4169,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       out.push({
         key: `wish-${w.id}`, kind: "wish", title: w.name,
         sub: w.retailer ?? catLabel(w.category),
+        retailer: w.retailer ?? null,
         priceCents: w.currentPriceCents ?? w.targetPriceCents, wasCents: null, saveCents: null,
         note: atTarget ? t("swipe.atTarget") : w.targetPriceCents != null ? t("swipe.target", { amount: fmt(w.targetPriceCents) }) : null,
         img: photo?.img ?? null, alt: photo ? t(photo.altKey) : "", bg: bg(), badge: null, wishId: w.id,
@@ -4172,7 +4178,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     for (const s of SAVINGS) {
       out.push({
         key: `ex-${s.nameKey}`, kind: "example", title: t(s.nameKey),
-        sub: "", priceCents: null, wasCents: null, saveCents: null, note: null,
+        sub: "", retailer: null, priceCents: null, wasCents: null, saveCents: null, note: null,
         img: s.img, alt: t(s.altKey), bg: "bg-white", badge: s.discount, promptKey: s.promptKey,
       });
     }
@@ -4290,67 +4296,64 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     else if (e.key === "ArrowLeft") { e.preventDefault(); decide(rtl ? 1 : -1); }
   };
 
-  const renderCard = (card: DeckCard, top: boolean) => (
-    <article className="flex h-full flex-col overflow-hidden rounded-[36px] bg-[var(--surface)] text-left shadow-[0_28px_56px_rgba(10,5,16,0.38)] ring-1 ring-black/10">
-      <div className={`relative min-h-0 flex-1 ${card.img ? "bg-white" : card.bg}`}>
-        {card.img ? (
-          <>
+  // Clean two-part card (rebuilt after Omar called the old giant
+  // full-bleed deck "shit"): the real product photo sits in its own
+  // zone on top — badges overlaid, nothing else — and every fact
+  // (retailer logo chip, title, price, struck-through comparison,
+  // lime savings pill) lives in a calm info panel underneath on the
+  // theme surface, so the card reads identically in dark and light
+  // mode and nothing is ever white text floating over a photo. One
+  // layout for every card, so nothing jumps between cards. A card
+  // with no genuine photo for its product keeps a pastel stage with
+  // the same panel below; never a photo of a different product.
+  const renderCard = (card: DeckCard, top: boolean) => {
+    const logo = companyLogo(card.retailer);
+    return (
+      <article className="flex h-full flex-col overflow-hidden rounded-[28px] bg-[var(--surface)] text-left shadow-[var(--shadow-card)] ring-1 ring-black/5">
+        <div className={`relative min-h-0 flex-1 ${card.img ? "bg-white" : card.bg}`}>
+          {card.img ? (
             <img src={card.img} alt={top ? card.alt : ""} className="absolute inset-0 h-full w-full object-cover" draggable={false} />
-            <div aria-hidden className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
-          </>
-        ) : (
-          <div aria-hidden className="relative flex h-full flex-col items-center justify-center gap-3 overflow-hidden p-6 text-[#171321]">
-            <span className="font-display select-none text-[120px] font-black leading-none tracking-tight opacity-[0.13]">{card.title.charAt(0).toUpperCase()}</span>
-            <span className="absolute flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-xl ring-1 ring-black/5">
-              <OwlMark size={34} beak="#7cb518" />
-            </span>
+          ) : (
+            <div aria-hidden className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-[#171321]">
+              <span className="font-display select-none text-[120px] font-black leading-none tracking-tight opacity-[0.12]">{card.title.charAt(0).toUpperCase()}</span>
+              <span className="absolute flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-xl ring-1 ring-black/5">
+                <OwlMark size={34} beak="#7cb518" />
+              </span>
+            </div>
+          )}
+          <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-4">
+            {card.kind === "example"
+              ? <span className="rounded-full bg-black/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm">{t("swipe.example")}</span>
+              : <span aria-hidden />}
+            {card.badge && <span className="rounded-full bg-[#ff9d87] px-3 py-1.5 font-display text-sm font-black text-[#171321] shadow-lg">{card.badge}</span>}
           </div>
-        )}
-        <div className="absolute inset-x-4 top-4 flex items-start justify-between gap-2">
-          {card.kind === "example"
-            ? <span className="rounded-full bg-black/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm">{t("swipe.example")}</span>
-            : <span aria-hidden />}
-          {card.badge && <span className="rounded-full bg-[#ff9d87] px-3 py-1.5 font-display text-sm font-black text-[#171321] shadow-lg">{card.badge}</span>}
         </div>
-        {card.priceCents != null && card.img && (
-          <div className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-2">
-            <p className="flex flex-wrap items-baseline gap-x-2 text-white">
-              <span className="font-display text-[44px] font-black leading-none tracking-tight drop-shadow-md sm:text-[52px]">{fmt(card.priceCents)}</span>
-              {card.wasCents != null && <span className="text-base font-bold tabular-nums line-through opacity-75">{fmt(card.wasCents)}</span>}
-            </p>
-            {card.saveCents != null && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-3 py-1.5 text-sm font-black text-black shadow-lg">
-                <TrendingDown className="h-4 w-4" aria-hidden /> {t("swipe.save", { amount: fmt(card.saveCents) })}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="p-5 pt-4 sm:p-7 sm:pt-5">
-        <h3 className="font-display line-clamp-2 text-[28px] font-extrabold leading-tight tracking-tight text-[var(--text)] sm:text-[34px]">{card.title}</h3>
-        {card.sub && (
-          <p className="mt-1.5 flex items-center gap-1.5 truncate text-sm font-semibold text-[var(--dim)]">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${card.kind === "deal" ? "bg-[#7cb518]" : card.kind === "wish" ? "bg-[#ff9d87]" : "bg-[#b79ced]"}`} aria-hidden />
-            {card.sub}
-          </p>
-        )}
-        {card.priceCents != null && !card.img && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <p className="flex items-baseline gap-2">
-              <span className="font-display text-[30px] font-black leading-none tabular-nums text-[var(--text)]">{fmt(card.priceCents)}</span>
-              {card.wasCents != null && <span className="text-sm font-bold tabular-nums text-[var(--dim)] line-through">{fmt(card.wasCents)}</span>}
-            </p>
-            {card.saveCents != null && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[13px] font-black text-black">
-                <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {t("swipe.save", { amount: fmt(card.saveCents) })}
-              </span>
-            )}
-          </div>
-        )}
-        {card.note && <span className="mt-3 inline-block rounded-full bg-[#cdf463] px-3 py-1.5 text-sm font-extrabold text-black">{card.note}</span>}
-      </div>
-    </article>
-  );
+        <div className="shrink-0 p-5">
+          {logo
+            ? <div className="mb-2.5"><CompanyChipLogo logo={logo} /></div>
+            : card.sub ? (
+              <p className="mb-2 flex items-center gap-1.5 truncate text-[13px] font-semibold text-[var(--dim)]">
+                <span className={`h-2 w-2 shrink-0 rounded-full ${card.kind === "deal" ? "bg-[#7cb518]" : card.kind === "wish" ? "bg-[#ff9d87]" : "bg-[#b79ced]"}`} aria-hidden />
+                {card.sub}
+              </p>
+            ) : null}
+          <h3 className="font-display line-clamp-2 text-[22px] font-extrabold leading-[1.12] tracking-tight text-[var(--text)] sm:text-2xl">{card.title}</h3>
+          {card.priceCents != null && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="font-display text-[32px] font-black leading-none tabular-nums text-[var(--text)]">{fmt(card.priceCents)}</span>
+              {card.wasCents != null && <span className="text-base font-bold tabular-nums text-[var(--dim)] line-through">{fmt(card.wasCents)}</span>}
+              {card.saveCents != null && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-black text-black">
+                  <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {t("swipe.save", { amount: fmt(card.saveCents) })}
+                </span>
+              )}
+            </div>
+          )}
+          {card.note && <span className="mt-2.5 inline-block rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black">{card.note}</span>}
+        </div>
+      </article>
+    );
+  };
 
   const x = leaving !== 0 ? leaving * 560 : dragX;
   const dragProg = Math.min(1, Math.abs(x) / 150);
@@ -4381,14 +4384,14 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       </Reveal>
 
       {total > 1 && (
-        <div className="mx-auto mt-6 flex max-w-4xl gap-1.5 px-1" aria-hidden>
+        <div className="mx-auto mt-6 flex max-w-4xl gap-2 px-1" aria-hidden>
           {(session?.keys ?? []).map((k, i) => (
-            <span key={k} className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${i < doneCount ? "bg-[#cdf463]" : i === doneCount && !complete ? "bg-[var(--text)]" : "bg-[var(--border)]"}`} />
+            <span key={k} className={`h-2 flex-1 rounded-full transition-all duration-500 ${i < doneCount ? "bg-[#cdf463]" : i === doneCount && !complete ? "bg-[var(--text)] ring-2 ring-[#cdf463]/60" : "bg-[var(--border)]"}`} />
           ))}
         </div>
       )}
       <Reveal delay={70}>
-        <div className="relative mx-auto mt-4 h-[580px] w-full max-w-4xl sm:h-[700px]">
+        <div className="relative mx-auto mt-4 h-[560px] w-full max-w-4xl sm:h-[640px]">
           {behind.map((card, i) => (
             <div key={card.key} aria-hidden className="absolute inset-0" style={{ transform: `translateY(${(i + 1) * 12 * (1 - dragProg * 0.55)}px) scale(${1 - (i + 1) * 0.045 * (1 - dragProg * 0.7)})`, zIndex: 2 - i }}>
               {renderCard(card, false)}
@@ -4415,20 +4418,20 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
               }}
             >
               {renderCard(current, true)}
-              <div aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[36px]" style={{ background: x > 0 ? "rgba(205,244,99,0.20)" : "rgba(255,122,89,0.20)", opacity: Math.min(0.85, Math.abs(x) / 170) }} />
+              <div aria-hidden className="pointer-events-none absolute inset-0 z-10 rounded-[28px]" style={{ background: x > 0 ? "rgba(205,244,99,0.20)" : "rgba(255,122,89,0.20)", opacity: Math.min(0.85, Math.abs(x) / 170) }} />
               {x > 24 && (
-                <span aria-hidden style={{ opacity: Math.min(1, x / 90), transform: `rotate(-12deg) scale(${0.85 + 0.15 * Math.min(1, x / 90)})` }} className="absolute start-5 top-16 z-20 rounded-xl border-4 border-[#cdf463] bg-black/30 px-4 py-1 font-display text-[26px] font-black uppercase tracking-[0.18em] text-[#cdf463] shadow-2xl">
+                <span aria-hidden style={{ opacity: Math.min(1, x / 90), transform: `rotate(-12deg) scale(${0.85 + 0.15 * Math.min(1, x / 90)})` }} className="absolute start-5 top-16 z-20 rounded-xl border-4 border-[#cdf463] bg-black/40 px-4 py-1 font-display text-[26px] font-black uppercase tracking-[0.18em] text-[#cdf463] shadow-2xl">
                   {t("swipe.yes")}
                 </span>
               )}
               {x < -24 && (
-                <span aria-hidden style={{ opacity: Math.min(1, Math.abs(x) / 90), transform: `rotate(12deg) scale(${0.85 + 0.15 * Math.min(1, Math.abs(x) / 90)})` }} className="absolute end-5 top-16 z-20 rounded-xl border-4 border-[#ff8a9a] bg-black/30 px-4 py-1 font-display text-[26px] font-black uppercase tracking-[0.18em] text-[#ff8a9a] shadow-2xl">
+                <span aria-hidden style={{ opacity: Math.min(1, Math.abs(x) / 90), transform: `rotate(12deg) scale(${0.85 + 0.15 * Math.min(1, Math.abs(x) / 90)})` }} className="absolute end-5 top-16 z-20 rounded-xl border-4 border-[#ff8a9a] bg-black/40 px-4 py-1 font-display text-[26px] font-black uppercase tracking-[0.18em] text-[#ff8a9a] shadow-2xl">
                   {t("swipe.no")}
                 </span>
               )}
             </div>
           ) : complete ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 rounded-[36px] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-card)] ring-1 ring-black/5">
+            <div className="flex h-full flex-col items-center justify-center gap-3 rounded-[28px] bg-[var(--surface)] p-8 text-center shadow-[var(--shadow-card)] ring-1 ring-black/5">
               <OwlMark size={52} beak="#b8e62e" />
               <h3 className="font-display text-2xl font-extrabold tracking-tight text-[var(--text)]">{t("swipe.done")}</h3>
               <p className="max-w-xs text-[15px] leading-relaxed text-[var(--dim)]">{t("swipe.doneSub")}</p>
@@ -4442,21 +4445,23 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
               </button>
             </div>
           ) : (
-            <div aria-hidden className="h-full animate-pulse rounded-[36px] bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-black/5" />
+            <div aria-hidden className="h-full animate-pulse rounded-[28px] bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-black/5" />
           )}
         </div>
       </Reveal>
 
       {current && (
-        <div className="mx-auto mt-7 flex w-full max-w-4xl items-center gap-3 sm:gap-4">
-          <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="font-display flex min-h-[92px] flex-1 items-center justify-center gap-3 rounded-full bg-[var(--surface)] text-2xl font-black uppercase tracking-[0.08em] text-[#e5484d] shadow-[0_16px_34px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:text-3xl">
-            <X className="h-11 w-11" strokeWidth={2.75} aria-hidden /> {t("swipe.no")}
+        <div className="mx-auto mt-6 flex w-full max-w-4xl items-center gap-3 sm:gap-4">
+          <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-16 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-[var(--surface)] font-display text-lg font-extrabold text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-[0.98] sm:h-[72px] sm:text-xl">
+            <X className="h-7 w-7 shrink-0 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
+            {t("swipe.no")}
           </button>
-          <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
-            <RotateCcw className="h-6 w-6" aria-hidden />
+          <button type="button" onClick={undo} disabled={doneCount === 0} aria-label={t("swipe.undo")} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--dim)] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-95 disabled:opacity-40">
+            <RotateCcw className="h-5 w-5" aria-hidden />
           </button>
-          <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="font-display flex min-h-[92px] flex-1 items-center justify-center gap-3 rounded-full bg-[#cdf463] text-2xl font-black uppercase tracking-[0.08em] text-black shadow-[0_16px_34px_rgba(163,204,40,0.45)] ring-1 ring-black/10 transition-transform hover:scale-[1.02] active:scale-[0.98] sm:text-3xl">
-            <Heart className="h-11 w-11 fill-black" aria-hidden /> {t("swipe.yes")}
+          <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-16 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-[#cdf463] font-display text-lg font-extrabold text-black shadow-[0_12px_28px_rgba(163,204,40,0.4)] ring-1 ring-black/10 transition-transform active:scale-[0.98] sm:h-[72px] sm:text-xl">
+            <Heart className="h-7 w-7 shrink-0 fill-black text-black" aria-hidden />
+            {t("swipe.yes")}
           </button>
         </div>
       )}
@@ -4568,7 +4573,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       </section>
 
       {/* Swipe deck: the homepage's one interactive centrepiece —
-          big, wide yes/no deal cards, Tinder-style. Yes tracks the
+          clean yes/no deal cards, Tinder-style. Yes tracks the
           deal for real; No skips it. Nothing else sits on the
           homepage: hero, retailers, the four features, this deck,
           then the footer. */}
@@ -9152,7 +9157,6 @@ export function App() {
   const lang = useLang();
   const [tab, setTab] = useState<Tab>("home");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [waNote, setWaNote] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
   const dash = useQuery({
@@ -9388,7 +9392,7 @@ export function App() {
             type="button"
             onClick={() => ask("")}
             aria-label={t("header.searchAria")}
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-xs"
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-sm"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden />
             <span className="min-w-0 truncate">{t("header.search")}</span>
@@ -9510,20 +9514,12 @@ export function App() {
             <StoreBadges onClick={() => goInfo("app")} heightCls="h-11" />
           </div>
           <div className="mt-8 flex flex-wrap gap-3" role="group" aria-label={t("social.follow")}>
-            {SOCIALS.map(({ name, site, href, soon, Icon }) =>
-              href ? (
-                <a key={name} href={href} target="_blank" rel="noreferrer" aria-label={t("social.open", { name, site })} className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--footer-text)] ring-1 ring-[var(--border)] transition hover:opacity-80 active:scale-95">
-                  <Icon className="h-5 w-5 shrink-0" />
-                </a>
-              ) : (
-                <button key={name} type="button" onClick={() => setWaNote((v) => !v)} aria-pressed={waNote} aria-label={t("social.whatsAppSoon")} title={t("social.whatsAppSoon")} className="relative flex h-12 w-12 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--footer-text)] opacity-75 ring-1 ring-[var(--border)] transition hover:opacity-100 active:scale-95">
-                  <Icon className="h-5 w-5 shrink-0" />
-                  {soon && <span className="absolute -end-1.5 -top-1.5 rounded-full bg-[#cdf463] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-black ring-1 ring-black/10">{t("social.soon")}</span>}
-                </button>
-              ),
-            )}
+            {SOCIALS.map(({ name, site, href, Icon }) => (
+              <a key={name} href={href} target="_blank" rel="noreferrer" aria-label={t("social.open", { name, site })} className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--footer-text)] ring-1 ring-[var(--border)] transition hover:opacity-80 active:scale-95">
+                <Icon className="h-5 w-5 shrink-0" />
+              </a>
+            ))}
           </div>
-          {waNote && <p role="status" className="mt-3 max-w-md text-sm font-medium text-[var(--footer-dim)]">{t("social.whatsAppSoonNote")}</p>}
           <div className="mt-10 flex flex-wrap items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-bold">
               <Globe className="h-4 w-4" aria-hidden /> {t("header.language")}

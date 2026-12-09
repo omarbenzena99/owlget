@@ -2274,23 +2274,9 @@ const EXTRA13: Partial<Record<Lang, Dict>> = {
 for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA13[l] = { ...EXTRA13.en };
 for (const l of Object.keys(EXTRA13) as Lang[]) { const d = EXTRA13[l]; if (d) Object.assign(DICTS[l], d); }
 
-// Footer socials: X is live (x.com/owlget); WhatsApp is honestly
-// "coming soon" — Owlget has no WhatsApp channel or number yet, so
-// the icon never links to an invented number.
-const EXTRA14: Partial<Record<Lang, Dict>> = {
-  en: {
-    "social.soon": "Soon",
-    "social.whatsAppSoon": "WhatsApp — coming soon",
-    "social.whatsAppSoonNote": "Owlget isn't on WhatsApp yet, so there's no number to message. Find us on X, Instagram, TikTok and Facebook meanwhile.",
-  },
-  de: {
-    "social.soon": "Bald",
-    "social.whatsAppSoon": "WhatsApp — bald verfügbar",
-    "social.whatsAppSoonNote": "Owlget ist noch nicht auf WhatsApp, es gibt also keine Nummer zum Schreiben. Bis dahin findest du uns auf X, Instagram, TikTok und Facebook.",
-  },
-};
-for (const l of ["es", "fr", "it", "nl", "pl", "tr", "ar"] as Lang[]) EXTRA14[l] = { ...EXTRA14.en };
-for (const l of Object.keys(EXTRA14) as Lang[]) { const d = EXTRA14[l]; if (d) Object.assign(DICTS[l], d); }
+// (EXTRA14 held the footer WhatsApp "coming soon" strings; Omar
+// asked for the Soon badge gone, so the icon is now a clean wa.me
+// share link like the other socials and the strings are removed.)
 
 // EXTRA15 — Messages preview rows: an empty hub shows labelled
 // examples so the buyer/seller profile pictures and company logos
