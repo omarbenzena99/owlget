@@ -61,9 +61,7 @@ Truck,
 User,
 Users,
 Volume2,
-VolumeX,
-Wallet,
-Wrench,
+VolumeX, Wrench,
 X,
 Share2,
 Download,
@@ -74,12 +72,23 @@ import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
 import consoleImg from "./assets/console.webp";
+import featBuyImg from "./assets/feat-buy.webp";
+import featNegotiateImg from "./assets/feat-negotiate.webp";
+import featOwnImg from "./assets/feat-own.webp";
+import featSellImg from "./assets/feat-sell.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
 import ottoLogo from "./assets/logos/otto.svg";
 import ebayLogo from "./assets/logos/ebay.svg";
 import zalandoLogo from "./assets/logos/zalando.svg";
+import kleinanzeigenLogo from "./assets/logos/kleinanzeigen.svg";
+import vintedLogo from "./assets/logos/vinted.svg";
+import depopLogo from "./assets/logos/depop.svg";
+import wallapopLogo from "./assets/logos/wallapop.svg";
+import marktplaatsLogo from "./assets/logos/marktplaats.png";
+import willhabenLogo from "./assets/logos/willhaben.svg";
+import facebookLogo from "./assets/logos/facebook.svg";
 import appStoreBadge from "./assets/app-store-badge.svg";
 import googlePlayBadge from "./assets/google-play-badge.png";
 import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
@@ -3858,28 +3867,33 @@ function StatusBarIcons() {
 // side buttons, Dynamic Island, camera lens and the status bar — is sized
 // in cqw (1% of the phone's own width), so the whole phone scales
 // proportionally at any size and the Dynamic Island is always a correctly
-// proportioned, centred black pill sitting inside the screen.
+// proportioned, centred black pill sitting inside the screen. The button
+// layout matches the real Pro Max hardware: Action button + volume up /
+// volume down on the left edge, side button + the flush Camera Control
+// below it on the right edge.
 function IPhoneFrame({ children }: { children: ReactNode }) {
   return (
     <div className="relative w-full [container-type:inline-size]">
       <div
-        className="relative rounded-[18.5cqw] p-[1.2cqw] shadow-[0_35px_70px_rgba(0,0,0,0.5)]"
+        className="relative rounded-[18.5cqw] p-[1.1cqw] shadow-[0_35px_70px_rgba(0,0,0,0.5)]"
         style={{ backgroundImage: "linear-gradient(150deg,#636369,#17171a 35%,#45454c 75%,#0c0c0e)" }}
       >
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[36cqw] h-[11cqw] w-[1.2cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[52cqw] h-[19cqw] w-[1.2cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[74cqw] h-[19cqw] w-[1.2cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -right-[0.8cqw] top-[60cqw] h-[30cqw] w-[1.2cqw] rounded-r-md bg-[#55555c]" />
-        <div className="rounded-[17.3cqw] bg-black p-[2.8cqw]">
-          <div className="relative overflow-hidden rounded-[14.5cqw] bg-white text-[#171321]">
-            <div aria-hidden className="absolute left-1/2 top-[3.4cqw] z-20 flex h-[8.2cqw] w-[36cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[3cqw]">
+        <div aria-hidden className="absolute -left-[0.8cqw] top-[30cqw] h-[9cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
+        <div aria-hidden className="absolute -left-[0.8cqw] top-[45cqw] h-[15cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
+        <div aria-hidden className="absolute -left-[0.8cqw] top-[63cqw] h-[15cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
+        <div aria-hidden className="absolute -right-[0.8cqw] top-[46cqw] h-[24cqw] w-[1.1cqw] rounded-r-md bg-[#55555c]" />
+        <div aria-hidden className="absolute -right-[0.6cqw] top-[94cqw] h-[17cqw] w-[0.8cqw] rounded-r-md bg-[#3a3a40]" />
+        <div className="rounded-[17.4cqw] bg-black p-[2.2cqw]">
+          <div className="relative flex flex-col overflow-hidden rounded-[15.2cqw] bg-white text-[#171321]" style={{ aspectRatio: "1320 / 2868" }}>
+            <div aria-hidden className="absolute left-1/2 top-[3cqw] z-20 flex h-[7.6cqw] w-[33cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.8cqw]">
               <span className="block h-[2.6cqw] w-[2.6cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
             </div>
+            <div aria-hidden className="pointer-events-none absolute inset-0 z-30 bg-gradient-to-br from-white/10 via-transparent to-transparent" />
             <div className="relative z-10 flex items-center justify-between pl-[11cqw] pr-[9cqw] pt-[4.6cqw] text-[4.6cqw] font-bold leading-none text-black">
               <span>9:41</span>
               <StatusBarIcons />
             </div>
-            {children}
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col">{children}</div>
           </div>
         </div>
       </div>
@@ -3887,61 +3901,82 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
   );
 }
 
+// The hero phone: a true iPhone Pro Max silhouette, standing fully
+// upright inside its lime panel — no tilt, no crop. The panel is a
+// padded box that completely contains the handset (frame, side
+// buttons and shadow included), the screen carries the real
+// 1320×2868 Pro Max aspect ratio, and every element of the screen
+// UI is sized in cqw (percent of the phone's own width), so the
+// whole device scales like one rigid object at any size instead of
+// a squat box of fixed-pixel content.
 function PhoneMockup({ savedCents }: { savedCents: number | null }) {
   return (
-    <div className="relative mx-auto w-[196px] max-w-[64vw] shrink-0 px-1 py-2 sm:w-[248px] sm:max-w-none md:w-[264px] lg:w-[330px] xl:w-[360px]">
-      <div aria-hidden className="absolute -inset-3 sm:-inset-6">
-        <div className="h-full w-full rounded-[56px] bg-[#cdf463] rotate-6 sm:rounded-[70px]" />
-      </div>
-      <div className="relative">
-        <div className="rotate-[5deg]">
+    <figure className="relative mx-auto w-[252px] max-w-[80vw] shrink-0 sm:w-[276px] lg:w-[292px]">
+      <div className="relative rounded-[46px] bg-[#cdf463] px-4 pb-5 pt-4 shadow-[var(--shadow-card)] ring-1 ring-black/10 sm:rounded-[52px] sm:px-5 sm:pb-6 sm:pt-5">
         <IPhoneFrame>
-          <div className="px-3 pb-3 pt-2.5 sm:px-4 sm:pb-4 sm:pt-3">
+          <div className="flex min-h-0 flex-1 flex-col px-[6cqw] pb-[4cqw] pt-[3.5cqw]">
             <div className="flex items-center justify-between">
-              <p className="owlget-logo font-display flex items-center gap-1.5 text-[17px] tracking-tight sm:text-[21px]"><OwlMark size={18} beak="#b8e62e" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-              <span aria-hidden className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ff9d87] font-display text-[11px] font-black text-black sm:h-7 sm:w-7 sm:text-[12px]">O</span>
+              <p className="owlget-logo font-display flex items-center gap-[1.8cqw] text-[6.4cqw] tracking-tight">
+                <span className="block h-[7cqw] w-[7cqw] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
+                <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
+              </p>
+              <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[#ff9d87] font-display text-[4.2cqw] font-black text-black">O</span>
             </div>
-            <p className="font-display mt-2.5 text-[16px] font-extrabold leading-tight sm:mt-3 sm:text-[19px]">{t("home.greeting")}</p>
-            <div className="mt-2.5 rounded-[18px] bg-[#e3d7ff] p-3 sm:mt-3 sm:rounded-[20px] sm:p-3.5">
-              <p className="text-[12px] font-semibold sm:text-[13px]">{t("hero.youSaved")}</p>
-              <p className="font-display text-[21px] font-black leading-none sm:text-[26px]">
+            <p className="font-display mt-[4.5cqw] text-[5.9cqw] font-extrabold leading-[1.12]">{t("home.greeting")}</p>
+            <div className="mt-[4cqw] rounded-[5.5cqw] bg-[#e3d7ff] p-[4.5cqw]">
+              <p className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</p>
+              <p className="font-display mt-[1cqw] text-[9.2cqw] font-black leading-none">
                 <CountUpMoney cents={savedCents} />
               </p>
-              <p className="text-[12px] sm:text-[13px]">{t("hero.savedMonth")}</p>
+              <p className="mt-[1.2cqw] text-[3.9cqw]">{t("hero.savedMonth")}</p>
             </div>
-            <div className="mt-2.5 flex items-center gap-2 sm:mt-3">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#e8f0fe] text-[12px] sm:h-7 sm:w-7 sm:text-[13px]" aria-hidden>↘</span>
+            <div className="mt-[5cqw] flex items-center gap-[2.8cqw]">
+              <img src={espressoImg} alt="" className="h-[11.5cqw] w-[11.5cqw] shrink-0 rounded-[3.2cqw] object-cover" />
               <div className="min-w-0 flex-1">
-                <p className="text-[12px] font-bold leading-tight sm:text-[13px]">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[11px] text-black/60 sm:text-[12px]">{t("home.coffee")} · {fmt(44900)}</p>
+                <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
+                <p className="truncate text-[3.8cqw] text-black/60">{t("home.coffee")} · {fmt(44900)}</p>
               </div>
-              <span className="rounded-full bg-[#ffe3e0] px-1.5 py-0.5 text-[11px] font-bold text-[#c93a22] sm:px-2 sm:text-[12px]">-18%</span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-black/40" aria-hidden />
+              <span className="shrink-0 rounded-full bg-[#ffe3e0] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[#c93a22]">-18%</span>
+              <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-black/40" aria-hidden />
             </div>
-            <div className="mt-2.5 border-t border-black/5 pt-2.5 sm:mt-3 sm:pt-3">
-              <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-black/40 sm:text-[10px]">{t("hero.trackedForYou")}</p>
-              <div className="mt-2 flex items-center justify-between gap-2 text-[11px] sm:text-[12px]">
-                <span className="truncate font-semibold">{t("prod.headphones")}</span>
-                <span className="shrink-0 font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
+            <div className="mt-[5cqw] border-t border-black/5 pt-[4cqw]">
+              <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-black/40">{t("hero.trackedForYou")}</p>
+              <div className="mt-[2.8cqw] flex items-center gap-[2.8cqw]">
+                <img src={headphonesImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <span className="min-w-0 flex-1 truncate text-[4cqw] font-semibold">{t("prod.headphones")}</span>
+                <span className="shrink-0 text-[4cqw] font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-[12px]">
-                <span className="truncate font-semibold">{t("prod.espresso")}</span>
-                <span className="shrink-0 font-bold">{fmt(44900)} <span className="text-[#c93a22]">−18%</span></span>
+              <div className="mt-[2.8cqw] flex items-center gap-[2.8cqw]">
+                <img src={laptopImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <span className="min-w-0 flex-1 truncate text-[4cqw] font-semibold">{t("prod.laptop")}</span>
+                <span className="shrink-0 text-[4cqw] font-bold">{fmt(119900)} <span className="text-[#c93a22]">−10%</span></span>
               </div>
             </div>
-            <div aria-hidden className="mt-3 flex items-center justify-around border-t border-black/5 pt-2 text-black/30 sm:mt-4 sm:pt-2.5">
-              <Home className="h-[18px] w-[18px] text-black sm:h-5 sm:w-5" />
-              <Tag className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-              <MessagesSquare className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
-              <LibraryBig className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+            <div className="mt-[5cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[#f2f8d8] p-[3.8cqw]">
+              <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><MessagesSquare className="h-[4.8cqw] w-[4.8cqw]" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[4.1cqw] font-bold leading-tight">{t("pillar.negotiate")}</p>
+                <p className="truncate text-[3.8cqw] text-black/60">{t("prod.headphones")} · {fmt(21200)}</p>
+              </div>
+              <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
+            </div>
+            <div className="flex-1" />
+            <div aria-hidden className="mt-[4cqw] border-t border-black/5 pt-[3.2cqw]">
+              <div className="flex items-center justify-around text-black/30">
+                <Home className="h-[6.2cqw] w-[6.2cqw] text-black" />
+                <Tag className="h-[6.2cqw] w-[6.2cqw]" />
+                <MessagesSquare className="h-[6.2cqw] w-[6.2cqw]" />
+                <LibraryBig className="h-[6.2cqw] w-[6.2cqw]" />
+                <User className="h-[6.2cqw] w-[6.2cqw]" />
+              </div>
+              <span className="mx-auto mt-[3cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-black/85" />
             </div>
           </div>
         </IPhoneFrame>
-        </div>
+        <span className="absolute -top-3 right-5 z-10 rounded-2xl bg-[#ff8fb2] px-3 py-1.5 font-display text-[20px] font-black text-black shadow-lg">-18%</span>
       </div>
-      <span className="absolute -right-2 -top-2 z-10 rotate-6 rounded-2xl bg-[#ff8fb2] px-2.5 py-1 font-display text-[17px] font-black text-black shadow-lg sm:-right-4 sm:-top-3 sm:px-3 sm:py-1.5 sm:text-[22px]">-18%</span>
-      <p className="relative mt-3 text-center text-[11px] font-bold uppercase tracking-wider text-[var(--hero-sub)]">{t("home.exampleShort", { date: fmtDate("2026-12-09") })}</p>
-    </div>
+      <figcaption className="mt-3 text-center text-[11px] font-bold uppercase tracking-wider text-[var(--hero-sub)]">{t("home.exampleShort", { date: fmtDate("2026-12-09") })}</figcaption>
+    </figure>
   );
 }
 
@@ -4511,15 +4546,16 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const [tourOpen, setTourOpen] = useState(false);
 
-  // Homepage features = exactly Owlget's best: cheaper compare,
-  // marketplace negotiation, owning with warranty/manual, and
-  // selling everywhere. Tracking/protection live inside those
-  // flows — they don't get their own cards any more.
+  // Homepage features = exactly Owlget's four pillars, in Omar's
+  // own words (the pillar.* strings), each with a real photo of a
+  // real person doing that thing — no product cut-outs, no filler.
+  // Tracking/protection live inside those flows — they don't get
+  // their own cards any more.
   const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab; wide?: boolean; img: string; altKey: string }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "deals", img: headphonesImg, altKey: "prod.headphonesAlt" },
-    { title: t("feat.negotiate.t"), copy: t("feat.negotiate.c"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "messages", img: sneakersImg, altKey: "prod.sneakersAlt" },
-    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-7 w-7" aria-hidden />, tab: "library", img: laptopImg, altKey: "prod.laptopAlt" },
-    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "sell", img: consoleImg, altKey: "prod.consoleAlt" },
+    { title: t("pillar.buy"), copy: t("pillar.buySub"), bg: "bg-[#fdeeda] text-[#171321]", icon: <Search className="h-7 w-7" aria-hidden />, tab: "deals", img: featBuyImg, altKey: "feat.buyAlt" },
+    { title: t("pillar.negotiate"), copy: t("pillar.negotiateSub"), bg: "bg-[#ffd9e8] text-[#171321]", icon: <MessagesSquare className="h-7 w-7" aria-hidden />, tab: "messages", img: featNegotiateImg, altKey: "feat.negAlt" },
+    { title: t("pillar.own"), copy: t("pillar.ownSub"), bg: "bg-[#d3ecff] text-[#171321]", icon: <LibraryBig className="h-7 w-7" aria-hidden />, tab: "library", img: featOwnImg, altKey: "feat.ownAlt" },
+    { title: t("pillar.sell"), copy: t("pillar.sellSub"), bg: "bg-[#ffb3c7] text-[#171321]", icon: <Tag className="h-7 w-7" aria-hidden />, tab: "sell", img: featSellImg, altKey: "feat.sellAlt" },
   ];
 
   return (
@@ -7898,6 +7934,62 @@ const HUB_KIND_STYLE: Record<string, { bg: string; fg: string; label: string }> 
   seller: { bg: "bg-gradient-to-br from-[#ff9d87] to-[#e1435f]", fg: "text-white", label: "€" },
 };
 
+// ------------------------------------------------ Company logos (Messages)
+// Every company conversation in Messages — a retailer Owlget is
+// negotiating with, or a marketplace one of the user's listings is
+// sold on — carries that company's genuine logo: the same Wikimedia
+// Commons artwork as the homepage retailer strip, plus the
+// marketplace marks in ./assets/logos (see DATA-PLAN.md). The logo
+// sits on a clean white tile in the avatar slot (the company's
+// profile picture) and as a small white chip under the product name
+// in the open conversation. Unknown companies keep the letter avatar.
+const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
+  { name: "Amazon", src: amazonLogo, match: /amazon/ },
+  { name: "MediaMarkt", src: mediamarktLogo, match: /media\s?markt/ },
+  { name: "Saturn", src: saturnLogo, match: /saturn/ },
+  { name: "OTTO", src: ottoLogo, match: /\botto\b/ },
+  { name: "eBay", src: ebayLogo, match: /ebay/ },
+  { name: "Zalando", src: zalandoLogo, match: /zalando/ },
+  { name: "Kleinanzeigen", src: kleinanzeigenLogo, match: /kleinanzeigen/ },
+  { name: "Vinted", src: vintedLogo, match: /vinted/ },
+  { name: "Facebook Marketplace", src: facebookLogo, match: /facebook|marketplace/ },
+  { name: "Depop", src: depopLogo, match: /depop/ },
+  { name: "Wallapop", src: wallapopLogo, match: /wallapop/ },
+  { name: "Marktplaats", src: marktplaatsLogo, match: /marktplaats/ },
+  { name: "willhaben", src: willhabenLogo, match: /willhaben/ },
+];
+
+function companyLogo(name: string | null | undefined): { name: string; src: string } | null {
+  if (!name) return null;
+  const hit = COMPANY_LOGOS.find((c) => c.match.test(name));
+  return hit ? { name: hit.name, src: hit.src } : null;
+}
+
+// The company's profile picture: its real logo, contained on a white
+// rounded tile so every brand mark stays readable on the dark glass.
+function CompanyAvatar({ name, size = 44 }: { name: string | null | undefined; size?: number }) {
+  const logo = companyLogo(name);
+  if (!logo) return null;
+  return (
+    <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] bg-white shadow-md ring-1 ring-white/25" style={{ width: size, height: size }} aria-hidden>
+      <img src={logo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" />
+    </span>
+  );
+}
+
+// The small company logo shown under a product name: white pill with
+// the real wordmark and the company name.
+function CompanyChip({ name }: { name: string | null | undefined }) {
+  const logo = companyLogo(name);
+  if (!logo) return null;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white py-1 pe-2.5 ps-2 shadow-sm ring-1 ring-black/5">
+      <img src={logo.src} alt="" className="h-3.5 w-auto max-w-16 shrink-0 object-contain" aria-hidden />
+      <span className="truncate text-[11px] font-black text-[#171321]">{logo.name}</span>
+    </span>
+  );
+}
+
 // Sidebar timestamp: clock time today, short date before that.
 function hubTime(iso: string | null): string {
   if (!iso) return "";
@@ -7916,6 +8008,14 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const [rail, setRail] = useState<"all" | "seller" | "neg" | "channels" | "dm">("all");
   const threads = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}), refetchInterval: 5000 });
   const negs = useQuery({ queryKey: ["negotiations"], queryFn: () => api.listNegotiations({}) });
+  // Seller threads belong to a listing; the listing's marketplaces
+  // give the thread its company logos (avatar tile + name chips).
+  const listings = useQuery({ queryKey: ["listings"], queryFn: () => api.listListings({}) });
+  const platformsByListing = new Map<number, string[]>();
+  for (const l of listings.data?.listings ?? []) {
+    const live = l.channels.filter((c) => c.status !== "not_listed").map((c) => platformName(c.platform));
+    platformsByListing.set(l.id, live.length > 0 ? live : l.channels.map((c) => platformName(c.platform)));
+  }
   const [roomTitle, setRoomTitle] = useState("");
   const [roomKind, setRoomKind] = useState<"buyer" | "group" | "household" | "community" | "dm">("buyer");
   const create = useMutation({
@@ -7973,12 +8073,18 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
     const active = sel?.kind === "room" && sel.id === th.id;
     const unread = th.unreadCount > 0;
     const preview = th.lastText ?? (th.kind === "seller" ? (th.productName ?? t("msg.sellerInbox")) : t(`hub.kind.${th.kind}`));
+    // A seller thread wears its marketplace's logo as its profile
+    // picture (first live channel of the listing it belongs to).
+    const sellerPlatforms = th.kind === "seller" && th.listingId != null ? (platformsByListing.get(th.listingId) ?? []) : [];
+    const sellerLogoName = sellerPlatforms.find((p) => companyLogo(p)) ?? null;
     return (
       <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
         <span className="relative shrink-0">
-          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
-            {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
-          </span>
+          {sellerLogoName ? <CompanyAvatar name={sellerLogoName} /> : (
+            <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
+              {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
+            </span>
+          )}
           <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1220] ${th.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
@@ -8043,7 +8149,9 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
             return (
               <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer} · ${dealTitle(n.productName)}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
                 <span className="relative shrink-0">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+                  {companyLogo(n.retailer) ? <CompanyAvatar name={n.retailer} /> : (
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+                  )}
                   <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -8139,10 +8247,15 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
         <div className="mt-3 grid min-w-0 gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <span className="relative shrink-0">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+              {companyLogo(n.retailer) ? <CompanyAvatar name={n.retailer} /> : (
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+              )}
               <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
             </span>
-            <h3 className="font-display min-w-0 flex-1 truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {dealTitle(n.productName)}</h3>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {dealTitle(n.productName)}</h3>
+              {companyLogo(n.retailer) && <span className="mt-1.5 block"><CompanyChip name={n.retailer} /></span>}
+            </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"><span className="h-2 w-2 rounded-full bg-[#f5b04c]" aria-hidden /> {t("msg.external")}</span>
           </div>
           <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: n.status })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
@@ -8196,6 +8309,18 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
   const msgs = useQuery({ queryKey: ["thread-msgs", threadId], queryFn: () => api.listThreadMessages({ threadId }), refetchInterval: 4000 });
   const threads = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}) });
   const thread = threads.data?.threads.find((x) => x.id === threadId);
+  // A seller thread wears the logos of the marketplaces its listing
+  // is on: logo tile as the profile picture, small chips under the
+  // product name.
+  const listings = useQuery({ queryKey: ["listings"], queryFn: () => api.listListings({}) });
+  const threadPlatforms = (() => {
+    if (thread?.kind !== "seller" || thread.listingId == null) return [] as string[];
+    const l = listings.data?.listings.find((x) => x.id === thread.listingId);
+    if (!l) return [] as string[];
+    const live = l.channels.filter((c) => c.status !== "not_listed").map((c) => platformName(c.platform));
+    return live.length > 0 ? live : l.channels.map((c) => platformName(c.platform));
+  })();
+  const threadLogo = threadPlatforms.map((p) => companyLogo(p)).find((x) => x) ?? null;
   const [text, setText] = useState("");
   const [amount, setAmount] = useState("");
   const [theirPrice, setTheirPrice] = useState("");
@@ -8263,9 +8388,11 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       messageRows.push(
         <div key={m.id} className={`msg-in flex max-w-[88%] items-end gap-2 sm:max-w-[78%] ${m.who === "me" ? "ms-auto flex-row-reverse" : ""}`}>
           {m.who !== "me" && (
-            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`} aria-hidden>
-              {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <OwlMark size={18} beak="#171321" />}
-            </span>
+            threadLogo ? <CompanyAvatar name={threadLogo.name} size={36} /> : (
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-[11px] font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`} aria-hidden>
+                {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <OwlMark size={18} beak="#171321" />}
+              </span>
+            )
           )}
           <div className={`flex min-w-0 flex-col ${m.who === "me" ? "items-end" : "items-start"}`}>
             <p className="mb-1 flex items-baseline gap-2 px-1 text-[11px] font-semibold tabular-nums text-[var(--dim)]">
@@ -8313,19 +8440,30 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 bg-white/[0.03] px-4 py-3.5 sm:px-5">
         <button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("hub.back")}</button>
         <span className="relative shrink-0">
-          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
-            {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
-          </span>
+          {threadLogo ? <CompanyAvatar name={threadLogo.name} /> : (
+            <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
+              {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
+            </span>
+          )}
           <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1332] ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="font-display truncate text-lg font-extrabold leading-tight text-[var(--text)]">{thread?.title ?? ""}</h3>
           <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--dim)]"><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />{thread?.kind === "seller" ? t("msg.external") : thread ? `${t(`hub.kind.${thread.kind}`)} · ${t("msg.online")}` : ""}</p>
+          {threadPlatforms.length > 0 && (
+            <span className="mt-1.5 flex flex-wrap gap-1.5">
+              {threadPlatforms.map((p) => <CompanyChip key={p} name={p} />)}
+            </span>
+          )}
         </div>
         <div className="-space-x-2 hidden sm:flex" aria-label={t("msg.members")}>
           <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#c8f169] to-[#7cb518] text-[#20300a] ring-2 ring-[#1d1332]" aria-hidden><OwlMark size={16} beak="#171321" /></span>
           <span className="font-display flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#67c7ff] to-[#2563eb] text-[11px] font-black text-white ring-2 ring-[#1d1332]" aria-hidden>{t("msg.you").charAt(0).toUpperCase()}</span>
-          {thread?.kind === "seller" && <span className="font-display flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-[11px] font-black text-white ring-2 ring-[#1d1332]" aria-hidden>{thread.title.charAt(0).toUpperCase()}</span>}
+          {thread?.kind === "seller" && (threadLogo ? (
+            <span className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-white ring-2 ring-[#1d1332]" aria-hidden><img src={threadLogo.src} alt="" className="max-h-[62%] w-auto max-w-[84%] object-contain" /></span>
+          ) : (
+            <span className="font-display flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-[11px] font-black text-white ring-2 ring-[#1d1332]" aria-hidden>{thread.title.charAt(0).toUpperCase()}</span>
+          ))}
         </div>
         <button type="button" className={btnGhost} onClick={() => flags.mutate({ reported: true })}>{t("hub.report")}</button>
         <button type="button" className={btnGhost} onClick={() => flags.mutate({ blocked: !blocked })}>{blocked ? t("hub.unblock") : t("hub.block")}</button>
