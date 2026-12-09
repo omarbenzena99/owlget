@@ -16,5 +16,24 @@
     <div
       data-generated-space-root=""
     ></div>
+    <script>
+      // Boot watchdog: if the app bundle fails to load or throws before
+      // React mounts (flaky network, a stale cached page pointing at a
+      // bundle that no longer exists), the root stays empty and the
+      // page looks dead — nothing to click, nothing responds. If the
+      // root is still empty after 6 seconds, say so in plain language
+      // and offer a reload instead of silence. Once the app mounts it
+      // fills the root and this never fires.
+      setTimeout(function () {
+        var root = document.querySelector("[data-generated-space-root]");
+        if (root && root.children.length === 0) {
+          root.innerHTML =
+            '<div style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#150e18;color:#fff8f1;font-family:system-ui,sans-serif;padding:24px;text-align:center">' +
+            '<p style="font-size:20px;font-weight:800;margin:0">Owlget didn&rsquo;t load properly</p>' +
+            '<p style="opacity:.75;margin:0;max-width:320px">The connection hiccuped while loading the app. Nothing is lost &mdash; your lists and items are saved on this device. Tap below to try again.</p>' +
+            '<button onclick="location.reload()" style="background:#cdf463;color:#171321;border:0;border-radius:999px;padding:14px 28px;font-size:16px;font-weight:800;cursor:pointer">Tap to reload</button></div>';
+        }
+      }, 6000);
+    </script>
   </body>
 </html>
