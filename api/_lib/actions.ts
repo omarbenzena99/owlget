@@ -68,6 +68,10 @@ const offerSchema = z.object({
   trustLabel: z.string().optional(),
   trustReasons: z.array(z.string()).optional(),
   isRisky: z.boolean().optional(),
+  // Set when the price came from the retailer's own official API
+  // (eBay Browse / Amazon Product Advertising) instead of web search:
+  // the display name of that API, e.g. "eBay API". Null otherwise.
+  apiSource: z.string().nullable().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -1705,6 +1709,291 @@ async function gatherEvidence(
   return out;
 }
 
+// =====================================================================
+// Retailer APIs — official price feeds (eBay Browse, Amazon PA-API).
+//
+// When the owner connects a retailer's own API, deal searches query it
+// DIRECTLY: prices, delivery costs and (on eBay) seller ratings come
+// from the retailer's systems, never from scraping or parsing. API
+// offers join the same dedupe / sanity / trust pipeline as web offers
+// and are badged with `apiSource`. Credentials live server-side in
+// settings (eBay reuses the developer app stored for the seller OAuth
+// flow, `mp_cred_ebay`; Amazon uses `mp_cred_amazon_paapi`) and are
+// never returned to the client. OTTO and MediaMarkt/Saturn publish no
+// public price API (partner-gated), so they stay on web search — the
+// connections UI says so plainly. Every failure here is silent: web
+// evidence still applies, nothing is invented.
+// =====================================================================
+type ApiOffer = {
+  retailer: string;
+  title: string;
+  priceCents: number;
+  url: string | null;
+  deliveryCents: number | null;
+  apiSource: string;
+  sellerName: string | null;
+  sellerRatingPct: number | null;
+  sellerReviews: number | null;
+};
+
+type EbayCreds = { clientId: string; clientSecret: string; ruName: string };
+async function ebayCreds(ctx: Ctx): Promise<EbayCreds | null> {
+  const raw = await getSettingValue(ctx, "mp_cred_ebay");
+  if (!raw) return null;
+  try {
+    const c = JSON.parse(raw) as Partial<EbayCreds>;
+    if (c.clientId && c.clientSecret && c.ruName) return { clientId: c.clientId, clientSecret: c.clientSecret, ruName: c.ruName };
+  } catch { /* malformed */ }
+  return null;
+}
+
+// Application (client-credentials) token for the Buy APIs — the Browse
+// price search needs no user consent, just the developer app itself.
+// Cached in memory until shortly before expiry.
+let ebayAppTokenCache: { token: string; expiresAt: number } | null = null;
+type EbayTokenResult = { token: string } | { error: "no_creds" } | { error: "rejected"; status: number } | { error: "network" };
+async function ebayAppToken(ctx: Ctx, force = false): Promise<EbayTokenResult> {
+  const creds = await ebayCreds(ctx);
+  if (!creds) return { error: "no_creds" };
+  if (!force && ebayAppTokenCache && ebayAppTokenCache.expiresAt > Date.now() + 60_000) return { token: ebayAppTokenCache.token };
+  const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString("base64");
+  let lastStatus = 0;
+  for (const scope of ["https://api.ebay.com/oauth/api_scope/buy.browse", "https://api.ebay.com/oauth/api_scope"]) {
+    try {
+      const res = await fetch("https://api.ebay.com/identity/v1/oauth2/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: `Basic ${basic}` },
+        body: new URLSearchParams({ grant_type: "client_credentials", scope }).toString(),
+      });
+      lastStatus = res.status;
+      if (!res.ok) continue;
+      const data = (await res.json()) as { access_token?: string; expires_in?: number };
+      if (!data.access_token) continue;
+      ebayAppTokenCache = { token: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 7200) * 1000 };
+      return { token: data.access_token };
+    } catch {
+      return { error: "network" };
+    }
+  }
+  return { error: "rejected", status: lastStatus };
+}
+
+const EBAY_MARKETPLACES: Record<string, { id: string; lang: string }> = {
+  DE: { id: "EBAY_DE", lang: "de-DE" },
+  AT: { id: "EBAY_AT", lang: "de-AT" },
+  CH: { id: "EBAY_CH", lang: "de-CH" },
+  GB: { id: "EBAY_GB", lang: "en-GB" },
+  IE: { id: "EBAY_GB", lang: "en-IE" },
+  US: { id: "EBAY_US", lang: "en-US" },
+  FR: { id: "EBAY_FR", lang: "fr-FR" },
+  ES: { id: "EBAY_ES", lang: "es-ES" },
+  IT: { id: "EBAY_IT", lang: "it-IT" },
+  NL: { id: "EBAY_NL", lang: "nl-NL" },
+  PL: { id: "EBAY_PL", lang: "pl-PL" },
+  BE: { id: "EBAY_BE", lang: "nl-BE" },
+};
+
+type EbayItemSummary = {
+  title?: string;
+  itemWebUrl?: string;
+  condition?: string;
+  price?: { value?: string; currency?: string };
+  shippingOptions?: { shippingCost?: { value?: string; currency?: string } }[];
+  seller?: { username?: string; feedbackPercentage?: string; feedbackScore?: number };
+};
+type EbayBrowseResult = { items: ApiOffer[] } | { error: "no_token" | "http" | "network"; status?: number };
+async function ebayBrowseSearchRaw(ctx: Ctx, product: string, country: string): Promise<EbayBrowseResult> {
+  const tok = await ebayAppToken(ctx);
+  if ("error" in tok) return { error: "no_token" };
+  const mkt = EBAY_MARKETPLACES[country.trim().toUpperCase()] ?? EBAY_MARKETPLACES.DE!;
+  const params = new URLSearchParams({ q: product, limit: "8", filter: "buyingOptions:{FIXED_PRICE}" });
+  let res: Response;
+  try {
+    res = await fetch(`https://api.ebay.com/buy/browse/v1/item_summary/search?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${tok.token}`, "X-EBAY-C-MARKETPLACE-ID": mkt.id, "Accept-Language": mkt.lang, Accept: "application/json" },
+    });
+  } catch {
+    return { error: "network" };
+  }
+  if (!res.ok) return { error: "http", status: res.status };
+  const data = (await res.json()) as { itemSummaries?: EbayItemSummary[] };
+  const out: ApiOffer[] = [];
+  for (const it of data.itemSummaries ?? []) {
+    if (!it.price || it.price.currency !== "EUR" || it.price.value == null) continue;
+    const cents = Math.round(Number(it.price.value) * 100);
+    if (!Number.isFinite(cents) || cents < 1500) continue;
+    const title = (it.title ?? "").trim();
+    const url = it.itemWebUrl ?? null;
+    if (!title || !url) continue;
+    // New items only: used/refurbished stock is never dressed up as a
+    // normal offer (same honesty rule as the web pipeline).
+    if (it.condition && !/^new/i.test(it.condition)) continue;
+    if (!offerRelevant(title, url, "", product)) continue;
+    let delivery: number | null = null;
+    for (const so of it.shippingOptions ?? []) {
+      const c = so.shippingCost;
+      if (c && c.currency === "EUR" && c.value != null) {
+        const v = Math.round(Number(c.value) * 100);
+        if (Number.isFinite(v) && v >= 0) delivery = delivery == null ? v : Math.min(delivery, v);
+      }
+    }
+    const pct = it.seller?.feedbackPercentage ? Number(it.seller.feedbackPercentage) : NaN;
+    out.push({
+      retailer: "eBay",
+      title,
+      priceCents: cents,
+      url,
+      deliveryCents: delivery,
+      apiSource: "eBay API",
+      sellerName: it.seller?.username ?? null,
+      sellerRatingPct: Number.isFinite(pct) ? pct : null,
+      sellerReviews: typeof it.seller?.feedbackScore === "number" ? it.seller.feedbackScore : null,
+    });
+  }
+  return { items: out.slice(0, 4) };
+}
+
+async function ebayBrowseOffers(ctx: Ctx, product: string, country: string): Promise<ApiOffer[]> {
+  const r = await ebayBrowseSearchRaw(ctx, product, country);
+  return "items" in r ? r.items : [];
+}
+
+// ---- Amazon Product Advertising API 5.0 (SigV4-signed) ----
+type AmazonPaapiCreds = { accessKey: string; secretKey: string; partnerTag: string; marketplace: string };
+const AMAZON_PAAPI_MARKETS: Record<string, { host: string; region: string }> = {
+  "www.amazon.de": { host: "webservices.amazon.de", region: "eu-west-1" },
+  "www.amazon.co.uk": { host: "webservices.amazon.co.uk", region: "eu-west-1" },
+  "www.amazon.com": { host: "webservices.amazon.com", region: "us-east-1" },
+  "www.amazon.fr": { host: "webservices.amazon.fr", region: "eu-west-1" },
+  "www.amazon.es": { host: "webservices.amazon.es", region: "eu-west-1" },
+  "www.amazon.it": { host: "webservices.amazon.it", region: "eu-west-1" },
+  "www.amazon.nl": { host: "webservices.amazon.nl", region: "eu-west-1" },
+  "www.amazon.pl": { host: "webservices.amazon.pl", region: "eu-west-1" },
+};
+async function amazonPaapiCreds(ctx: Ctx): Promise<AmazonPaapiCreds | null> {
+  const raw = await getSettingValue(ctx, "mp_cred_amazon_paapi");
+  if (!raw) return null;
+  try {
+    const c = JSON.parse(raw) as Partial<AmazonPaapiCreds>;
+    if (c.accessKey && c.secretKey && c.partnerTag && c.marketplace && AMAZON_PAAPI_MARKETS[c.marketplace]) {
+      return { accessKey: c.accessKey, secretKey: c.secretKey, partnerTag: c.partnerTag, marketplace: c.marketplace };
+    }
+  } catch { /* malformed */ }
+  return null;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function hmacSha256Bytes(key: Uint8Array, text: string): Promise<Uint8Array> {
+  const k = await crypto.subtle.importKey("raw", key.buffer as ArrayBuffer, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text));
+  return new Uint8Array(sig);
+}
+
+type PaapiItem = { title: string; url: string | null; priceCents: number; freeShipping: boolean };
+type PaapiResult = { items: PaapiItem[] } | { error: string };
+async function amazonPaapiSearch(creds: AmazonPaapiCreds, keywords: string, count: number): Promise<PaapiResult> {
+  const market = AMAZON_PAAPI_MARKETS[creds.marketplace];
+  if (!market) return { error: "Unknown Amazon marketplace." };
+  const payload = JSON.stringify({
+    Keywords: keywords,
+    SearchIndex: "All",
+    ItemCount: count,
+    PartnerTag: creds.partnerTag,
+    PartnerType: "Associates",
+    Marketplace: creds.marketplace,
+    Condition: "New",
+    Resources: ["ItemInfo.Title", "Offers.Listings.Price", "Offers.Listings.DeliveryInfo.IsFreeShippingEligible"],
+  });
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const target = "com.amazon.paapi5.v1.ProductAdvertisingAPIv1.SearchItems";
+  const signHeaders: Record<string, string> = {
+    "content-encoding": "amz-1.0",
+    "content-type": "application/json; charset=utf-8",
+    host: market.host,
+    "x-amz-date": amzDate,
+    "x-amz-target": target,
+  };
+  const signedNames = Object.keys(signHeaders).sort();
+  const canonicalHeaders = signedNames.map((k) => `${k}:${signHeaders[k]!.trim()}\n`).join("");
+  const canonicalRequest = ["POST", "/paapi5/searchitems", "", canonicalHeaders, signedNames.join(";"), await sha256Hex(payload)].join("\n");
+  const scope = `${dateStamp}/${market.region}/ProductAdvertisingAPI/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
+  const kDate = await hmacSha256Bytes(new TextEncoder().encode(`AWS4${creds.secretKey}`), dateStamp);
+  const kRegion = await hmacSha256Bytes(kDate, market.region);
+  const kService = await hmacSha256Bytes(kRegion, "ProductAdvertisingAPI");
+  const kSigning = await hmacSha256Bytes(kService, "aws4_request");
+  const signature = bytesToHex(await hmacSha256Bytes(kSigning, stringToSign));
+  let res: Response;
+  try {
+    res = await fetch(`https://${market.host}/paapi5/searchitems`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Encoding": "amz-1.0",
+        "X-Amz-Date": amzDate,
+        "X-Amz-Target": target,
+        Authorization: `AWS4-HMAC-SHA256 Credential=${creds.accessKey}/${scope}, SignedHeaders=${signedNames.join(";")}, Signature=${signature}`,
+      },
+      body: payload,
+    });
+  } catch {
+    return { error: "Could not reach Amazon — check the connection and try again." };
+  }
+  const rawBody = await res.text().catch(() => "");
+  type PaapiResponse = {
+    SearchResult?: { Items?: { DetailPageURL?: string; ItemInfo?: { Title?: { DisplayValue?: string } }; Offers?: { Listings?: { Price?: { Amount?: number; Currency?: string }; DeliveryInfo?: { IsFreeShippingEligible?: boolean } }[] } }[] };
+    Errors?: { Code?: string; Message?: string }[];
+  };
+  let data: PaapiResponse | null = null;
+  try { data = JSON.parse(rawBody) as PaapiResponse; } catch { data = null; }
+  if (!res.ok || !data || (data.Errors && data.Errors.length > 0)) {
+    const e = data?.Errors?.[0];
+    if (e?.Code || e?.Message) return { error: `Amazon answered: ${e.Code ?? "Error"}${e.Message ? ` — ${e.Message}` : ""}`.slice(0, 300) };
+    // Amazon's edge serves a generic HTML "temporarily unavailable"
+    // page (503) to some networks instead of a JSON API error — say
+    // exactly that rather than blaming the credentials.
+    if (res.status === 503) return { error: "Amazon's API endpoint returned its “temporarily unavailable” page (HTTP 503). That is on Amazon's side, not your keys — your credentials are saved; try the test again in a while." };
+    return { error: `Amazon's Product Advertising API did not answer as expected (HTTP ${res.status}).` };
+  }
+  const items: PaapiItem[] = [];
+  for (const it of data.SearchResult?.Items ?? []) {
+    const listing = it.Offers?.Listings?.[0];
+    const price = listing?.Price;
+    if (!price || price.Currency !== "EUR" || typeof price.Amount !== "number") continue;
+    const cents = Math.round(price.Amount * 100);
+    if (!Number.isFinite(cents) || cents < 1500) continue;
+    const title = (it.ItemInfo?.Title?.DisplayValue ?? "").trim();
+    if (!title) continue;
+    items.push({ title, url: it.DetailPageURL ?? null, priceCents: cents, freeShipping: listing?.DeliveryInfo?.IsFreeShippingEligible === true });
+  }
+  return { items };
+}
+
+async function amazonPaapiOffers(ctx: Ctx, product: string): Promise<ApiOffer[]> {
+  const creds = await amazonPaapiCreds(ctx);
+  if (!creds) return [];
+  const r = await amazonPaapiSearch(creds, product, 5);
+  if ("error" in r) return [];
+  return r.items
+    .filter((it) => offerRelevant(it.title, it.url, "", product))
+    .slice(0, 3)
+    .map((it) => ({
+      retailer: "Amazon",
+      title: it.title,
+      priceCents: it.priceCents,
+      url: it.url,
+      deliveryCents: it.freeShipping ? 0 : null,
+      apiSource: "Amazon API",
+      sellerName: null,
+      sellerRatingPct: null,
+      sellerReviews: null,
+    }));
+}
+
 async function searchOffers(
   ctx: Ctx,
   product: string,
@@ -1853,6 +2142,40 @@ async function searchOffers(
     }
   }
 
+  // ---- Pass 3: official retailer APIs (eBay Browse, Amazon PA-API) ----
+  // Prices straight from the retailer's own systems — no scraping, no
+  // parsing. They join the same dedupe/scoring pipeline below; when web
+  // evidence produced a consensus band, a light sanity window around it
+  // still drops wild API outliers (wrong-variant listings).
+  const apiOffers: ApiOffer[] = [];
+  try { apiOffers.push(...(await ebayBrowseOffers(ctx, product, prof.country))); } catch { /* web evidence still applies */ }
+  try { apiOffers.push(...(await amazonPaapiOffers(ctx, product))); } catch { /* web evidence still applies */ }
+  for (const a of apiOffers) {
+    if (pool.length > 0 && (a.priceCents < bandLow * 0.7 || a.priceCents > bandHigh * 1.3)) continue;
+    const noteParts: string[] = [];
+    if (a.deliveryCents === 0) noteParts.push(T.deliveryFree);
+    else if (a.deliveryCents != null) noteParts.push(T.delivery(fmtEur(a.deliveryCents, lang)));
+    noteParts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+    pushCand(
+      {
+        retailer: a.retailer, priceCents: a.priceCents, url: a.url, urlKind: "product" as const, note: noteParts.join(" · "),
+        totalCents: a.priceCents, deliveryCents: a.deliveryCents, score: 0,
+        sellerType: a.retailer === "eBay" ? "marketplace" : "retailer",
+        apiSource: a.apiSource, sellerName: a.sellerName, sellerRatingPct: a.sellerRatingPct, sellerReviews: a.sellerReviews,
+        verifiedFromSource: true,
+      },
+      false,
+    );
+    const cand = cands.get(`${a.retailer.toLowerCase()}|${a.priceCents}|${a.url ?? ""}`);
+    if (cand) {
+      cand.title = a.title;
+      if (a.deliveryCents != null) cand.total = a.priceCents + a.deliveryCents;
+    }
+  }
+  const allSources = [...sources];
+  if (apiOffers.some((a) => a.retailer === "eBay")) allSources.push("eBay API");
+  if (apiOffers.some((a) => a.retailer === "Amazon")) allSources.push("Amazon API");
+
   let candList = [...cands.values()];
   // If any non-niche offers exist, niche results never headline.
   const nonNiche = candList.filter((c) => !c.niche);
@@ -1904,6 +2227,24 @@ async function searchOffers(
       .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
   }
 
+  // API-sourced offers carry facts the web pipeline cannot see (the
+  // retailer's own seller rating, the API source badge); the slimming
+  // maps above keep only display fields, so re-attach them here by key.
+  {
+    const byKey = new Map(candList.map((c) => [`${c.retailer.toLowerCase()}|${c.priceCents}|${c.url ?? ""}`, c]));
+    offers = offers.map((o) => {
+      const c = byKey.get(`${o.retailer.toLowerCase()}|${o.priceCents}|${o.url ?? ""}`);
+      if (!c || (c.apiSource == null && c.sellerName == null)) return o;
+      return {
+        ...o,
+        apiSource: c.apiSource ?? null,
+        sellerName: c.sellerName ?? null,
+        sellerRatingPct: c.sellerRatingPct ?? null,
+        sellerReviews: c.sellerReviews ?? null,
+      };
+    });
+  }
+
   // ---- True-cost enrichment: total incl. delivery (parsed from the
   // retailer's own page text), retailer type, and a transparent score
   // built ONLY from verified facts — delivery, retailer identity and
@@ -1930,9 +2271,15 @@ async function searchOffers(
         if (medianPrice > 0) score += Math.max(-12, Math.min(12, Math.round(((medianPrice - o.priceCents) / medianPrice) * 60)));
         score = Math.max(5, Math.min(99, score));
         const pageText = (o.url ? pageTextByUrl.get(o.url) : undefined) ?? o.note ?? "";
-        const verifiedFromSource = pageText.length > 300;
+        const verifiedFromSource = pageText.length > 300 || o.apiSource != null;
         const inst = parseInstallment(pageText, o.priceCents);
-        const seller = parseSellerInfo(pageText, o.retailer, o.url);
+        const parsedSeller = parseSellerInfo(pageText, o.retailer, o.url);
+        // API offers have no page text to parse: keep the seller facts
+        // the retailer's own API returned (eBay seller rating) instead
+        // of overwriting them with "not verified".
+        const seller = parsedSeller.name == null && parsedSeller.ratingPct == null && o.sellerName != null
+          ? { name: o.sellerName, ratingPct: o.sellerRatingPct ?? null, reviews: o.sellerReviews ?? null, verified: o.sellerVerified ?? false, topRated: o.sellerTopRated ?? false, location: o.sellerLocation ?? null, returnsPolicy: o.returnsPolicy ?? null }
+          : parsedSeller;
         const sc = parseStockCondition(pageText);
         const revM = /(\d[.,]\d)\s*(?:von\s*5|out of\s*5|\/\s*5|sterne|stars)/i.exec(pageText) ?? /(?:rating|bewertung)[^0-9]{0,16}(\d[.,]\d)/i.exec(pageText);
         const revC = /([\d.,\s]{2,12})\s*(?:bewertungen|reviews|ratings)/i.exec(pageText);
@@ -1988,7 +2335,7 @@ async function searchOffers(
       verdict = `${verdict}`;
     }
   } else {
-    const checkedList = sources.length > 0 ? sources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
+    const checkedList = allSources.length > 0 ? allSources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
     verdict = `${T.none(product, checkedList)} ${T.checkedAt(fmtTime(checkedAt, lang))}`;
   }
   // Price-sanity gate: an offer outside its category's plausible band
@@ -2017,7 +2364,7 @@ async function searchOffers(
       verdict = parts.join(" ");
     }
   }
-  return { offers, verdict, checkedAt: checkedAt.toISOString(), sources };
+  return { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
 }
 
 
@@ -5881,6 +6228,7 @@ export const Actions = {
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       await setSettingValue(ctx, "mp_cred_ebay", JSON.stringify({ clientId: args.clientId, clientSecret: args.clientSecret, ruName: args.ruName }));
+      await deleteSettingValue(ctx, "retailer_test_ebay");
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -5895,6 +6243,7 @@ export const Actions = {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       await deleteSettingValue(ctx, "mp_cred_ebay");
       await deleteSettingValue(ctx, "mp_token_ebay");
+      await deleteSettingValue(ctx, "retailer_test_ebay");
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -5949,6 +6298,129 @@ export const Actions = {
       } catch {
         return { ok: false, note: "Could not reach eBay to exchange the code — check the connection and try again." };
       }
+    },
+  }),
+
+  // --------------------------------------------- Retailer price APIs
+  // The official price feeds behind the Connections page's Retailer
+  // APIs section. eBay Browse runs on the same developer app as the
+  // seller OAuth above (credentials in `mp_cred_ebay`); Amazon's
+  // Product Advertising API has its own credential set
+  // (`mp_cred_amazon_paapi`). Secrets are stored server-side only and
+  // never returned — status shows masks and the partner tag (which is
+  // a public tracking id, not a secret). Tests make one tiny real call
+  // and store their outcome under `retailer_test_<id>`.
+  getRetailerApiConnections: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Returns the status of Owlget's official retailer price APIs (eBay Browse on the stored developer app; Amazon Product Advertising API): whether credentials are saved (secrets masked, never returned), the Amazon partner tag/marketplace, and each API's last connection-test result.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      ebay: z.object({ configured: z.boolean(), oauthConnected: z.boolean(), clientIdMasked: z.string().nullable(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
+      amazon: z.object({ configured: z.boolean(), partnerTag: z.string().nullable(), marketplace: z.string().nullable(), accessKeyMasked: z.string().nullable(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
+    }),
+    async handler(ctx) {
+      const readTest = async (id: string): Promise<{ ok: boolean | null; message: string | null }> => {
+        const raw = await getSettingValue(ctx, `retailer_test_${id}`);
+        if (!raw) return { ok: null, message: null };
+        try {
+          const t = JSON.parse(raw) as { ok?: unknown; message?: unknown };
+          return { ok: typeof t.ok === "boolean" ? t.ok : null, message: typeof t.message === "string" ? t.message : null };
+        } catch {
+          return { ok: null, message: null };
+        }
+      };
+      const ebay = await ebayCreds(ctx);
+      const ebayTest = await readTest("ebay");
+      const amazon = await amazonPaapiCreds(ctx);
+      const amazonTest = await readTest("amazon");
+      return {
+        ebay: {
+          configured: ebay != null,
+          oauthConnected: (await getSettingValue(ctx, "mp_token_ebay")) != null,
+          clientIdMasked: ebay ? `••••${ebay.clientId.slice(-4)}` : null,
+          lastTestOk: ebayTest.ok,
+          lastTestMessage: ebayTest.message,
+        },
+        amazon: {
+          configured: amazon != null,
+          partnerTag: amazon?.partnerTag ?? null,
+          marketplace: amazon?.marketplace ?? null,
+          accessKeyMasked: amazon ? `••••${amazon.accessKey.slice(-4)}` : null,
+          lastTestOk: amazonTest.ok,
+          lastTestMessage: amazonTest.message,
+        },
+      };
+    },
+  }),
+
+  saveAmazonPaapiCredentials: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Saves the owner's Amazon Product Advertising API credentials (access key, secret key, partner tag, marketplace) server-side so deal searches can query Amazon directly. Owner-gated; secrets are never returned.",
+    request: z.object({
+      sessionToken: optSessionToken,
+      accessKey: z.string().trim().min(8).max(100),
+      secretKey: z.string().trim().min(8).max(200),
+      partnerTag: z.string().trim().min(2).max(100),
+      marketplace: z.enum(["www.amazon.de", "www.amazon.co.uk", "www.amazon.com", "www.amazon.fr", "www.amazon.es", "www.amazon.it", "www.amazon.nl", "www.amazon.pl"]),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await setSettingValue(ctx, "mp_cred_amazon_paapi", JSON.stringify({ accessKey: args.accessKey, secretKey: args.secretKey, partnerTag: args.partnerTag, marketplace: args.marketplace }));
+      await deleteSettingValue(ctx, "retailer_test_amazon");
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  removeAmazonPaapiCredentials: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes the stored Amazon Product Advertising API credentials; Amazon prices fall back to live web search. Owner-gated.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await deleteSettingValue(ctx, "mp_cred_amazon_paapi");
+      await deleteSettingValue(ctx, "retailer_test_amazon");
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  testRetailerApi: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Tests one connected retailer price API with a tiny real call (eBay: app token + one Browse search; Amazon: one signed Product Advertising search) and reports plain-language success or the retailer's own error. Owner-gated; never returns or logs secrets.",
+    request: z.object({ sessionToken: optSessionToken, retailer: z.enum(["ebay", "amazon"]) }),
+    response: z.object({ ok: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const finish = async (ok: boolean, message: string) => {
+        await setSettingValue(ctx, `retailer_test_${args.retailer}`, JSON.stringify({ ok, message, at: new Date().toISOString() }));
+        ctx.invalidateQueries();
+        return { ok, message };
+      };
+      if (args.retailer === "ebay") {
+        const creds = await ebayCreds(ctx);
+        if (!creds) return finish(false, "Add your eBay developer app credentials first — they power both the seller connection and the Browse price API.");
+        const tok = await ebayAppToken(ctx, true);
+        if ("error" in tok) {
+          if (tok.error === "rejected") return finish(false, `eBay rejected the app credentials (HTTP ${tok.status}). Check the App ID (Client ID) and Cert ID (Client Secret) of your production keyset in the eBay developer portal.`);
+          if (tok.error === "network") return finish(false, "Could not reach eBay — check the connection and try again.");
+          return finish(false, "Add your eBay developer app credentials first.");
+        }
+        const prof = await profileLocale(ctx);
+        const r = await ebayBrowseSearchRaw(ctx, "headphones", prof.country);
+        if ("error" in r) {
+          if (r.error === "http") return finish(false, `eBay accepted the app but the Browse search failed (HTTP ${r.status ?? "?"}). Your keyset may not have Buy API access yet — check it in the eBay developer portal.`);
+          return finish(false, "Could not reach eBay's Browse API — try again in a minute.");
+        }
+        return finish(true, `Connected — eBay's Browse API answered with ${r.items.length} live listing${r.items.length === 1 ? "" : "s"} for a test search. Deal searches now check eBay directly.`);
+      }
+      const creds = await amazonPaapiCreds(ctx);
+      if (!creds) return finish(false, "Add your Amazon Product Advertising API credentials first.");
+      const r = await amazonPaapiSearch(creds, "headphones", 1);
+      if ("error" in r) return finish(false, r.error);
+      return finish(true, "Connected — Amazon's Product Advertising API answered. Deal searches now check Amazon directly, with your partner tag on the links.");
     },
   }),
 
