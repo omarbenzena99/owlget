@@ -978,6 +978,9 @@ function DealCard({ deal }: { deal: Deal }) {
                       {o.verifiedFromSource && (
                         <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.verified")}</span>
                       )}
+                      {o.apiSource && (
+                        <span className="rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.viaApi", { name: o.apiSource })}</span>
+                      )}
                       {o.stock === "in_stock" && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.inStock")}</span>}
                       {o.stock === "low" && <span className="rounded-full bg-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.lowStock")}</span>}
                       {o.stock === "out" && <span className="rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
@@ -3877,30 +3880,35 @@ function StatusBarIcons() {
 // The frame is a CSS container: every dimension — corner radii, bezel,
 // side buttons, Dynamic Island, camera lens and the status bar — is sized
 // in cqw (1% of the phone's own width), so the whole phone scales
-// proportionally at any size and the Dynamic Island is always a correctly
-// proportioned, centred black pill sitting inside the screen. The button
-// layout matches the real Pro Max hardware: Action button + volume up /
-// volume down on the left edge, side button + the flush Camera Control
-// below it on the right edge.
+// proportionally at any size. The geometry follows the real iPhone Pro
+// Max hardware, measured off the device: body 77.6 × 163 mm (ratio
+// 0.476), display 1320 × 2868, body corner radius ≈ 13% of width (the
+// previous 18.5% made it read as a watch face — that was the "weird"
+// look), bezel ≈ 3% of width per side, Dynamic Island ≈ 29% of the
+// screen width sitting ≈ 2.5% below the screen's top edge. Buttons sit
+// where the hardware has them: Action button + volume up/down on the
+// left edge (upper third), the long Side button on the right edge, and
+// the flush Camera Control lower on the right edge. The phone stands
+// upright and fully visible — nothing is cropped or tilted.
 function IPhoneFrame({ children }: { children: ReactNode }) {
   return (
     <div className="relative w-full [container-type:inline-size]">
       <div
-        className="relative rounded-[18.5cqw] p-[1.1cqw] shadow-[0_35px_70px_rgba(0,0,0,0.5)]"
-        style={{ backgroundImage: "linear-gradient(150deg,#636369,#17171a 35%,#45454c 75%,#0c0c0e)" }}
+        className="relative rounded-[13.2cqw] p-[0.9cqw] shadow-[0_35px_70px_rgba(0,0,0,0.5)] ring-1 ring-white/15"
+        style={{ backgroundImage: "linear-gradient(155deg,#9a9aa2,#2a2a30 32%,#55555e 74%,#131316)" }}
       >
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[30cqw] h-[9cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[45cqw] h-[15cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -left-[0.8cqw] top-[63cqw] h-[15cqw] w-[1.1cqw] rounded-l-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -right-[0.8cqw] top-[46cqw] h-[24cqw] w-[1.1cqw] rounded-r-md bg-[#55555c]" />
-        <div aria-hidden className="absolute -right-[0.6cqw] top-[94cqw] h-[17cqw] w-[0.8cqw] rounded-r-md bg-[#3a3a40]" />
-        <div className="rounded-[17.4cqw] bg-black p-[2.2cqw]">
-          <div className="relative flex flex-col overflow-hidden rounded-[15.2cqw] bg-white text-[#171321]" style={{ aspectRatio: "1320 / 2868" }}>
-            <div aria-hidden className="absolute left-1/2 top-[3cqw] z-20 flex h-[7.6cqw] w-[33cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.8cqw]">
-              <span className="block h-[2.6cqw] w-[2.6cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
+        <div aria-hidden className="absolute -left-[0.75cqw] top-[33cqw] h-[8.5cqw] w-[1cqw] rounded-l-md bg-[#6a6a72]" />
+        <div aria-hidden className="absolute -left-[0.75cqw] top-[46cqw] h-[13.5cqw] w-[1cqw] rounded-l-md bg-[#6a6a72]" />
+        <div aria-hidden className="absolute -left-[0.75cqw] top-[62.5cqw] h-[13.5cqw] w-[1cqw] rounded-l-md bg-[#6a6a72]" />
+        <div aria-hidden className="absolute -right-[0.75cqw] top-[49cqw] h-[21cqw] w-[1cqw] rounded-r-md bg-[#6a6a72]" />
+        <div aria-hidden className="absolute -right-[0.55cqw] top-[97cqw] h-[15cqw] w-[0.7cqw] rounded-r-md bg-[#43434b]" />
+        <div className="rounded-[12.3cqw] bg-black p-[2.1cqw]">
+          <div className="relative flex flex-col overflow-hidden rounded-[10.4cqw] bg-white text-[#171321]" style={{ aspectRatio: "1320 / 2868" }}>
+            <div aria-hidden className="absolute left-1/2 top-[2.5cqw] z-20 flex h-[7.2cqw] w-[29cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.6cqw]">
+              <span className="block h-[2.4cqw] w-[2.4cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
             </div>
             <div aria-hidden className="pointer-events-none absolute inset-0 z-30 bg-gradient-to-br from-white/10 via-transparent to-transparent" />
-            <div className="relative z-10 flex items-center justify-between pl-[11cqw] pr-[9cqw] pt-[4.6cqw] text-[4.6cqw] font-bold leading-none text-black">
+            <div className="relative z-10 flex items-center justify-between pl-[10cqw] pr-[8.5cqw] pt-[4.1cqw] text-[4.4cqw] font-bold leading-none text-black">
               <span>9:41</span>
               <StatusBarIcons />
             </div>
@@ -4559,6 +4567,35 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
       </div>
 
+      {/* ------------------------------------------- How Owlget works */}
+      {/* One compact strip — the whole loop in three steps, nothing
+          more. It was lost when the homepage was slimmed down; Omar
+          asked for it back, clean and without duplicate blocks. */}
+      <Reveal>
+        <section aria-label={t("how.title")} className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] sm:p-6">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <h2 className="font-display text-2xl font-black tracking-tight text-[var(--text)] sm:text-3xl">{t("how.title")}</h2>
+            <p className="text-sm font-medium text-[var(--dim)]">{t("how.sub")}</p>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {[
+              { n: 1, icon: <Send className="h-5 w-5" aria-hidden />, title: t("how.s1t"), body: t("how.s1b"), action: () => ask("") },
+              { n: 2, icon: <HandCoins className="h-5 w-5" aria-hidden />, title: t("how.s2t"), body: t("how.s2b"), action: () => go("deals") },
+              { n: 3, icon: <ShieldCheck className="h-5 w-5" aria-hidden />, title: t("how.s3t"), body: t("how.s3b"), action: () => go("library") },
+            ].map((s) => (
+              <button key={s.n} type="button" onClick={s.action} className="lift rounded-[20px] bg-[var(--surface-2)] p-4 text-left" aria-label={`${s.n}. ${s.title}`}>
+                <span className="flex items-center gap-2.5">
+                  <span className="font-display flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-sm font-black text-black">{s.n}</span>
+                  <span className="text-[var(--text)]">{s.icon}</span>
+                  <span className="font-display text-base font-extrabold leading-tight text-[var(--text)]">{s.title}</span>
+                </span>
+                <span className="mt-2 block text-sm leading-relaxed text-[var(--dim)]">{s.body}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </Reveal>
+
       {/* ------------------------------------------------------ Features */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
         <Reveal>
@@ -4717,17 +4754,6 @@ export class ChatBoundary extends Component<{ children: ReactNode }, { hasError:
     return <div key={this.state.nonce} className="h-full">{this.props.children}</div>;
   }
 }
-
-type SpeechRecognitionLike = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  start: () => void;
-  stop: () => void;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-};
 
 function ChatDealActions({ deal }: { deal: Deal }) {
   const queryClient = useQueryClient();
@@ -5182,7 +5208,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   });
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
   const voiceOn = prefs.voiceOn;
   const [speaking, setSpeaking] = useState(false);
   const [preparingVoice, setPreparingVoice] = useState(false);
@@ -5192,7 +5217,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const idRef = useRef(1);
   const restoredScroll = useRef(false);
-  const recogRef = useRef<SpeechRecognitionLike | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const lastSeed = useRef(0);
   // The user's most recent message — the voice must never read it
@@ -5204,7 +5228,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const liveRef = useRef(false);
   useEffect(() => { liveRef.current = liveOn; if (!liveOn) stopSmartSpeech(); }, [liveOn]);
 
-  const voiceSupported = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
   const latestReply = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!;
@@ -5491,108 +5514,14 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     }
   }
 
-  const mediaRecRef = useRef<MediaRecorder | null>(null);
-  const mediaChunksRef = useRef<Blob[]>([]);
-  const mediaStartRef = useRef(0);
-  const [transcribing, setTranscribing] = useState(false);
   const aiConnChat = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
   const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
-  const groqConnected = aiConnChat.data?.providers.find((p) => p.id === "groq")?.connected === true;
 
-  // Voice input via Groq Whisper when connected: record with
-  // MediaRecorder, transcribe on the server, send the transcript.
-  // Falls back to browser speech recognition on any problem.
-  async function toggleMicGroq() {
-    if (listening) {
-      mediaRecRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
-      mediaChunksRef.current = [];
-      mediaStartRef.current = Date.now();
-      rec.ondataavailable = (e) => { if (e.data.size > 0) mediaChunksRef.current.push(e.data); };
-      rec.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(mediaChunksRef.current, { type: rec.mimeType || "audio/webm" });
-        const durationSeconds = Math.max(1, Math.round((Date.now() - mediaStartRef.current) / 1000));
-        if (blob.size === 0) { setVoiceNote(t("chat.vn.noAudio")); return; }
-        setTranscribing(true);
-        try {
-          const file = new File([blob], "voice.webm", { type: blob.type });
-          const { dataBase64, mimeType } = await fileToBase64(file);
-          const res = await api.transcribeAudio({ dataBase64, mimeType, durationSeconds });
-          if (res.text) {
-            setVoiceNote(null);
-            void send(res.text);
-          } else {
-            setVoiceNote(res.note ?? t("chat.vn.failed"));
-          }
-        } catch {
-          setVoiceNote(t("chat.vn.failed"));
-        } finally {
-          setTranscribing(false);
-        }
-      };
-      mediaRecRef.current = rec;
-      setVoiceNote(null);
-      setListening(true);
-      rec.start();
-    } catch {
-      setListening(false);
-      setVoiceNote(t("chat.vn.blocked"));
-    }
-  }
-
-  function toggleMic() {
-    if (groqConnected && typeof window !== "undefined" && "MediaRecorder" in window && typeof navigator.mediaDevices?.getUserMedia === "function") {
-      void toggleMicGroq();
-      return;
-    }
-    if (listening) {
-      recogRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    if (!voiceSupported) {
-      setVoiceNote(t("chat.vn.unsupported"));
-      return;
-    }
-    try {
-      const Ctor = (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition
-        ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
-      if (!Ctor) {
-        setVoiceNote(t("chat.vn.unsupported"));
-        return;
-      }
-      const rec = new Ctor();
-      rec.lang = localeOf(getLang());
-      rec.interimResults = false;
-      rec.continuous = false;
-      rec.onresult = (e) => {
-        const transcript = e.results[0]?.[0]?.transcript ?? "";
-        if (transcript.trim()) void send(transcript);
-      };
-      rec.onend = () => setListening(false);
-      rec.onerror = (e) => {
-        setListening(false);
-        setVoiceNote(
-          e.error === "not-allowed"
-            ? t("chat.vn.blocked")
-            : t("chat.vn.failedRetry"),
-        );
-      };
-      recogRef.current = rec;
-      setVoiceNote(null);
-      setListening(true);
-      rec.start();
-    } catch {
-      setListening(false);
-      setVoiceNote(t("chat.vn.notStarted"));
-    }
-  }
+  // Voice in the composer is the ORB only (Omar's call): the old
+  // dictation mic next to the text box is gone — tapping the orb in
+  // the composer opens the full-screen LiveVoiceOrb, which listens,
+  // transcribes and speaks Owlget's replies in Owlget's own voice
+  // (never the device voice, never reading the user's words back).
 
   return (
     <section aria-label={t("chat.title")} className="flex h-full flex-col bg-[var(--bg)]">
@@ -5613,10 +5542,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           </button>
           <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 items-center justify-center rounded-full ${voiceOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             {voiceOn ? <Volume2 className="h-5 w-5" aria-hidden /> : <VolumeX className="h-5 w-5" aria-hidden />}
-          </button>
-          <button type="button" onClick={() => { stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_24px_rgba(124,92,214,0.5)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
-            <Mic className="h-5 w-5" aria-hidden />
-            <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
           {speaking && (
             <button type="button" onClick={stopSpeaking} aria-label={t("chat.stopAria")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ff9d87] text-black">
@@ -5750,8 +5675,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
 
       <div className="border-t border-[var(--border)] bg-[var(--surface)] px-4 pb-safe pt-3">
         <div className="mx-auto w-full max-w-3xl">
-        {listening && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[#ff9d87]" role="status"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#ff9d87]" aria-hidden /> {t("chat.listening")}</p>}
-        {transcribing && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--dim)]" role="status"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> {t("chat.transcribing")}</p>}
         {preparingVoice && speaking && <p className="mt-3 flex items-center gap-2 text-sm font-bold text-[var(--dim)]" role="status"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> {t("chat.preparingVoice")}</p>}
         {voiceNote && (
           <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]" role="status">
@@ -5766,8 +5689,9 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label htmlFor="chat-input" className="sr-only">{t("chat.placeholder")}</label>
           <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
-          <button type="button" onClick={toggleMic} aria-pressed={listening} aria-label={listening ? t("chat.micStop") : t("chat.mic")} className={`flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full transition-transform active:scale-95 ${listening ? "bg-[#ff9d87] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
-            <Mic className="h-6 w-6" aria-hidden />
+          <button type="button" onClick={() => { stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+            <span aria-hidden className="h-5 w-5 rounded-full bg-white/25 shadow-[inset_0_0_6px_rgba(255,255,255,0.7)]" />
+            <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
           <button type="submit" disabled={busy || !input.trim()} aria-label={t("chat.send")} className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black transition-transform active:scale-95 disabled:opacity-40">
             <Send className="h-6 w-6" aria-hidden />
@@ -6187,6 +6111,237 @@ function AiConnections() {
             <p><strong className="text-[var(--text)]">{t("ai.privacyLead")}</strong> {t("ai.privacyBody")}</p>
           </div>
         </>
+      )}
+    </section>
+  );
+}
+
+// --------------------------------------------------------- Retailer APIs
+// Official retailer price feeds. eBay's Browse API runs on the owner's
+// own free eBay developer app — the SAME credentials as the seller
+// connection in Sell → Connected accounts — and Amazon's Product
+// Advertising API on the owner's Associates (PartnerNet) credentials.
+// When one is connected, every deal search queries it directly and its
+// offers are badged "Live via … API". OTTO and MediaMarkt/Saturn
+// publish no public price API (partner access only), so their rows say
+// so and their prices keep coming from live web search. Secrets are
+// stored server-side only; this page ever shows is a mask.
+type RetailerApiStatus = ApiResponse<typeof api, "getRetailerApiConnections">;
+
+const AMAZON_MARKETPLACE_OPTIONS = ["www.amazon.de", "www.amazon.co.uk", "www.amazon.com", "www.amazon.fr", "www.amazon.es", "www.amazon.it", "www.amazon.nl", "www.amazon.pl"] as const;
+
+function RapiChip({ configured, lastTestOk }: { configured: boolean; lastTestOk: boolean | null }) {
+  useLang();
+  if (!configured) return <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-[var(--dim)]">{t("rapi.statusNot")}</span>;
+  if (lastTestOk === true) return <span className="rounded-full bg-[#cdf463] px-3 py-1 text-xs font-bold text-black">{t("rapi.statusLive")}</span>;
+  if (lastTestOk === false) return <span className="rounded-full bg-[#ffe3e0] px-3 py-1 text-xs font-bold text-[#c22540]">{t("rapi.statusFail")}</span>;
+  return <span className="rounded-full bg-[#fdeeda] px-3 py-1 text-xs font-bold text-black">{t("rapi.statusReady")}</span>;
+}
+
+function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undefined; go: (tab: Tab) => void }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [ruName, setRuName] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const configured = status?.configured === true;
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
+    queryClient.invalidateQueries({ queryKey: ["connected-accounts"] });
+  };
+  const save = useMutation({
+    mutationFn: async () => api.saveEbayCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), ruName: ruName.trim() }),
+    onSuccess: () => { setClientId(""); setClientSecret(""); setRuName(""); setMsg(t("ai.keySaved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const test = useMutation({
+    mutationFn: async () => api.testRetailerApi({ retailer: "ebay" }),
+    onSuccess: (r) => { setMsg(r.message); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const remove = useMutation({
+    mutationFn: async () => api.removeEbayCredentials({}),
+    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const steps = t("rapi.ebay.steps").split("\n");
+  return (
+    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.ebay.name")}</h4>
+        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
+      </div>
+      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.ebay.powers")}</p>
+      {configured && status?.clientIdMasked && (
+        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.ebay.savedLine", { masked: status.clientIdMasked })}</p>
+      )}
+      {status?.lastTestMessage && status.lastTestOk === false && (
+        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
+      )}
+      <ol className="mt-3 grid gap-1.5">
+        {steps.map((s, i) => (
+          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
+            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
+            <span>{s}</span>
+          </li>
+        ))}
+      </ol>
+      <a href="https://developer.ebay.com/my/keys" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
+        {t("rapi.ebay.link")} <ArrowRight className="h-4 w-4" aria-hidden />
+      </a>
+      <form
+        className="mt-2 grid gap-2 sm:grid-cols-3"
+        onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) save.mutate(); }}
+      >
+        <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
+          <button type="submit" className={btnPrimary} disabled={save.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>
+            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
+          </button>
+          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
+          </button>
+          {configured && !confirmRemove && (
+            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
+          )}
+          {configured && confirmRemove && (
+            <>
+              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
+            </>
+          )}
+        </div>
+      </form>
+      {configured && (
+        status?.oauthConnected ? (
+          <p className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><CheckCircle2 className="h-4 w-4 text-[#7cb518]" aria-hidden /> {t("rapi.ebay.oauthOk")}</p>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 text-sm text-[var(--dim)]">{t("rapi.ebay.oauthHint")}</p>
+            <button type="button" className={btnGhost} onClick={() => go("sell")}>{t("rapi.ebay.openSell")}</button>
+          </div>
+        )
+      )}
+      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
+    </article>
+  );
+}
+
+function AmazonApiCard({ status }: { status: RetailerApiStatus["amazon"] | undefined }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [accessKey, setAccessKey] = useState("");
+  const [secretKey, setSecretKey] = useState("");
+  const [partnerTag, setPartnerTag] = useState("");
+  const [marketplace, setMarketplace] = useState<(typeof AMAZON_MARKETPLACE_OPTIONS)[number]>("www.amazon.de");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const configured = status?.configured === true;
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
+  const save = useMutation({
+    mutationFn: async () => api.saveAmazonPaapiCredentials({ accessKey: accessKey.trim(), secretKey: secretKey.trim(), partnerTag: partnerTag.trim(), marketplace }),
+    onSuccess: () => { setAccessKey(""); setSecretKey(""); setPartnerTag(""); setMsg(t("ai.keySaved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const test = useMutation({
+    mutationFn: async () => api.testRetailerApi({ retailer: "amazon" }),
+    onSuccess: (r) => { setMsg(r.message); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const remove = useMutation({
+    mutationFn: async () => api.removeAmazonPaapiCredentials({}),
+    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const steps = t("rapi.amazon.steps").split("\n");
+  return (
+    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.amazon.name")}</h4>
+        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
+      </div>
+      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.amazon.powers")}</p>
+      {configured && status?.accessKeyMasked && (
+        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.amazon.savedLine", { masked: status.accessKeyMasked, tag: status.partnerTag ?? "—", marketplace: status.marketplace ?? "—" })}</p>
+      )}
+      {status?.lastTestMessage && status.lastTestOk === false && (
+        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
+      )}
+      <ol className="mt-3 grid gap-1.5">
+        {steps.map((s, i) => (
+          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
+            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
+            <span>{s}</span>
+          </li>
+        ))}
+      </ol>
+      <a href="https://partnernet.amazon.de/gp/flex/advertising/api/sign-in.html" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
+        {t("rapi.amazon.link")} <ArrowRight className="h-4 w-4" aria-hidden />
+      </a>
+      <form
+        className="mt-2 grid gap-2 sm:grid-cols-2"
+        onSubmit={(e) => { e.preventDefault(); if (accessKey.trim() && secretKey.trim() && partnerTag.trim()) save.mutate(); }}
+      >
+        <Field label={t("rapi.amazon.accessKey")}><input aria-label={t("rapi.amazon.accessKey")} {...FIELDS.saveAmazonPaapiCredentials.accessKey} className={inputCls} value={accessKey} onChange={(e) => setAccessKey(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.amazon.secretKey")}><input aria-label={t("rapi.amazon.secretKey")} {...FIELDS.saveAmazonPaapiCredentials.secretKey} type="password" className={inputCls} value={secretKey} onChange={(e) => setSecretKey(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.amazon.partnerTag")}><input aria-label={t("rapi.amazon.partnerTag")} {...FIELDS.saveAmazonPaapiCredentials.partnerTag} className={inputCls} value={partnerTag} onChange={(e) => setPartnerTag(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.amazon.marketplace")}>
+          <select aria-label={t("rapi.amazon.marketplace")} className={inputCls} value={marketplace} onChange={(e) => setMarketplace(e.target.value as (typeof AMAZON_MARKETPLACE_OPTIONS)[number])}>
+            {AMAZON_MARKETPLACE_OPTIONS.map((m) => (<option key={m} value={m}>{m}</option>))}
+          </select>
+        </Field>
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+          <button type="submit" className={btnPrimary} disabled={save.isPending || !accessKey.trim() || !secretKey.trim() || !partnerTag.trim()}>
+            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
+          </button>
+          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
+          </button>
+          {configured && !confirmRemove && (
+            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
+          )}
+          {configured && confirmRemove && (
+            <>
+              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
+            </>
+          )}
+        </div>
+      </form>
+      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
+    </article>
+  );
+}
+
+function RetailerApiConnections({ go }: { go: (tab: Tab) => void }) {
+  useLang();
+  const q = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
+  return (
+    <section className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("rapi.title")}>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("rapi.title")}</h3>
+      <p className="mt-1 text-sm text-[var(--dim)]">{t("rapi.intro")}</p>
+      {q.isPending && <p className="mt-3 text-sm text-[var(--dim)]">{t("ai.loading")}</p>}
+      {q.isError && <p className="mt-3 text-sm text-[var(--danger)]">{t("ai.loadErr")}</p>}
+      {q.data && (
+        <div className="mt-4 grid gap-3">
+          <EbayApiCard status={q.data.ebay} go={go} />
+          <AmazonApiCard status={q.data.amazon} />
+          {["OTTO", t("rapi.mms")].map((name) => (
+            <div key={name} className="flex flex-wrap items-center gap-2 rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
+              <span className="font-display text-sm font-extrabold text-[var(--text)]">{name}</span>
+              <span className="min-w-0 flex-1 text-xs text-[var(--dim)]">{t("rapi.gatedBody")}</span>
+              <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-[var(--dim)]">{t("conn.state.partner")}</span>
+            </div>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -7185,6 +7340,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       </div>
 
       <AiConnections />
+      <RetailerApiConnections go={go} />
       <OAuthSetupSection />
       <ProductionReadiness />
       <SiteCheckReport />
