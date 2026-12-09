@@ -136,6 +136,42 @@ function fmtDate(iso: string | null | undefined): string {
   return fmtDateLoc(iso);
 }
 
+// ------------------------------------------------------- Display titles
+// A deal request stores the customer's raw words ("ok i see me the
+// cheapest playstation and buy it for me"). That sentence is the
+// search input, not a product name — anywhere a deal, negotiation or
+// wishlist entry is TITLED (swipe deck, autopilot feed, deal cards,
+// negotiation packs), show a cleaned product title instead: strip the
+// conversational filler from both ends, keep the product words, cap
+// the length. Display-only: the stored query is never rewritten, and
+// a query that is already a plain product name comes back unchanged.
+const DEAL_TITLE_LEAD =
+  /^(ok(ay)?|hi|hey|hello|please|pls|so|well|um|i see|i want|i need|i would like|i'?m looking for|looking for|find me|find|get me|buy me|show me|search for|can you|could you|the cheapest|cheapest|best price for|me|ich suche|ich möchte|ich will|such mir|finde mir|die günstigsten?|günstigsten?)[\s,:\-]+/i;
+const DEAL_TITLE_TRAIL =
+  /[\s,]+(and\s+)?(buy|get|order|purchase)(\s+(it|this|that|one))?(\s+for\s+me)?[.!?]*$|\s+(for me|please|thanks|thank you)[.!?]*$|[.!?]+$/i;
+export function dealTitle(raw: string): string {
+  const original = raw.trim().replace(/\s+/g, " ");
+  let s = original.replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim();
+  for (let i = 0; i < 6; i++) {
+    const next = s.replace(DEAL_TITLE_LEAD, "").trim();
+    if (next === s) break;
+    s = next;
+  }
+  for (let i = 0; i < 4; i++) {
+    const next = s.replace(DEAL_TITLE_TRAIL, "").trim();
+    if (next === s) break;
+    s = next;
+  }
+  if (s.length < 2) s = original;
+  s = s.charAt(0).toUpperCase() + s.slice(1);
+  if (s.length > 64) {
+    const cut = s.slice(0, 64);
+    const at = cut.lastIndexOf(" ");
+    s = `${(at > 24 ? cut.slice(0, at) : cut).trim()}…`;
+  }
+  return s;
+}
+
 // ---------------------------------------------------------- Safe links
 // Every external link in the app passes this guard: absolute https
 // only (never javascript:, data:, relative, "#" placeholders or
@@ -362,7 +398,7 @@ function AskOwlget({ onDone }: { onDone: () => void }) {
     onError: (e) => setError(e instanceof Error ? e.message : t("deals.ask.errSearch")),
   });
   const trackTransient = useMutation({
-    mutationFn: async (d: Deal) => api.addWishlistItem({ name: d.query, category: "Other", ...(d.budgetCents != null ? { targetPriceCents: d.budgetCents } : {}) }),
+    mutationFn: async (d: Deal) => api.addWishlistItem({ name: dealTitle(d.query), category: "Other", ...(d.budgetCents != null ? { targetPriceCents: d.budgetCents } : {}) }),
     onSuccess: () => { setLastDeal(null); queryClient.invalidateQueries(); },
   });
 
@@ -754,7 +790,7 @@ function DealCard({ deal }: { deal: Deal }) {
   const negotiateOffer = useMutation({
     mutationFn: (o: Deal["offers"][number]) =>
       api.createNegotiation({
-        productName: deal.query,
+        productName: dealTitle(deal.query),
         retailer: o.retailer,
         dealRequestId: deal.id,
         ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}),
@@ -768,9 +804,9 @@ function DealCard({ deal }: { deal: Deal }) {
   const startGroup = useMutation({
     mutationFn: () =>
       api.createGroupBuy({
-        productName: deal.query,
+        productName: dealTitle(deal.query),
         creatorName:
-          queryClient.getQueryData<ApiResponse<typeof api, "getProfile">>(["profile"])?.profile?.name?.trim() || "Omar",
+          queryClient.getQueryData<ApiResponse<typeof api, "getProfile">>(["profile"])?.profile?.name?.trim() || t("msg.you"),
         dealRequestId: deal.id,
         ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}),
       }),
@@ -813,7 +849,7 @@ function DealCard({ deal }: { deal: Deal }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-display text-xl font-extrabold tracking-tight text-[var(--text)]">
-            {deal.query}
+            {dealTitle(deal.query)}
           </h3>
           <p className="text-xs text-[var(--dim)]">
             {new Date(deal.createdAt).toLocaleDateString(localeOf(getLang()), {
@@ -1163,7 +1199,7 @@ function DealCard({ deal }: { deal: Deal }) {
 function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [offerIdx, setOfferIdx] = useState(0);
-  const [name, setName] = useState(deal.query);
+  const [name, setName] = useState(dealTitle(deal.query));
   const [category, setCategory] = useState("Tech");
   const [purchaseDate, setPurchaseDate] = useState(todayStr());
   const [warrantyEnd, setWarrantyEnd] = useState("");
@@ -3902,7 +3938,6 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <p className="text-[12px] font-semibold sm:text-[13px]">{t("hero.youSaved")}</p>
               <p className="font-display text-[21px] font-black leading-none sm:text-[26px]">
                 <CountUpMoney cents={savedCents} />
-                <span className="ml-1.5 inline-block -translate-y-1 rounded-full bg-[#cdf463] px-1.5 py-0.5 align-middle text-[11px] font-bold sm:ml-2 sm:px-2 sm:text-[12px]">↑12%</span>
               </p>
               <p className="text-[12px] sm:text-[13px]">{t("hero.savedMonth")}</p>
             </div>
@@ -3910,7 +3945,7 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#e8f0fe] text-[12px] sm:h-7 sm:w-7 sm:text-[13px]" aria-hidden>↘</span>
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] font-bold leading-tight sm:text-[13px]">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[11px] text-black/60 sm:text-[12px]">{t("home.coffee")} · €449</p>
+                <p className="truncate text-[11px] text-black/60 sm:text-[12px]">{t("home.coffee")} · {fmt(44900)}</p>
               </div>
               <span className="rounded-full bg-[#ffe3e0] px-1.5 py-0.5 text-[11px] font-bold text-[#c93a22] sm:px-2 sm:text-[12px]">-18%</span>
               <ChevronRight className="h-4 w-4 shrink-0 text-black/40" aria-hidden />
@@ -3919,11 +3954,11 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-black/40 sm:text-[10px]">{t("hero.trackedForYou")}</p>
               <div className="mt-2 flex items-center justify-between gap-2 text-[11px] sm:text-[12px]">
                 <span className="truncate font-semibold">{t("prod.headphones")}</span>
-                <span className="shrink-0 font-bold">€212 <span className="text-[#c93a22]">−15%</span></span>
+                <span className="shrink-0 font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] sm:text-[12px]">
                 <span className="truncate font-semibold">{t("prod.espresso")}</span>
-                <span className="shrink-0 font-bold">€449 <span className="text-[#c93a22]">−18%</span></span>
+                <span className="shrink-0 font-bold">{fmt(44900)} <span className="text-[#c93a22]">−18%</span></span>
               </div>
             </div>
             <div aria-hidden className="mt-3 flex items-center justify-around border-t border-black/5 pt-2 text-black/30 sm:mt-4 sm:pt-2.5">
@@ -3964,7 +3999,7 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
     { label: t("onboard.track"), done: dash.data.wishlistCount > 0, action: () => go("wishlist") },
     { label: t("onboard.receipt"), done: dash.data.ownedCount > 0, action: () => go("deals") },
     { label: t("onboard.country"), done: profile.country.trim() !== "", action: () => go("profile") },
-  ].filter((i) => !i.ownerOnly || accessQ.data?.isOwner !== false);
+  ].filter((i) => !i.ownerOnly || (accessQ.data?.signedIn === true && accessQ.data?.isOwner === true));
   const doneCount = items.filter((i) => i.done).length;
   if (doneCount === items.length) return null;
   return (
@@ -4144,7 +4179,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       if (d.bestPriceCents == null) continue;
       const best = d.offers.find((o) => o.priceCents === d.bestPriceCents) ?? d.offers[0];
       out.push({
-        key: `deal-${d.id}`, kind: "deal", title: d.query,
+        key: `deal-${d.id}`, kind: "deal", title: dealTitle(d.query),
         sub: best ? t("swipe.bestAt", { retailer: best.retailer }) : "",
         priceCents: d.bestPriceCents,
         note: d.budgetCents != null && d.budgetCents > d.bestPriceCents ? `−${fmt(d.budgetCents - d.bestPriceCents)}` : null,
@@ -4832,7 +4867,7 @@ function ChatDealActions({ deal }: { deal: Deal }) {
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
   const track = useMutation({
-    mutationFn: () => api.addWishlistItem({ name: deal.query, category: "Other", ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}) }),
+    mutationFn: () => api.addWishlistItem({ name: dealTitle(deal.query), category: "Other", ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}) }),
     onSuccess: () => { setMsg(t("wish.addTitle")); queryClient.invalidateQueries(); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
@@ -5730,7 +5765,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                     ? aiConnChat.data.providers.map((p) => `${p.id === "gemini" ? t("chat.aiGemini") : p.id === "google_tts" ? t("chat.aiChirp") : p.id === "groq" ? "Groq" : "Tavily"}: ${p.connected ? t("chat.aiConnected") : t("chat.aiNotConnected")}`).join(" · ")
                     : t("chat.aiChecking")}
                 </p>
-                {accessQ.data?.isOwner && (
+                {accessQ.data?.signedIn && accessQ.data?.isOwner && (
                   <button type="button" onClick={() => go("admin")} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)]">
                     <Sparkles className="h-4 w-4" aria-hidden /> {t("chat.aiManage")}
                   </button>
@@ -5892,7 +5927,7 @@ export type Profile = {
   payMode: "cash" | "installments"; payTermMonths: number | null;
 };
 export const DEFAULT_PROFILE: Profile = {
-  name: "Omar", email: "", avatar: "", avatarColor: "#ff9d87", country: "", currency: "EUR",
+  name: "", email: "", avatar: "", avatarColor: "#ff9d87", country: "", currency: "EUR",
   language: "en-GB", monthlyBudgetCents: null, notifyPriceDrops: true,
   notifyWarranty: true, notifyRenewals: true, theme: "dark", voiceOn: false,
   voiceName: "", voiceRate: 1,
@@ -6454,7 +6489,7 @@ function NegotiationCard({ n, bestCounter }: { n: Negotiation; bestCounter: bool
     <article className="rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h4 className="font-display text-lg font-extrabold text-[var(--text)]">{n.productName}</h4>
+          <h4 className="font-display text-lg font-extrabold text-[var(--text)]">{dealTitle(n.productName)}</h4>
           <p className="text-sm text-[var(--dim)]">{n.retailer}{n.groupBuyId ? ` · ${t("neg.groupLeverage")}` : ""}</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-xs font-bold ${bestCounter ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
@@ -6692,7 +6727,7 @@ function GroupBuysSection() {
   });
   const startFromDeal = useMutation({
     mutationFn: async (d: { id: number; query: string; budgetCents: number | null }) => api.createGroupBuy({
-      productName: d.query,
+      productName: dealTitle(d.query),
       creatorName: name.trim(),
       dealRequestId: d.id,
       ...(d.budgetCents != null ? { targetPriceCents: d.budgetCents } : {}),
@@ -6726,7 +6761,7 @@ function GroupBuysSection() {
             <div className="flex flex-wrap gap-2">
               {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0).slice(0, 4).map((d) => (
                 <button key={d.id} type="button" className={btnGhost} disabled={!name.trim() || startFromDeal.isPending} onClick={() => startFromDeal.mutate(d)}>
-                  <Users className="h-4 w-4" aria-hidden /> {d.query}
+                  <Users className="h-4 w-4" aria-hidden /> {dealTitle(d.query)}
                 </button>
               ))}
             </div>
@@ -7429,7 +7464,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       // Owner admin (API keys, autopilot controls, roadmap, export
       // and stats) is offered to the owner only — a signed-in
       // customer never sees this row or the panel behind it.
-      ...(accessQ.data?.isOwner ? [{ label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" }] : []),
+      ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [{ label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" }] : []),
       { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[#ffe9a8]" },
     ];
     return (
@@ -7982,7 +8017,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
               <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer}`} className={`flex min-h-14 w-full items-center gap-3 rounded-[18px] px-3 text-left transition-all active:scale-[0.99] ${active ? "bg-[var(--text)] text-[var(--bg)] shadow-md" : "bg-[var(--surface-2)] hover:brightness-105"}`}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{n.retailer.charAt(0).toUpperCase()}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold">{n.retailer} · {n.productName}</span>
+                  <span className="block truncate text-sm font-bold">{n.retailer} · {dealTitle(n.productName)}</span>
                   <span className={`block truncate text-xs ${active ? "opacity-70" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</span>
                 </span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{n.status}</span>
@@ -8068,7 +8103,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
         <div className="mt-3 grid gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e3d7ff] font-display text-sm font-black text-black">{n.retailer.charAt(0).toUpperCase()}</span>
-            <h3 className="font-display min-w-0 flex-1 truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {n.productName}</h3>
+            <h3 className="font-display min-w-0 flex-1 truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {dealTitle(n.productName)}</h3>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"><span className="h-2 w-2 rounded-full bg-[#f5b04c]" aria-hidden /> {t("msg.external")}</span>
           </div>
           <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: n.status })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
@@ -8157,7 +8192,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         <button type="button" className={btnGhost} onClick={() => flags.mutate({ blocked: !blocked })}>{blocked ? t("hub.unblock") : t("hub.block")}</button>
       </div>
       {flags.isSuccess && <p role="status" className="mt-2 text-sm text-[var(--dim)]">{t("hub.reported")}</p>}
-      {thread?.productName && <p className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-sm font-bold text-[var(--text)]">{thread.productName}</p>}
+      {thread?.productName && <p className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2 text-sm font-bold text-[var(--text)]">{dealTitle(thread.productName)}</p>}
       <div className="mt-3 flex flex-wrap items-center gap-2" aria-label={t("msg.members")}>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--text)]"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> Owlget · {t("msg.online")}</span>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--text)]"><span className="h-2 w-2 rounded-full bg-[#7cb518]" aria-hidden /> {t("msg.you")} · {t("msg.online")}</span>
@@ -9194,7 +9229,7 @@ export function App() {
       links: [
         { label: t("footer.profile"), action: () => go("profile") },
         { label: t("footer.signin"), action: () => go("profile") },
-        ...(accessQ.data?.isOwner ? [{ label: t("admin.title"), action: () => go("admin") }] : []),
+        ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [{ label: t("admin.title"), action: () => go("admin") }] : []),
         { label: t("premium.title"), action: () => go("premium") },
       ],
     },
@@ -9223,7 +9258,6 @@ export function App() {
         { label: t("footer.privacy"), action: () => goInfo("privacy") },
         { label: t("footer.terms"), action: () => goInfo("terms") },
         { label: t("footer.affiliate"), action: () => goInfo("affiliate") },
-        { label: t("info.deploy.title"), action: () => goInfo("deploy") },
         { label: t("footer.imprint"), action: () => goInfo("imprint") },
       ],
     },
