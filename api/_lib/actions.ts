@@ -1118,7 +1118,11 @@ async function bumpAiUsage(
     transcriptionSeconds: u.transcriptionSeconds + (patch.transcriptionSeconds ?? 0),
     dayChatRequests: u.dayChatRequests + (patch.chatRequests ?? 0),
     daySearches: u.daySearches + (patch.searches ?? 0),
-    dayVoiceGenerations: u.dayVoiceGenerations + (patch.voiceGenerations ?? 0) + (((patch as Record<string, number>).cartesiaChars ?? 0) > 0 ? 1 : 0) + (((patch as Record<string, number>).elevenChars ?? 0) > 0 ? 1 : 0),
+    // The daily voice cap belongs to the free Gemini voice ONLY.
+    // Cartesia/ElevenLabs generations have their own allowances and
+    // must never eat the Gemini budget — otherwise a day of premium
+    // speech silently blocks the free fallback voice too.
+    dayVoiceGenerations: u.dayVoiceGenerations + (patch.voiceGenerations ?? 0),
   };
   await setSettingValue(ctx, "ai_usage_json", JSON.stringify(next));
   return next;
@@ -1410,9 +1414,12 @@ async function cartesiaTts(apiKey: string, text: string, lang: UiLang): Promise<
   try {
     const res = await fetch("https://api.cartesia.ai/tts/bytes", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey, "Cartesia-Version": "2024-06-10" },
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey, "Cartesia-Version": "2025-04-16" },
       body: JSON.stringify({
-        model_id: "sonic-2",
+        // "sonic-2" was sunsetted by Cartesia (their API says so
+        // verbatim: "Use sonic-latest instead") — pinning the dead
+        // model made every spoken reply fail with HTTP 400.
+        model_id: "sonic-latest",
         transcript: text,
         voice: { mode: "id", id: "a0e99841-438c-4a64-b679-ae501e7d6091" },
         output_format: { container: "mp3", bit_rate: 64000, sample_rate: 22050 },
@@ -1420,7 +1427,13 @@ async function cartesiaTts(apiKey: string, text: string, lang: UiLang): Promise<
       }),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`Cartesia voice failed (${res.status}).`);
+    if (!res.ok) {
+      // Surface the provider's own reason (truncated, no key material
+      // is ever in a TTS error body) — a bare status made a wrong
+      // voice/model indistinguishable from a permissions problem.
+      const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 180);
+      throw new Error(`Cartesia voice failed (${res.status})${body ? `: ${body}` : ""}.`);
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length === 0) throw new Error("Cartesia returned no audio.");
     return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
@@ -1437,7 +1450,10 @@ async function elevenLabsTts(apiKey: string, text: string): Promise<{ audioBase6
       body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
       signal: ctrl.signal,
     });
-    if (!res.ok) throw new Error(`ElevenLabs voice failed (${res.status}).`);
+    if (!res.ok) {
+      const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 180);
+      throw new Error(`ElevenLabs voice failed (${res.status})${body ? `: ${body}` : ""}.`);
+    }
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length === 0) throw new Error("ElevenLabs returned no audio.");
     return { audioBase64: buf.toString("base64"), mimeType: "audio/mpeg" };
@@ -1599,6 +1615,11 @@ const COUNTRY_DOMAINS: Record<string, string[]> = {
   SA: ["amazon.sa", "extra.com", "jarir.com", "noon.com"],
   EG: ["amazon.eg", "jumia.com.eg", "carrefouregypt.com"],
 };
+// Shops Owlget actually recognises: the mapped retailer names plus
+// every shop domain it deliberately searches per country. Anything
+// else the open web returns is an UNVERIFIED shop for trust scoring.
+const KNOWN_RETAILER_NAMES = new Set(RETAILER_DOMAINS.map(([, name]) => name));
+const KNOWN_SHOP_HOSTS = new Set(Object.values(COUNTRY_DOMAINS).flat());
 function countryDomains(country: string): string[] | null {
   const c = country.trim().toUpperCase();
   if (COUNTRY_DOMAINS[c]) return COUNTRY_DOMAINS[c]!;
@@ -2285,7 +2306,7 @@ async function searchOffers(
         const revC = /([\d.,\s]{2,12})\s*(?:bewertungen|reviews|ratings)/i.exec(pageText);
         const reviewRating = revM?.[1] ? Number(revM[1].replace(",", ".")) : null;
         const reviewCount = revC?.[1] ? (() => { const n = Number(revC[1].replace(/[.\s]/g, "")); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; })() : null;
-        const trust = computeTrust({ retailer: o.retailer, sellerType, priceCents: o.priceCents, medianCents: medianPrice, seller, hasReturns: seller.returnsPolicy != null });
+        const trust = computeTrust({ retailer: o.retailer, sellerType, priceCents: o.priceCents, medianCents: medianPrice, seller, hasReturns: seller.returnsPolicy != null, knownRetailer: KNOWN_RETAILER_NAMES.has(o.retailer) || KNOWN_SHOP_HOSTS.has(o.retailer) || o.apiSource != null });
         // Blend the transparent trust score into the deal score for
         // marketplace offers so trusted sellers rank above risky ones
         // even when slightly pricier.
@@ -2436,13 +2457,22 @@ function parseSellerInfo(text: string, retailer: string, url: string | null): Se
     returnsPolicy,
   };
 }
-function computeTrust(o: { retailer: string; sellerType: string; priceCents: number; medianCents: number; seller: SellerInfo; hasReturns: boolean }): { score: number; label: string; reasons: string[]; risky: boolean } {
+function computeTrust(o: { retailer: string; sellerType: string; priceCents: number; medianCents: number; seller: SellerInfo; hasReturns: boolean; knownRetailer: boolean }): { score: number; label: string; reasons: string[]; risky: boolean } {
   const reasons: string[] = [];
   let score = 72;
   const isAgg = o.sellerType === "aggregator";
   const isMkt = o.sellerType === "marketplace" || /ebay/i.test(o.retailer);
   if (isAgg) { score = 55; reasons.push("Price-comparison listing — check the actual shop before buying"); }
-  else if (!isMkt) { score = 84; reasons.push("Direct retailer"); if (o.hasReturns) reasons.push("Returns policy found on the product page"); }
+  else if (!isMkt && o.knownRetailer) { score = 84; reasons.push("Direct retailer"); if (o.hasReturns) reasons.push("Returns policy found on the product page"); }
+  else if (!isMkt) {
+    // Any domain the search happened to find used to inherit the
+    // full "Direct retailer" trust (84, label "good") — including
+    // unknown classifieds/listing sites selling far below the real
+    // price. An unrecognised shop starts at "check", never "good".
+    score = 62;
+    reasons.push("Shop Owlget doesn't recognise — verify the seller, the item's condition and returns before buying");
+    if (o.hasReturns) reasons.push("Returns policy found on the product page");
+  }
   const r = o.seller.ratingPct;
   if (isMkt) {
     if (r == null) { score -= 18; reasons.push("Seller rating not verified — could not be read from the source page"); }
@@ -2611,7 +2641,16 @@ function productFromMessage(message: string): string | null {
   let t = ` ${message.trim()} `;
   t = t.replace(/\b(and\s+)?(show|find|get|search|buy)\b[^.]*$/i, (m0) => (/^(and\s+)?show/i.test(m0.trim()) ? "" : m0));
   t = t
-    .replace(/(?:^|\s)(?:please\s+)?(?:find|search(?:\s+for)?|buy|get|look\s+for|show\s+me|finde|suche|such|kaufe?|zeig(?:e)?\s+mir|busca|encuentra|comprar?|cherche|trouve|acheter|cerca|trova|compra|zoek|vind|koop|szukaj|znajdź|kup|ara|bul|satın\s+al|ابحث|ابحث\s+عن|اشتري|جد\s+لي)\s+/i, " ")
+    // Intent phrases that name an Owlget flow, not a product: strip
+    // them so "check price protection for my headphones" yields
+    // "headphones", not the whole sentence (which then matched no
+    // owned item / deal and silently fell back to the first row).
+    .replace(/\b(?:check|checking|prüfen?|prüfe)\s+(?:the\s+)?(?:price\s*protection|preisgarantie|price\s*drop)\s*(?:for|für)?\s*(?:my\s+|meine[rn]?\s+)?/gi, " ")
+    .replace(/\bprice\s*protection\s*(?:for|für)\s*(?:my\s+|meine[rn]?\s+)?/gi, " ")
+    .replace(/\s+(?:with\s+)?(?:the\s+|dem\s+|der\s+)?seller\b.*$/i, " ")
+    .replace(/\bfor\s+a\s+(?:lower|better|cheaper)\s+price\b/gi, " ")
+    .replace(/^\s*(?:please\s+)?sell\s+(?:my\s+|meine[rn]?\s+)?/i, " ")
+    .replace(/(?:^|\s)(?:please\s+)?(?:find|search(?:\s+for)?|buy|get|look\s+for|show\s+me|negotiat\w*|verhandel\w*|finde|suche|such|kaufe?|zeig(?:e)?\s+mir|busca|encuentra|comprar?|cherche|trouve|acheter|cerca|trova|compra|zoek|vind|koop|szukaj|znajdź|kup|ara|bul|satın\s+al|ابحث|ابحث\s+عن|اشتري|جد\s+لي)\s+/i, " ")
     .replace(/\b(?:and\s+)?show\s+me\s+(?:the\s+)?(?:best\s+)?(?:real\s+)?offers?\b.*$/i, "")
     .replace(/\b(?:with\s+)?(?:the\s+)?best\s+(?:real\s+)?offers?\b.*$/i, "")
     .replace(/(?:under|below|for\s+less(?:\s+than)?|unter|für\s+unter|moins\s+de|por\s+menos\s+de|per\s+meno\s+di|onder|poniżej|altında|لأقل\s+من|بأقل\s+من)\s*(?:€|eur)?\s*\d[\d.,\s]*(?:€|eur(?:os?)?)?\b/gi, " ")
@@ -2635,7 +2674,16 @@ function fixChatPlan(
   // so they work even when the model classifies loosely.
   if (/\b(protect|protection|refund|price\s?drop|cheaper now|preisgarantie|erstatt|proteg|rembours|rimborso|bescherm|zwrot|iade|حماية|استرداد)/i.test(message) && out.intent !== "deal_search") {
     out = { ...out, intent: "protect", product: out.product ?? productFromMessage(message) };
-  } else if (/\b(sell|resell|verkauf|verkopen|vender|vendre|vendere|sprzeda|satmak|بيع)/i.test(message) && out.intent !== "deal_search" && out.intent !== "wishlist_add") {
+  } else if (
+    // Resale ONLY when the user is the seller: the word must be the
+    // standalone verb ("sell my…"), never the noun "seller" — a
+    // "negotiate with the seller" message was being hijacked into a
+    // resale flow because the old pattern matched the "sell" prefix
+    // of "seller" and overrode the negotiate intent.
+    out.intent !== "deal_search" && out.intent !== "wishlist_add" && out.intent !== "negotiate"
+    && !/\b(negotiat|haggl|verhandel|aushandel)/i.test(message)
+    && /\b(sell|resell|verkaufen|verkauf|verkopen|vender|vendre|vendere|sprzedaż|sprzedam|satmak|satış)\b/i.test(message)
+  ) {
     out = { ...out, intent: "sell", product: out.product ?? productFromMessage(message) };
   }
   const derived = productFromMessage(message);
@@ -5306,7 +5354,9 @@ export const Actions = {
       const historyText = args.history
         .map((m) => `${m.role === "user" ? "User" : "Owlget"}: ${m.content}`)
         .join("\n");
-      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets marketplace sellers (eBay, Kleinanzeigen, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben) — corporate retailers don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.\n- intent "data_question": user asks about their own saved things. topic: warranties (warranty expiry), money (spending/budget/subscriptions), reminders (what's due/reminders), owned (what they own / their library), wishlist (their wishlist), savings (how much saved).\n- intent "general": anything else — greetings, how Owlget works, advice. Write a helpful, short reply (max 3 sentences, plain language). For the other intents, reply is one short friendly sentence saying what you are doing, e.g. "Searching for headphones under €250 now…".
+      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets marketplace sellers (eBay, Kleinanzeigen, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben) — corporate retailers don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.
+- intent "protect": user asks about price protection — whether something they already bought got cheaper, or a refund/price-drop claim. Extract the owned product name if they name one, else null. NEVER classify "negotiate with the seller" as protect or sell.
+- intent "sell": user wants to sell or resell something THEY own (they are the seller). Extract the product. A message about talking TO a seller is "negotiate", never "sell".\n- intent "data_question": user asks about their own saved things. topic: warranties (warranty expiry), money (spending/budget/subscriptions), reminders (what's due/reminders), owned (what they own / their library), wishlist (their wishlist), savings (how much saved).\n- intent "general": anything else — greetings, how Owlget works, advice. Write a helpful, short reply (max 3 sentences, plain language). For the other intents, reply is one short friendly sentence saying what you are doing, e.g. "Searching for headphones under €250 now…".
 - NEVER quote, repeat or read back the user's own message in "reply" — replies may be spoken aloud, and hearing their own words read back annoys users. Refer to the product by a short natural name only when needed; never copy the user's sentence.\n- ALWAYS write "reply" in the user's selected language (see below), even when the user wrote in a different language — but keep brand and model names exactly as written.\n- Never promise to buy anything: Owlget only searches and the user always approves before buying.\n\nConversation so far:\n${historyText || "(new conversation)"}\n\nNewest user message: "${args.message}"`;
       // Connected brain first (Gemini, then Groq); built-in inference
       // is the fallback so chat works with no keys at all. Only the
@@ -5317,7 +5367,7 @@ export const Actions = {
       try {
         const fromProvider = await providerJson(
           ctx,
-          `${langPrompt}\n\nRespond with JSON only, in exactly this shape: {"intent":"deal_search"|"wishlist_add"|"negotiate"|"data_question"|"general","product":"..." or null,"budgetEur":123 or null,"topic":"warranties"|"money"|"reminders"|"owned"|"wishlist"|"savings" or null,"reply":"..."}`,
+          `${langPrompt}\n\nRespond with JSON only, in exactly this shape: {"intent":"deal_search"|"wishlist_add"|"negotiate"|"protect"|"sell"|"data_question"|"general","product":"..." or null,"budgetEur":123 or null,"topic":"warranties"|"money"|"reminders"|"owned"|"wishlist"|"savings" or null,"reply":"..."}`,
         );
         const checkedProvider = schemaOut.safeParse(fromProvider);
         if (checkedProvider.success) out = checkedProvider.data;
@@ -6839,16 +6889,34 @@ export const Actions = {
           return finish(false, srv(lang, "test.groqErr", { status: String(res.status) }));
         }
         if (args.provider === "cartesia") {
-          const res = await fetch("https://api.cartesia.ai/voices", { headers: { "X-API-Key": key, "Cartesia-Version": "2024-06-10" } });
-          if (res.ok) return finish(true, "Connected — Cartesia answered. Owlget's instant voice will use Cartesia Sonic first: fastest, most natural, ChatGPT-like. No device voice is ever used.");
+          const res = await fetch("https://api.cartesia.ai/voices", { headers: { "X-API-Key": key, "Cartesia-Version": "2025-04-16" } });
           if (res.status === 401 || res.status === 403) return finish(false, "Cartesia rejected this key. Copy the whole key from your Cartesia dashboard (API Keys) and try again.");
-          return finish(false, `Cartesia didn't answer just now (error ${res.status}). Your key is saved — try the test again in a minute.`);
+          if (!res.ok) return finish(false, `Cartesia didn't answer just now (error ${res.status}). Your key is saved — try the test again in a minute.`);
+          // The account endpoint answering is NOT proof the voice
+          // works — synthesize one tiny word with the exact call the
+          // live voice uses, so a "Connected" result means speech
+          // really plays. (A key can list voices yet fail TTS, e.g.
+          // no TTS permission or an unavailable voice/model.)
+          try {
+            await cartesiaTts(key, "Hi", "en");
+            return finish(true, "Connected — Cartesia answered and generated a test voice clip. Owlget's instant voice will use Cartesia Sonic first: fastest, most natural, ChatGPT-like. No device voice is ever used.");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : "";
+            return finish(false, `Cartesia key connects, but voice generation failed${msg ? ` (${msg})` : ""}. Check the key has text-to-speech access and your plan includes the Sonic model, then test again — until this passes, spoken replies fall back to the next voice.`);
+          }
         }
         if (args.provider === "elevenlabs") {
           const res = await fetch("https://api.elevenlabs.io/v1/user", { headers: { "xi-api-key": key } });
-          if (res.ok) return finish(true, "Connected — ElevenLabs answered. Owlget will use ElevenLabs as its premium voice when Cartesia is not connected.");
           if (res.status === 401 || res.status === 403) return finish(false, "ElevenLabs rejected this key. Copy the whole key from your ElevenLabs profile (API Keys) and try again.");
-          return finish(false, `ElevenLabs didn't answer just now (error ${res.status}). Your key is saved — try again in a minute.`);
+          if (!res.ok) return finish(false, `ElevenLabs didn't answer just now (error ${res.status}). Your key is saved — try again in a minute.`);
+          try {
+            await elevenLabsTts(key, "Hi");
+            return finish(true, "Connected — ElevenLabs answered and generated a test voice clip. Owlget will use ElevenLabs as its premium voice when Cartesia is not connected.");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : "";
+            if (msg.includes("402")) return finish(false, "ElevenLabs key connects, but the account is out of credits (402 Payment Required) — voice generation is billed per character, so add credits or a plan in ElevenLabs, then test again. Until this passes, spoken replies fall back to the next voice.");
+            return finish(false, `ElevenLabs key connects, but voice generation failed${msg ? ` (${msg})` : ""}. Check the key has text-to-speech permission, then test again — until this passes, spoken replies fall back to the next voice.`);
+          }
         }
         if (args.provider === "cloudflare") {
           // Cloudflare key format: "accountId:apiToken" — test with a harmless models call shape; any non-401 means reachable.
@@ -6921,6 +6989,11 @@ export const Actions = {
         return fallback(VOICE_FAIL_NOTE[uiLang]("noKey"));
       }
       const usage = await getAiUsage(ctx);
+      // When a connected premium voice fails, remember it: the final
+      // note must blame the real failure, not the Gemini daily cap —
+      // users were told "today's free limit is reached" while
+      // Cartesia/ElevenLabs were connected and silently erroring.
+      let premiumFailed = false;
       // --- Recommended primary: Cartesia Sonic (instant voice) ---
       if (cartesiaKey) {
         const ck = ttsCacheKey("cartesia", args.text, languageCode, rate);
@@ -6932,7 +7005,7 @@ export const Actions = {
           if (ttsCache.size > 24) ttsCache.clear();
           ttsCache.set(ck, out);
           return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "cartesia", cached: false, note: null };
-        } catch { /* fall through to ElevenLabs / Gemini */ }
+        } catch { premiumFailed = true; /* fall through to ElevenLabs / Gemini */ }
       }
       // --- Alternative premium voice: ElevenLabs ---
       if (elevenKey) {
@@ -6945,7 +7018,7 @@ export const Actions = {
           if (ttsCache.size > 24) ttsCache.clear();
           ttsCache.set(ck, out);
           return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "elevenlabs", cached: false, note: null };
-        } catch { /* fall through */ }
+        } catch { premiumFailed = true; /* fall through */ }
       }
 
       // --- Optional Chirp upgrade first (larger allowance) ---
@@ -6996,9 +7069,13 @@ export const Actions = {
           return { audioBase64: hit.audioBase64, mimeType: hit.mimeType, provider: "gemini", cached: true, note: null };
         }
         if (usage.dayVoiceGenerations >= AI_DAILY_CAPS.voiceGenerations) {
+          // A connected premium voice already failed above — the cap
+          // is not the story the user needs; the failure is.
+          if (premiumFailed) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
           return fallback(VOICE_FAIL_NOTE[uiLang]("limit", String(AI_DAILY_CAPS.voiceGenerations)));
         }
         if (usage.voiceGenerations >= AI_LIMITS.voiceGenerations) {
+          if (premiumFailed) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
           return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
         }
         try {
