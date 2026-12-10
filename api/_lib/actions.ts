@@ -72,6 +72,10 @@ const offerSchema = z.object({
   // (eBay Browse / Amazon Product Advertising) instead of web search:
   // the display name of that API, e.g. "eBay API". Null otherwise.
   apiSource: z.string().nullable().optional(),
+  // The exact product title as the source page / retailer API named
+  // it (model name included) — the buy flow shows and files THIS,
+  // never the bare search query. Optional: older reports parse.
+  title: z.string().nullable().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -2422,6 +2426,14 @@ async function searchOffers(
         { retailer: o.retailer, priceCents: cents, url, urlKind: "product" as const, note: o.note || T.checkedAt(fmtTime(checkedAt, lang)), totalCents: cents, deliveryCents: null, score: 0, sellerType: "retailer" },
         false,
       );
+      // Carry the source page's exact product title onto the offer —
+      // the buy flow shows and files THIS title, never the bare
+      // search query, and refuses offers with no exact title at all.
+      if (url) {
+        const cand = cands.get(`${o.retailer.toLowerCase()}|${cents}|${url}`);
+        const page = evidenceItems.find((e) => e.url === url);
+        if (cand && page?.title) cand.title = page.title;
+      }
     }
   }
 
@@ -2494,20 +2506,20 @@ async function searchOffers(
       offers = branded
         .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
         .slice(0, 8)
-        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
     } else if (branded.length > 0) {
       const rest = candList.filter((c) => !branded.includes(c));
       offers = [
         ...branded.sort((a, b) => a.total - b.total),
         ...rest.sort((a, b) => a.total - b.total),
-      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
     }
   }
   if (!offers) {
     offers = candList
       .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
       .slice(0, 8)
-      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType }));
+      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
   }
 
   // API-sourced offers carry facts the web pipeline cannot see (the
@@ -2543,7 +2555,14 @@ async function searchOffers(
     for (const it of evidenceItems) { if (it.url) { const prev = pageTextByUrl.get(it.url) ?? ""; if (it.text.length > prev.length) pageTextByUrl.set(it.url, `${it.title}\n${it.text}`); } }
     offers = offers
       .map((o) => {
-        const delivery = parseDeliveryCents(o.note);
+        // ONE delivery figure per offer, everywhere: the cost parsed
+        // from the retailer's full page text (or returned by its API)
+        // when the candidate was built. Re-parsing the short display
+        // note here produced a SECOND, different figure for the same
+        // offer (Conrad €4.99 in one place, €138.65 in another;
+        // Amazon free here, €4.99 there) — the note is only a
+        // fallback for offers that never got a page-level parse.
+        const delivery = o.deliveryCents ?? parseDeliveryCents(o.note);
         const sellerType = AGG.has(o.retailer) ? "aggregator" : SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) || /marketplace/i.test(o.retailer) ? "marketplace" : "retailer";
         const totalCents = o.priceCents + (delivery ?? 0);
         let score = 70;
@@ -3274,6 +3293,129 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
     }
   }
   return items.slice(0, 14);
+}
+
+// =====================================================================
+// Buy it for me — ONE pick, ONE total, an honest state machine
+// =====================================================================
+// Omar's live failure: chat's Buy card used an Alternate offer whose
+// link was a generic CATEGORY page (not the product), named no model,
+// claimed a total while delivery was "shown at checkout", and filed
+// the order + passport + protection the moment he approved — before
+// any payment existed. The state machine now is:
+//   prepareBuy      → the server (never the client) picks the ONE
+//                     buyable offer and quotes the exact total.
+//   buyDealForMe    → the user's single approval. Marks the deal
+//                     "approved" = PENDING PAYMENT and returns the
+//                     checkout handoff. Files NOTHING in the library.
+//   confirmDealBought → only after the user confirms they paid on the
+//                     retailer's page: files the tracked order, the
+//                     passport shell and 30-day price protection.
+// An offer is buyable ONLY when it has a verified PRODUCT page
+// (urlKind "product" with a real http(s) URL — category and search
+// links are rejected, never dressed up as checkout) AND a known
+// delivery cost (free delivery = 0 counts as known). With unknown
+// delivery Owlget refuses to name a total at all. The total is always
+// priceCents + deliveryCents computed HERE, so chat, Find deals and
+// the library can never disagree (the old €4.99-vs-€138.65 split came
+// from two different delivery parses; the search pipeline now keeps
+// one delivery figure per offer — see the enrichment step).
+type BuyPick = { offer: Offer; totalCents: number };
+// A URL is a verified PRODUCT page only when its shape says so —
+// the stored urlKind flag alone is not proof (Omar's €617 dead-end
+// was an eBay /b/ BROWSE page a report had labelled "product", and
+// the Alternate link was a category page). Browse / category /
+// search shapes are rejected whatever the flag claims, eBay must be
+// an /itm/ item page, Amazon a /dp/ (or /gp/product/) page, OTTO a
+// /p/ page — and the offer must carry the exact product title from
+// its source page or API, so the buy card names the real model,
+// never the bare search query.
+function isVerifiedProductUrl(raw: string): boolean {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  const path = u.pathname.toLowerCase();
+  const host = u.hostname.toLowerCase();
+  if (/(^|\/)(b|sch|str|browse|katalog|catalog|catalogue|category|kategorie)(\/|$)/.test(path)) return false;
+  if (/(^|\/)search(\.|\/|$)/.test(path) || /(^|\/)suche(\.|\/|$)/.test(path)) return false;
+  if (u.searchParams.has("q") || u.searchParams.has("query") || u.searchParams.has("keyword") || u.searchParams.has("searchtext")) return false;
+  if (host.includes("ebay.")) return path.includes("/itm/");
+  if (host.includes("amazon.")) return path.includes("/dp/") || path.includes("/gp/product/");
+  if (host.includes("otto.")) return path.includes("/p/");
+  return true;
+}
+function isBuyableOffer(o: Offer): boolean {
+  return (
+    o.urlKind === "product" &&
+    !!o.url &&
+    isVerifiedProductUrl(o.url) &&
+    !!o.title?.trim() &&
+    o.deliveryCents != null
+  );
+}
+function pickBuyOffer(offers: Offer[]): BuyPick | null {
+  const eligible = offers.filter(isBuyableOffer);
+  if (eligible.length === 0) return null;
+  const best = eligible.reduce((a, b) =>
+    a.priceCents + (a.deliveryCents ?? 0) <= b.priceCents + (b.deliveryCents ?? 0) ? a : b,
+  );
+  return { offer: best, totalCents: best.priceCents + (best.deliveryCents ?? 0) };
+}
+function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" | "delivery_unknown" {
+  if (offers.length === 0) return "no_offers";
+  const hasVerifiedProduct = offers.some(
+    (o) => o.urlKind === "product" && !!o.url && isVerifiedProductUrl(o.url) && !!o.title?.trim(),
+  );
+  if (!hasVerifiedProduct) return "no_verified_product";
+  return "delivery_unknown";
+}
+const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
+  no_offers: "This deal has no offers to buy yet — run the search first.",
+  no_verified_product:
+    "Buy it for me needs a verified product page. This deal only links to a category or search page, so there is no exact product to buy — open the deal and choose a verified offer instead.",
+  delivery_unknown:
+    "Delivery isn't verified for the buyable offers yet, so Owlget won't guess a total. Re-run the search, or pick an offer whose delivery is shown.",
+};
+// The deepest honest handoff a link can make: where the retailer
+// supports a prefilled basket (Amazon, when the product URL carries
+// an ASIN), approval lands on a basket already holding the exact
+// item. Everywhere else the handoff is the exact product page
+// itself — a web app cannot drive a third-party shop's checkout
+// across origins, past its login or CAPTCHA, and Owlget never
+// pretends otherwise; the user confirms payment there, with their
+// own saved card or wallet, and nowhere else.
+function checkoutDeepLink(offer: Offer): string {
+  const url = offer.url ?? "";
+  if (/amazon\./i.test(offer.retailer) || /amazon\./i.test(url)) {
+    const asin = /\/dp\/([A-Z0-9]{10})/i.exec(url)?.[1] ?? /\/gp\/product\/([A-Z0-9]{10})/i.exec(url)?.[1];
+    if (asin) {
+      try {
+        const u = new URL(url);
+        return `${u.origin}/gp/aws/cart/add.html?ASIN.1=${asin}&Quantity.1=1`;
+      } catch { /* fall through to the product page */ }
+    }
+  }
+  return url;
+}
+async function loadDealForBuy(
+  ctx: Ctx,
+  sessionToken: string | undefined,
+  dealId: number,
+): Promise<{ deal: typeof schema.dealRequests.$inferSelect; offers: Offer[]; writeId: number }> {
+  const scope = await resolveScope(ctx, sessionToken);
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.dealRequests)
+    .where(and(eq(schema.dealRequests.id, dealId), inArray(schema.dealRequests.userId, scope.visible)));
+  const deal = rows[0];
+  if (!deal) throw new Error("Deal not found.");
+  let offers: Offer[] = [];
+  try {
+    const parsed = z.array(offerSchema).safeParse(JSON.parse(deal.offersJson));
+    if (parsed.success) offers = parsed.data;
+  } catch { offers = []; }
+  return { deal, offers, writeId: scope.writeId };
 }
 
 export const Actions = {
@@ -6868,54 +7010,110 @@ export const Actions = {
   // price protection on, starts order/delivery tracking, creates the
   // product passport shell, and returns the retailer's own product
   // page so the user finishes payment there in one tap.
-  buyDealForMe: defineAction({
+  prepareBuy: defineAction({
     privileged: [privileged.readEnv],
-    description: "Approval-gated buy: files a deal's best verified offer as a tracked order in the library with price protection on and returns the retailer's checkout handoff link. Never charges anything itself.",
+    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, verified delivery and the single total (price + delivery), or an honest reason no buy is possible (no verified product page, or delivery unknown). Picks server-side so chat and Find deals always show the identical figure.",
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
     response: z.object({
-      ownedId: z.number(), retailer: z.string(), totalCents: z.number(),
-      checkoutUrl: z.string().nullable(), checkoutMode: z.literal("handoff"),
-      protectionUntil: z.string(),
+      eligible: z.boolean(),
+      reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown"]).nullable(),
+      productTitle: z.string(),
+      retailer: z.string().nullable(),
+      priceCents: z.number().nullable(),
+      deliveryCents: z.number().nullable(),
+      totalCents: z.number().nullable(),
+      deliveryTime: z.string().nullable(),
+      checkoutUrl: z.string().nullable(),
+      status: z.string(),
     }),
     async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
+      const pick = pickBuyOffer(offers);
+      if (!pick) {
+        return {
+          eligible: false,
+          reason: buyBlockReason(offers),
+          productTitle: cleanDealTitle(deal.query),
+          retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
+          deliveryTime: null, checkoutUrl: null, status: deal.status,
+        };
+      }
+      const o = pick.offer;
+      return {
+        eligible: true,
+        reason: null,
+        productTitle: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
+        retailer: o.retailer,
+        priceCents: o.priceCents,
+        deliveryCents: o.deliveryCents,
+        totalCents: pick.totalCents,
+        deliveryTime: o.deliveryTime ?? null,
+        checkoutUrl: checkoutDeepLink(o),
+        status: deal.status,
+      };
+    },
+  }),
+
+  buyDealForMe: defineAction({
+    privileged: [privileged.readEnv],
+    description: "The user's single buy approval: re-picks the verified offer server-side, marks the deal Pending payment (status approved) and returns the checkout handoff (prefilled Amazon basket link where the product URL carries an ASIN, otherwise the exact product page). Files NOTHING in the library and charges NOTHING — the order, passport and price protection are only created by confirmDealBought after the user confirms payment on the retailer's page.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    response: z.object({
+      retailer: z.string(), totalCents: z.number(), productTitle: z.string(),
+      checkoutUrl: z.string(), status: z.literal("pending_payment"),
+    }),
+    async handler(ctx, args) {
+      const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
+      if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
+      const pick = pickBuyOffer(offers);
+      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
-      const deal = rows[0];
-      if (!deal) throw new Error("Deal not found.");
-      let offers: Offer[] = [];
-      try {
-        const parsed = z.array(offerSchema).safeParse(JSON.parse(deal.offersJson));
-        if (parsed.success) offers = parsed.data;
-      } catch { offers = []; }
-      if (offers.length === 0) throw new Error("This deal has no verified offer to buy.");
-      const best = offers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b));
-      const total = best.totalCents || best.priceCents;
+      await db.update(schema.dealRequests).set({ status: "approved", bestPriceCents: pick.totalCents }).where(eq(schema.dealRequests.id, deal.id));
+      ctx.invalidateQueries();
+      const o = pick.offer;
+      return {
+        retailer: o.retailer,
+        totalCents: pick.totalCents,
+        productTitle: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
+        checkoutUrl: checkoutDeepLink(o),
+        status: "pending_payment" as const,
+      };
+    },
+  }),
+
+  confirmDealBought: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Files the purchase AFTER the user confirms they paid on the retailer's page: creates the tracked order in the library with the passport shell and 30-day price protection at the approved total, and marks the deal bought. Refuses unless the deal is in Pending payment (approved) state, so nothing is ever filed before payment.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    response: z.object({
+      ownedId: z.number(), retailer: z.string(), totalCents: z.number(), protectionUntil: z.string(),
+    }),
+    async handler(ctx, args) {
+      const { deal, offers, writeId } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
+      if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
+      if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
+      const pick = pickBuyOffer(offers);
+      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
+      const o = pick.offer;
       const today = new Date();
       const dayStr = (d: Date) => d.toISOString().slice(0, 10);
       const protectionUntil = dayStr(new Date(today.getTime() + 30 * 86400000));
+      const db = ctx.db<typeof schema>();
       const ins = await db.insert(schema.ownedItems).values({
-        userId: scope.writeId,
-        name: deal.query,
+        userId: writeId,
+        name: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
         category: "Other",
-        retailer: best.retailer,
+        retailer: o.retailer,
         purchaseDate: dayStr(today),
-        pricePaidCents: total,
+        pricePaidCents: pick.totalCents,
         protectionStatus: "watching",
         protectionUntil,
         orderStatus: "ordered",
-        notes: "Ordered via Owlget approval — finish payment on the retailer's page; the receipt scan completes this passport.",
+        notes: "Payment confirmed by you on the retailer's page after Owlget's approval handoff; the receipt scan completes this passport.",
       }).returning({ id: schema.ownedItems.id });
-      await db.update(schema.dealRequests).set({ status: "bought", bestPriceCents: total }).where(eq(schema.dealRequests.id, deal.id));
+      await db.update(schema.dealRequests).set({ status: "bought", bestPriceCents: pick.totalCents }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
-      return {
-        ownedId: ins[0]!.id,
-        retailer: best.retailer,
-        totalCents: total,
-        checkoutUrl: best.url ?? null,
-        checkoutMode: "handoff" as const,
-        protectionUntil,
-      };
+      return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents: pick.totalCents, protectionUntil };
     },
   }),
 
