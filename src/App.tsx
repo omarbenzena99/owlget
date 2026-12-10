@@ -1051,6 +1051,7 @@ function DealCard({ deal }: { deal: Deal }) {
                   className={`border-t border-black/5 dark:border-white/10 ${o.stock === "out" ? "opacity-55" : ""}`}
                 >
                   <td className="px-3 py-2 font-medium text-[var(--text)]">
+                    {o.imageUrl && <img src={o.imageUrl} alt={o.title ?? o.retailer} loading="lazy" className="mr-2 inline-block h-10 w-10 rounded-xl object-cover align-middle" />}
                     {offerHref(o) ? (
                       <a
                         href={offerHref(o)!}
@@ -5741,7 +5742,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
   });
   const q = quoteQ.data;
   const phase: "quote" | "pending" | "done" = localPhase ?? (q?.status === "bought" ? "done" : q?.status === "approved" ? "pending" : "quote");
-  const photo = q ? deckPhoto(q.productTitle) : null;
+  const photo = q?.imageUrl ? { img: q.imageUrl, altKey: "prod.earbudsAlt" } : q ? deckPhoto(q.productTitle) : null;
 
   const onApprove = () => {
     setErr(null);
@@ -6284,8 +6285,8 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   // search links or untitled rows has no real product to show, and
   // the orb then shows no item card at all — never a dressed-up
   // search query or a category page wearing a product's name.
-  const leadOffer = deal?.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0) ?? null;
-  const photo = leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
+  const leadOffer = deal?.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0 && !!o.imageUrl) ?? null;
+  const photo = leadOffer?.imageUrl ? { img: leadOffer.imageUrl, altKey: "prod.earbudsAlt" } : leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
   const stageSteps = steps;
 
   return (
