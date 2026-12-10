@@ -131,6 +131,130 @@ function cleanDealTitle(raw: string): string {
   return s;
 }
 
+// The EXACT product name for My products: the brand's own name for
+// the product, never the customer's raw chat sentence. Sentence
+// fragments are stripped by cleanDealTitle; the brand casing map then
+// restores the manufacturer's own spelling (PlayStation, iPhone,
+// AirPods …) and the PS5/PS4 shorthands expand to the full product
+// name. Casing/expansion only — no model or generation is ever
+// invented beyond what the words themselves say.
+const BRAND_CASING: [RegExp, string][] = [
+  [/\bplaystation\b/gi, "PlayStation"],
+  [/\biphone\b/gi, "iPhone"],
+  [/\bipad\b/gi, "iPad"],
+  [/\bmacbook\b/gi, "MacBook"],
+  [/\bairpods\b/gi, "AirPods"],
+  [/\bhomepod\b/gi, "HomePod"],
+  [/\bdelonghi\b/gi, "DeLonghi"],
+  [/\bde'longhi\b/gi, "DeLonghi"],
+  [/\bmiele\b/gi, "Miele"],
+  [/\bdyson\b/gi, "Dyson"],
+  [/\bnespresso\b/gi, "Nespresso"],
+  [/\bjbl\b/gi, "JBL"],
+  [/\bbose\b/gi, "Bose"],
+  [/\bsony\b/gi, "Sony"],
+  [/\bsamsung\b/gi, "Samsung"],
+  [/\bnintendo\b/gi, "Nintendo"],
+  [/\bxbox\b/gi, "Xbox"],
+  [/\blego\b/gi, "LEGO"],
+  [/\bikea\b/gi, "IKEA"],
+];
+function exactProductName(raw: string): string {
+  let s = cleanDealTitle(raw);
+  if (!/playstation/i.test(s)) {
+    s = s.replace(/\bps5\b/gi, "PlayStation 5").replace(/\bps4\b/gi, "PlayStation 4");
+  } else {
+    s = s.replace(/playstation\s+ps5\b/gi, "PlayStation 5").replace(/playstation\s+ps4\b/gi, "PlayStation 4");
+  }
+  for (const [re, rep] of BRAND_CASING) s = s.replace(re, rep);
+  return s;
+}
+
+// Exact product name recovered from the retailer's own offer URL
+// when the offer carries no title (older reports): the model is
+// read out of the URL slug itself — "…/Sony-PlayStation-5-Blu-Ray-
+// Edition-…" IS the retailer's naming of the product — never
+// guessed from the chat text. Only well-known model patterns are
+// extracted; anything else returns null and the caller falls back
+// to the cleaned name.
+function nameFromOfferUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  let slug = "";
+  try {
+    slug = decodeURIComponent(new URL(rawUrl).pathname).replace(/[-_/]+/g, " ").toLowerCase();
+  } catch {
+    return null;
+  }
+  const ps = /playstation\s*([45])\b/.exec(slug) ?? /\bps([45])\b/.exec(slug);
+  if (ps) return `PlayStation ${ps[1]}`;
+  const ip = /iphone\s*(\d{1,2})(?:\s*(pro|max|plus|mini))?/.exec(slug);
+  if (ip) return `iPhone ${ip[1]}${ip[2] ? ` ${ip[2] === "pro" ? "Pro" : ip[2] === "max" ? "Max" : ip[2] === "plus" ? "Plus" : "mini"}` : ""}`;
+  const xm = /wh\s*1000xm(\d)/.exec(slug);
+  if (xm) return `Sony WH-1000XM${xm[1]}`;
+  const gal = /galaxy\s*s(\d{2})(?:\s*(ultra|plus))?/.exec(slug);
+  if (gal) return `Samsung Galaxy S${gal[1]}${gal[2] ? (gal[2] === "ultra" ? " Ultra" : "+") : ""}`;
+  const ap = /airpods\s*(pro)?\s*(\d)?/.exec(slug);
+  if (ap) return `AirPods${ap[1] ? " Pro" : ""}${ap[2] ? ` ${ap[2]}` : ""}`;
+  return null;
+}
+
+// Category for a filed product, inferred from the product's own name
+// — the same category set the UI offers (client CATEGORIES). Used
+// when a buy is filed automatically (chat Buy, negotiation accept),
+// where the old code filed everything as "Other". Conservative
+// keyword rules, first match wins; anything unrecognised stays
+// "Other" rather than guessing.
+const CATEGORY_RULES: [RegExp, string][] = [
+  [/playstation|xbox|nintendo|\bswitch\b|\bps[45]\b|console|spielkonsole|gaming/i, "Gaming"],
+  [/washing machine|waschmaschine|tumble dryer|wäschetrockner|vacuum|staubsauger|espresso|coffee machine|kaffeemaschine|fridge|kühlschrank|dishwasher|spülmaschine|air fryer|heißluftfritteuse|oven|backofen|microwave|mikrowelle/i, "Home"],
+  [/hair dryer|haartrockner|perfume|parfüm|skincare|hautpflege|lipstick|lippenstift|make-?up|shampoo|hair straightener|glätteisen/i, "Beauty"],
+  [/sneaker|trainer|shoe|schuh|jacket|jacke|dress|kleid|handbag|handtasche|\bwatch\b(?!\s*pro)|armbanduhr/i, "Fashion"],
+  [/bicycle|fahrrad|e-?bike|dumbbell|hantel|treadmill|laufband|yoga|tent|zelt|\bski\b|football|fußball|basketball/i, "Sports"],
+  [/lego|spielzeug|\btoy\b|stroller|kinderwagen|baby/i, "Kids"],
+  [/iphone|ipad|smartphone|galaxy|pixel|handy|macbook|laptop|notebook|tablet|headphone|kopfhörer|earbud|airpod|in-?ear|over-?ear|smartwatch|apple watch|monitor|\btv\b|fernseher|camera|kamera|drone|drohne|speaker|lautsprecher|keyboard|tastatur|computer mouse|router|\bssd\b|printer|drucker/i, "Tech"],
+];
+function inferCategory(name: string): string {
+  for (const [re, cat] of CATEGORY_RULES) if (re.test(name)) return cat;
+  return "Other";
+}
+
+// Negotiation landing zone — ONE rule for every pack (manual and
+// autopilot): the zone sits INSIDE opening…walkaway, its low end a
+// touch above the opening offer, its high end the walkaway. The old
+// formula (low = opening × 1.03, high = walkaway) produced an
+// INVERTED zone whenever the walkaway had been clamped down to the
+// opening (low > high, e.g. "€184.00 – €179.00"); clamping the low
+// end into [opening, walkaway] makes an inverted zone impossible.
+function landingZone(opening: number, walkaway: number): { low: number; high: number } {
+  const high = Math.max(opening, walkaway);
+  const low = Math.min(Math.max(opening, Math.round(opening * 1.03)), high);
+  return { low, high };
+}
+
+// The ONE derivation of a deal report's best price: parse the stored
+// offers, apply the same link/title hygiene and price sanity as the
+// report read path, and take the cheapest SHOWN price. getDashboard's
+// saved total uses this too — the stored bestPriceCents column is a
+// cache written at search time and could disagree with the offers
+// the report actually shows (the "saved figure keeps changing"
+// complaint); deriving from the offers everywhere makes every
+// surface quote the same figure.
+function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): number | null {
+  let offers: Offer[] = [];
+  try {
+    const parsed = JSON.parse(row.offersJson) as unknown;
+    const checked = z.array(offerSchema).safeParse(parsed);
+    if (checked.success) offers = checked.data;
+  } catch {
+    offers = [];
+  }
+  if (offers.length === 0) return row.bestPriceCents;
+  offers = offers.map((o) => sanitizeOfferLink(o, row.query));
+  offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
+  offers = sanitizePriceOffers(row.query, offers).offers;
+  return offers.length > 0 ? Math.min(...offers.map((o) => o.priceCents)) : row.bestPriceCents;
+}
+
 function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   let offers: Offer[] = [];
   try {
@@ -183,8 +307,10 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
     // never a price written later by a buy action (the selected
     // offer's total used to overwrite this field, so the header
     // "Best price" changed into whatever the user picked). Derived
-    // here, on read, from the shown offers only.
-    bestPriceCents: offers.length > 0 ? Math.min(...offers.map((o) => o.priceCents)) : row.bestPriceCents,
+    // here, on read, from the shown offers only — through the ONE
+    // shared derivation (derivedBestPriceCents) the dashboard's
+    // saved total also uses, so the figures can never disagree.
+    bestPriceCents: derivedBestPriceCents(row),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -3295,7 +3421,11 @@ async function runProtectionCheck(
 }> {
   const { lang } = await profileLocale(ctx);
   const { offers } = await searchOffers(ctx, item.name, null, lang);
-  const best = offers[0] ?? null;
+  // A price drop only counts against a price the user could actually
+  // pay: an out-of-stock offer is not a buyable price, so the check
+  // compares against the cheapest IN-STOCK offer (and finds no drop
+  // when everything is out of stock).
+  const best = offers.find((o) => o.stock !== "out") ?? null;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   let status: string = item.protectionStatus === "none" ? "watching" : item.protectionStatus;
@@ -3597,9 +3727,19 @@ function toNegotiation(row: typeof schema.negotiations.$inferSelect) {
     const checked = negotiationRow.shape.log.safeParse(parsed);
     if (checked.success) log = checked.data;
   } catch { log = []; }
+  // Landing-zone hygiene on read (display-only): packs written by
+  // the old formula can carry an INVERTED zone (low above high —
+  // e.g. €198.90 – €194.08) whenever the walkaway had been clamped
+  // to the opening. Recompute from opening/walkaway through the one
+  // landingZone() rule so every pack shows a zone that makes sense.
+  const zone = row.openingCents != null && row.walkawayCents != null
+    ? landingZone(row.openingCents, row.walkawayCents)
+    : null;
   return {
     id: row.id,
-    productName: row.productName,
+    // Same display hygiene: a pack started from a raw chat sentence
+    // shows the exact brand/model name, not the sentence.
+    productName: exactProductName(row.productName),
     retailer: row.retailer,
     dealRequestId: row.dealRequestId,
     groupBuyId: row.groupBuyId,
@@ -3607,8 +3747,8 @@ function toNegotiation(row: typeof schema.negotiations.$inferSelect) {
     bestVerifiedCents: row.bestVerifiedCents,
     openingCents: row.openingCents,
     walkawayCents: row.walkawayCents,
-    landingLowCents: row.landingLowCents,
-    landingHighCents: row.landingHighCents,
+    landingLowCents: zone ? zone.low : row.landingLowCents,
+    landingHighCents: zone ? zone.high : row.landingHighCents,
     status: row.status,
     sellerOfferCents: row.sellerOfferCents,
     agreedPriceCents: row.agreedPriceCents,
@@ -3701,8 +3841,8 @@ async function autoPrepareNegotiationPacks(
         bestVerifiedCents: bestVerified,
         openingCents: opening,
         walkawayCents: walkaway,
-        landingLowCents: Math.round(opening * 1.03),
-        landingHighCents: walkaway,
+        landingLowCents: landingZone(opening, walkaway).low,
+        landingHighCents: landingZone(opening, walkaway).high,
         productUrl: offer.url,
         logJson: JSON.stringify(log),
       });
@@ -3856,7 +3996,7 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
 // €4.99-vs-€138.65 split came from two different delivery parses;
 // the search pipeline now keeps one delivery figure per offer — see
 // the enrichment step).
-type BuySkipReason = "no_verified_product" | "wrong_product" | "comparison_site";
+type BuySkipReason = "no_verified_product" | "wrong_product" | "comparison_site" | "out_of_stock";
 type BuyPick = {
   offer: Offer;
   totalCents: number;
@@ -3901,7 +4041,13 @@ function isBuyableOffer(o: Offer): boolean {
   );
 }
 function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPick | null {
-  const eligible = offers.filter(isBuyableOffer);
+  // Out of stock is TRUE ineligibility: an offer the source page
+  // itself marks unavailable can never be the Buy default (the live
+  // A–Z test: the cheapest offer was out of stock, yet Buy picked
+  // it). It is excluded from the pick and the alternatives alike and
+  // reported in skippedCheaper with the out_of_stock reason, so the
+  // card can say exactly why the cheapest price is not the buy.
+  const eligible = offers.filter((o) => isBuyableOffer(o) && o.stock !== "out");
   if (eligible.length === 0) return null;
   // Wrong-generation guard: when the search names a generation /
   // version number ("AirPods Pro 2", "Series 9"), an offer whose
@@ -3950,11 +4096,13 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
     const t = totalOf(o);
     if (t >= bestTotal) continue;
     if (skippedCheaper && t >= skippedCheaper.totalCents) continue;
-    const reason: BuySkipReason = o.sellerType === "aggregator" && direct.length > 0
-      ? "comparison_site"
-      : !isBuyableOffer(o)
-        ? (genTokens.length > 0 && !genMatch(o) ? "wrong_product" : "no_verified_product")
-        : "wrong_product";
+    const reason: BuySkipReason = o.stock === "out" && isBuyableOffer(o)
+      ? "out_of_stock"
+      : o.sellerType === "aggregator" && direct.length > 0
+        ? "comparison_site"
+        : !isBuyableOffer(o)
+          ? (genTokens.length > 0 && !genMatch(o) ? "wrong_product" : "no_verified_product")
+          : "wrong_product";
     skippedCheaper = { retailer: o.retailer, totalCents: t, reason };
   }
   const alternatives = directPool
@@ -3969,14 +4117,21 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
     skippedCheaper,
   };
 }
-function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" {
+function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" | "out_of_stock" {
   if (offers.length === 0) return "no_offers";
+  // Every verified product page is out of stock: say that, not the
+  // generic "no verified product" — the product pages exist, the
+  // stock does not.
+  const buyable = offers.filter(isBuyableOffer);
+  if (buyable.length > 0 && buyable.every((o) => o.stock === "out")) return "out_of_stock";
   return "no_verified_product";
 }
 const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
   no_offers: "This deal has no offers to buy yet — run the search first.",
   no_verified_product:
     "Buy it for me needs a verified product page. This deal only links to a category or search page, so there is no exact product to buy — open the deal and choose a verified offer instead.",
+  out_of_stock:
+    "Every verified offer for this product is marked out of stock right now, so there is nothing to buy yet — track it on your wishlist and Owlget will watch for it coming back.",
 };
 // The deepest honest handoff a link can make: where the retailer
 // supports a prefilled basket (Amazon, when the product URL carries
@@ -4124,11 +4279,18 @@ export const Actions = {
       const negotiatedSavings = negs
         .filter((n) => n.status === "bought" && n.agreedPriceCents != null)
         .reduce((s, n) => s + Math.max(0, (n.bestVerifiedCents ?? n.agreedPriceCents!) - n.agreedPriceCents!), 0);
+      // ONE source for the saved figure: each bought deal's best
+      // price is derived from the offers its report actually shows
+      // (derivedBestPriceCents — the same derivation the deal cards
+      // use), never the stored cache column, which could disagree
+      // with the shown offers and made the saved total differ
+      // between surfaces.
       const saved = deals
         .filter((d) => d.status === "bought")
         .reduce((sum, d) => {
-          if (d.budgetCents != null && d.bestPriceCents != null) {
-            return sum + Math.max(0, d.budgetCents - d.bestPriceCents);
+          const best = derivedBestPriceCents(d);
+          if (d.budgetCents != null && best != null) {
+            return sum + Math.max(0, d.budgetCents - best);
           }
           return sum;
         }, 0) + protectionReceived + negotiatedSavings;
@@ -4482,8 +4644,14 @@ export const Actions = {
       return {
         items: rows.map((r) => ({
           id: r.id,
-          name: r.name,
-          category: r.category,
+          // Display-level name hygiene (stored rows are never
+          // rewritten on read): a product filed from a raw chat
+          // sentence shows its exact brand/model name here — the
+          // same treatment deal titles get in toDeal. A blanket
+          // "Other" category likewise shows the category the
+          // product's own name implies.
+          name: exactProductName(r.name),
+          category: r.category === "Other" ? inferCategory(r.name) : r.category,
           productUrl: r.productUrl,
           retailer: r.retailer,
           targetPriceCents: r.targetPriceCents,
@@ -4668,8 +4836,14 @@ export const Actions = {
       return {
         items: rows.map((r) => ({
           id: r.id,
-          name: r.name,
-          category: r.category,
+          // Display-level name hygiene (stored rows are never
+          // rewritten on read): a product filed from a raw chat
+          // sentence shows its exact brand/model name here — the
+          // same treatment deal titles get in toDeal. A blanket
+          // "Other" category likewise shows the category the
+          // product's own name implies.
+          name: exactProductName(r.name),
+          category: r.category === "Other" ? inferCategory(r.name) : r.category,
           retailer: r.retailer,
           purchaseDate: r.purchaseDate,
           pricePaidCents: r.pricePaidCents,
@@ -5699,8 +5873,7 @@ export const Actions = {
       if (memberCount >= 5) opening = Math.round(opening * 0.93);
       else if (memberCount >= 2) opening = Math.round(opening * 0.96);
       const walkaway = Math.max(opening, Math.min(anchor, Math.round((bestVerified ?? anchor) * 1.02)));
-      const landingLow = Math.round(opening * 1.03);
-      const landingHigh = walkaway;
+      const { low: landingLow, high: landingHigh } = landingZone(opening, walkaway);
       const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
       const leverageLine = bestVerified != null
         ? `The best verified price anywhere is ${eur(bestVerified)}${sellerOffer && sellerPrice !== bestVerified ? ` (this seller lists ${eur(sellerPrice!)})` : ""}. Verified offers: ${offers.slice(0, 5).map((o) => `${o.retailer} ${eur(o.totalCents || o.priceCents)}`).join(", ")}.`
@@ -5870,13 +6043,49 @@ export const Actions = {
       const today = new Date().toISOString().slice(0, 10);
       const until = new Date(`${today}T00:00:00`);
       until.setDate(until.getDate() + 30);
+      // The filed product carries the EXACT brand/model name — the
+      // linked deal report's offer title from the retailer's own
+      // page when there is one (plus its model/EAN/MPN identifiers),
+      // never the raw chat sentence the negotiation was started
+      // from; the category is inferred from that exact name instead
+      // of a blanket "Other".
+      let filedName = exactProductName(n.productName);
+      let filedIds: { modelNumber: string | null; ean: string | null; mpn: string | null } = { modelNumber: null, ean: null, mpn: null };
+      if (n.dealRequestId) {
+        try {
+          const dealRows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, n.dealRequestId), inArray(schema.dealRequests.userId, scope.visible)));
+          const dealRow = dealRows[0];
+          if (dealRow) {
+            const parsed = z.array(offerSchema).safeParse(JSON.parse(dealRow.offersJson));
+            if (parsed.success && parsed.data.length > 0) {
+              const match = parsed.data.find((o) => o.retailer.trim().toLowerCase() === n.retailer.trim().toLowerCase() && o.title?.trim()) ?? parsed.data.find((o) => o.title?.trim());
+              if (match?.title?.trim()) {
+                filedName = match.title.trim();
+                filedIds = { modelNumber: match.modelNumber ?? null, ean: match.ean ?? null, mpn: match.mpn ?? null };
+              } else {
+                // No offer titles (older reports): the exact model
+                // can still come from the retailer's own offer URL
+                // slug ("…PlayStation-5…") — the source's naming,
+                // not a guess from the chat text.
+                const anyMatch = parsed.data.find((o) => o.retailer.trim().toLowerCase() === n.retailer.trim().toLowerCase()) ?? parsed.data[0];
+                const fromUrl = nameFromOfferUrl(anyMatch?.url) ?? nameFromOfferUrl(n.productUrl);
+                if (fromUrl) filedName = fromUrl;
+                if (anyMatch) filedIds = { modelNumber: anyMatch.modelNumber ?? null, ean: anyMatch.ean ?? null, mpn: anyMatch.mpn ?? null };
+              }
+            }
+          }
+        } catch { /* fall back to the cleaned negotiation name */ }
+      }
       const inserted = await db
         .insert(schema.ownedItems).values({ userId: scope.writeId,
-          name: n.productName,
-          category: "Other",
+          name: filedName,
+          category: inferCategory(filedName),
           retailer: n.retailer,
           purchaseDate: today,
           pricePaidCents: price,
+          modelNumber: filedIds.modelNumber,
+          ean: filedIds.ean,
+          mpn: filedIds.mpn,
           protectionStatus: "watching",
           protectionUntil: until.toISOString().slice(0, 10),
           dealRequestId: n.dealRequestId,
@@ -7720,11 +7929,11 @@ export const Actions = {
   // page so the user finishes payment there in one tap.
   prepareBuy: defineAction({
     privileged: [privileged.readEnv],
-    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, or no verified product page). The default pick is the CHEAPEST eligible offer by total — a risk/trust flag never silently overrides it; the pick carries its risk flag + reasons so the card can warn clearly, the other eligible offers come back as switchable alternatives, and a cheaper-but-ineligible offer is reported in skippedCheaper with the reason it was skipped. An explicit offerUrl selection (one of the deal's eligible offers) is honoured instead of the default. Picks server-side so chat and Find deals always show the identical figure.",
+    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, no verified product page, or every verified offer out of stock). The default pick is the CHEAPEST eligible offer by total — eligible means a verified product page that is NOT marked out of stock; a risk/trust flag never silently overrides it; the pick carries its risk flag + reasons so the card can warn clearly, the other eligible offers come back as switchable alternatives, and a cheaper-but-ineligible offer (including an out-of-stock one) is reported in skippedCheaper with the reason it was skipped. An explicit offerUrl selection (one of the deal's eligible offers) is honoured instead of the default. Picks server-side so chat and Find deals always show the identical figure.",
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
     response: z.object({
       eligible: z.boolean(),
-      reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown"]).nullable(),
+      reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown", "out_of_stock"]).nullable(),
       productTitle: z.string(),
       retailer: z.string().nullable(),
       priceCents: z.number().nullable(),
@@ -7763,7 +7972,7 @@ export const Actions = {
       skippedCheaper: z.object({
         retailer: z.string(),
         totalCents: z.number(),
-        reason: z.enum(["no_verified_product", "wrong_product", "comparison_site"]),
+        reason: z.enum(["no_verified_product", "wrong_product", "comparison_site", "out_of_stock"]),
       }).nullable(),
     }),
     async handler(ctx, args) {
@@ -7785,7 +7994,7 @@ export const Actions = {
       return {
         eligible: true,
         reason: null,
-        productTitle: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
+        productTitle: o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query)),
         retailer: o.retailer,
         priceCents: o.priceCents,
         deliveryCents: o.deliveryCents,
@@ -7800,7 +8009,7 @@ export const Actions = {
         offerUrl: o.url ?? null,
         alternatives: pick.alternatives.map((a) => ({
           retailer: a.retailer,
-          productTitle: a.title?.trim() ? a.title.trim() : cleanDealTitle(deal.query),
+          productTitle: a.title?.trim() ? a.title.trim() : (nameFromOfferUrl(a.url) ?? cleanDealTitle(deal.query)),
           priceCents: a.priceCents,
           deliveryCents: a.deliveryCents,
           totalCents: a.priceCents + (a.deliveryCents ?? 0),
@@ -7839,7 +8048,7 @@ export const Actions = {
       return {
         retailer: o.retailer,
         totalCents: pick.totalCents,
-        productTitle: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
+        productTitle: o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query)),
         deliveryAtCheckout: pick.deliveryAtCheckout,
         checkoutUrl: checkoutDeepLink(o),
         status: "pending_payment" as const,
@@ -7865,10 +8074,11 @@ export const Actions = {
       const dayStr = (d: Date) => d.toISOString().slice(0, 10);
       const protectionUntil = dayStr(new Date(today.getTime() + 30 * 86400000));
       const db = ctx.db<typeof schema>();
+      const filedName = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
       const ins = await db.insert(schema.ownedItems).values({
         userId: writeId,
-        name: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
-        category: "Other",
+        name: filedName,
+        category: inferCategory(filedName),
         retailer: o.retailer,
         purchaseDate: dayStr(today),
         pricePaidCents: pick.totalCents,
