@@ -903,6 +903,8 @@ const ALL_ENV_NAMES = [
   "GROQ_API_KEY", "TAVILY_API_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY",
   "CLOUDFLARE_API_TOKEN", "DATABASE_URL", "AUTH_SECRET",
   "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
+  "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
+  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RESEND_API_KEY",
 ];
 let envCache: Record<string, string | null> | null = null;
 async function loadEnv(ctx: Ctx): Promise<Record<string, string | null>> {
@@ -7599,6 +7601,16 @@ export const Actions = {
         facebook: z.boolean(),
         apple: z.boolean(),
       }),
+      payments: z.object({
+        stripeSecretSet: z.boolean(),
+        stripePublishableSet: z.boolean(),
+        stripePriceSet: z.boolean(),
+      }),
+      alerts: z.object({
+        vapidPublicSet: z.boolean(),
+        vapidPrivateSet: z.boolean(),
+        resendSet: z.boolean(),
+      }),
     }),
     async handler(ctx, args) {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -7617,6 +7629,36 @@ export const Actions = {
           facebook: (await envValue(ctx, "FACEBOOK_APP_ID")) != null,
           apple: (await envValue(ctx, "APPLE_CLIENT_ID")) != null,
         },
+        payments: {
+          stripeSecretSet: (await envValue(ctx, "STRIPE_SECRET_KEY")) != null,
+          stripePublishableSet: (await envValue(ctx, "STRIPE_PUBLISHABLE_KEY")) != null,
+          stripePriceSet: (await envValue(ctx, "STRIPE_PRICE_ID")) != null,
+        },
+        alerts: {
+          vapidPublicSet: (await envValue(ctx, "VAPID_PUBLIC_KEY")) != null,
+          vapidPrivateSet: (await envValue(ctx, "VAPID_PRIVATE_KEY")) != null,
+          resendSet: (await envValue(ctx, "RESEND_API_KEY")) != null,
+        },
+      };
+    },
+  }),
+
+
+  getAlertSetup: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Reports whether push/email alert delivery is configured on the server: the VAPID public key (a public identifier, safe to return — the browser needs it to subscribe) or null, and booleans for the VAPID private key and the email provider key. Never returns private keys or secrets.",
+    request: z.object({}),
+    response: z.object({
+      vapidPublicKey: z.string().nullable(),
+      vapidPrivateSet: z.boolean(),
+      emailProviderSet: z.boolean(),
+    }),
+    async handler(ctx) {
+      return {
+        vapidPublicKey: await envValue(ctx, "VAPID_PUBLIC_KEY"),
+        vapidPrivateSet: (await envValue(ctx, "VAPID_PRIVATE_KEY")) != null,
+        emailProviderSet: (await envValue(ctx, "RESEND_API_KEY")) != null,
       };
     },
   }),
