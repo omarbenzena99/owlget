@@ -22,7 +22,7 @@ export function langFromLocale(v: string | null | undefined): Lang {
 export function localeOf(l: Lang): string {
   return LANGS.find((x) => x.code === l)?.locale ?? "en-GB";
 }
-export function isRtl(l: Lang): boolean {
+export function isRtl(_l: Lang): boolean {
   return false;
 }
 
@@ -2659,6 +2659,67 @@ const EXTRA21: Partial<Record<Lang, Dict>> = {
 };
 for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA21[l] = { ...EXTRA21.en };
 for (const l of Object.keys(EXTRA21) as Lang[]) { const d = EXTRA21[l]; if (d) Object.assign(DICTS[l], d); }
+
+// EXTRA23 — Sell channels board: eight verified channels with exact
+// logos and honest statuses (eBay live API; Kleinanzeigen via
+// clasify + PRO, Vinted Pro Integrations, Facebook Marketplace
+// Partner Program and Amazon SP-API partner-ready; Etsy, Shopify
+// and WooCommerce via the seller's own shop/store API). Overrides
+// the old eBay-only sell copy in en/de; other languages inherit en.
+const EXTRA23: Partial<Record<Lang, Dict>> = {
+  en: {
+    "sell.title": "Sell my stuff",
+    "sell.sub": "One listing, eight real channels — eBay by API (live once your own developer app is connected in the board below), four partner-ready, three through your own shop — one buyer inbox, and every stat that matters in a single dashboard. Every channel shows its exact logo and its honest status: nothing counts as connected until it really is.",
+    "sell.statsNote": "Totals across all your listings below. eBay syncs by API once connected; on partner and own-shop channels you list there first and paste the link — Owlget tracks the numbers you enter and never invents a view, a sale or revenue.",
+    "sell.empty": "Nothing listed yet. Create your first listing above — pick something from your library, choose the channels, and Owlget tracks it on each one.",
+    "sell.chan.live": "Live API",
+    "sell.chan.liveSetup": "Live API — setup needed",
+    "sell.chan.partner": "Partner-ready — contact",
+    "sell.chan.api": "Your shop's API",
+    "conn.state.apiAvailable": "API available — your shop",
+    "conn.openSite": "Open site",
+    "conn.docs": "API docs",
+    "conn.applyClasify": "Partner: clasify",
+    "conn.applySpApi": "Apply: SP-API",
+    "conn.applyPartner": "Partner programme",
+    "conn.body.kleinanzeigen": "Kleinanzeigen itself offers no public API. The verified route is clasify Business — a partner coordinated with Kleinanzeigen: it needs a Kleinanzeigen PRO package and a clasify Pro plan, then clasify publishes and syncs your listings and answers messages. Contact clasify to start; Owlget tracks the channel here.",
+    "conn.body.vinted": "Vinted Pro Integrations is Vinted's official API (Items, Orders, Webhooks) — but only for allowlisted Vinted Pro businesses. Register as a Pro seller, apply for the allowlist, and generate your token in the Pro Integrations portal. Without that approval there is no connection to fake — list in Vinted and track it here meanwhile.",
+    "conn.body.facebook": "There is no API for a personal Marketplace seller account. Meta's Marketplace Partner Program lets approved classifieds partners publish listings through its Product Item and Seller APIs — apply as a partner to use it. Until then, list in the Marketplace app and track the listing here.",
+    "conn.body.etsy": "Etsy's Open API v3 is public and verified: register your own app in Etsy's developer portal, connect your shop with OAuth (listings_w scope), and listings, orders and inventory sync with your shop. Bring your own shop credentials to go live — until then, list on Etsy and track it here.",
+    "conn.body.shopify": "Shopify's Admin API is public for your own store: create an app for your store (Dev Dashboard), grant the product scopes, and its access token syncs products and orders. Bring your own store's token to go live — until then, sell in your store and track the channel here.",
+    "conn.body.woocommerce": "WooCommerce builds a public REST API (v3) into the plugin itself: in your store go to WooCommerce → Settings → Advanced → REST API, generate a read/write consumer key, and products and orders can sync. Bring your own store's keys to go live — until then, track the channel here.",
+    "conn.body.amazon": "Amazon Seller runs on the Selling Partner API (SP-API): Amazon must approve your developer profile and roles first, and it needs a Professional seller account. Apply in Seller Central under Apps and Services → Develop Apps. Until approval, list in Seller Central and track it here.",
+    "conn.channelsNote": "How to read this board: Live API means the channel connects through Owlget as soon as its own setup is done — for eBay that is your own developer app plus OAuth, and its card above shows whether yours is connected yet. Partner-ready means a real programme exists and approval or contact is the only missing step. Your shop's API means a public API exists for your own shop or store and you bring its credentials. Depop, Wallapop, Marktplaats and willhaben stay out — no verified partner or API route exists for them.",
+    "pillar.sellSub": "One listing, eight real channels — eBay by API, partner-ready marketplaces and your own shop — with the honest status on each.",
+  },
+  de: {
+    "sell.title": "Meine Sachen verkaufen",
+    "sell.sub": "Ein Angebot, acht echte Kanäle — eBay per API (live, sobald deine eigene Entwickler-App in der Übersicht unten verbunden ist), vier partnerbereit, drei über deinen eigenen Shop — ein Käufer-Posteingang und jede wichtige Zahl in einem Dashboard. Jeder Kanal zeigt sein genaues Logo und seinen ehrlichen Status: Nichts gilt als verbunden, bevor es das wirklich ist.",
+    "sell.statsNote": "Summen über alle deine Angebote unten. eBay synchronisiert per API, sobald es verbunden ist; auf Partner- und Shop-Kanälen stellst du dort zuerst ein und fügst den Link ein — Owlget verfolgt die Zahlen, die du eingibst, und erfindet nie einen Aufruf, einen Verkauf oder Umsatz.",
+    "sell.empty": "Noch nichts eingestellt. Erstelle oben dein erstes Angebot — wähle etwas aus deiner Bibliothek, wähle die Kanäle, und Owlget verfolgt es auf jedem einzelnen.",
+    "sell.chan.live": "Live-API",
+    "sell.chan.liveSetup": "Live-API — Einrichtung nötig",
+    "sell.chan.partner": "Partnerbereit — Kontakt",
+    "sell.chan.api": "API deines Shops",
+    "conn.state.apiAvailable": "API verfügbar — dein Shop",
+    "conn.openSite": "Seite öffnen",
+    "conn.docs": "API-Doku",
+    "conn.applyClasify": "Partner: clasify",
+    "conn.applySpApi": "Bewerben: SP-API",
+    "conn.applyPartner": "Partnerprogramm",
+    "conn.body.kleinanzeigen": "Kleinanzeigen selbst bietet keine öffentliche API. Der geprüfte Weg ist clasify Business — ein mit Kleinanzeigen abgestimmter Partner: Er braucht ein Kleinanzeigen-PRO-Paket und einen clasify-Pro-Tarif, dann veröffentlicht und synchronisiert clasify deine Anzeigen und beantwortet Nachrichten. Starte per Kontakt zu clasify; Owlget verfolgt den Kanal hier.",
+    "conn.body.vinted": "Vinted Pro Integrations ist Vinteds offizielle API (Items, Orders, Webhooks) — aber nur für Pro-Unternehmen auf der Allowlist. Registriere dich als Pro-Verkäufer, bewirb dich für die Allowlist und erstelle dein Token im Pro-Integrations-Portal. Ohne diese Freigabe gibt es keine Verbindung vorzutäuschen — stelle solange auf Vinted ein und verfolge es hier.",
+    "conn.body.facebook": "Für ein privates Marketplace-Verkäuferkonto gibt es keine API. Metas Marketplace Partner Program lässt zugelassene Kleinanzeigen-Partner Angebote über seine Product-Item- und Seller-APIs veröffentlichen — bewirb dich als Partner, um es zu nutzen. Stelle bis dahin in der Marketplace-App ein und verfolge das Angebot hier.",
+    "conn.body.etsy": "Etsys Open API v3 ist öffentlich und geprüft: Registriere deine eigene App im Etsy-Entwicklerportal, verbinde deinen Shop per OAuth (Scope listings_w), und Angebote, Bestellungen und Bestand synchronisieren mit deinem Shop. Bringe deine eigenen Shop-Zugangsdaten mit, um live zu gehen — stelle bis dahin auf Etsy ein und verfolge es hier.",
+    "conn.body.shopify": "Shopifys Admin API ist öffentlich für deinen eigenen Store: Erstelle eine App für deinen Store (Dev Dashboard), vergib die Produkt-Scopes, und ihr Access Token synchronisiert Produkte und Bestellungen. Bringe das Token deines eigenen Stores mit, um live zu gehen — verkaufe bis dahin in deinem Store und verfolge den Kanal hier.",
+    "conn.body.woocommerce": "WooCommerce baut eine öffentliche REST API (v3) direkt ins Plugin: Erzeuge in deinem Store unter WooCommerce → Einstellungen → Erweitert → REST API einen Consumer-Key mit Lese-/Schreibrechten, und Produkte und Bestellungen können synchronisieren. Bringe die Keys deines eigenen Stores mit, um live zu gehen — verfolge den Kanal bis dahin hier.",
+    "conn.body.amazon": "Amazon Seller läuft über die Selling Partner API (SP-API): Amazon muss zuerst dein Entwicklerprofil und deine Rollen freigeben, und es braucht ein Professional-Verkäuferkonto. Bewirb dich in der Seller Central unter Apps und Services → Apps entwickeln. Stelle bis zur Freigabe in der Seller Central ein und verfolge es hier.",
+    "conn.channelsNote": "So liest du diese Übersicht: Live-API heißt, der Kanal verbindet sich über Owlget, sobald seine eigene Einrichtung erledigt ist — bei eBay sind das deine eigene Entwickler-App plus OAuth, und seine Karte oben zeigt, ob deine schon verbunden ist. Partnerbereit heißt, ein echtes Programm existiert und Freigabe oder Kontakt ist der einzige fehlende Schritt. API deines Shops heißt, eine öffentliche API existiert für deinen eigenen Shop oder Store und du bringst seine Zugangsdaten mit. Depop, Wallapop, Marktplaats und willhaben bleiben draußen — für sie existiert kein geprüfter Partner- oder API-Weg.",
+    "pillar.sellSub": "Ein Angebot, acht echte Kanäle — eBay per API, partnerbereite Marktplätze und dein eigener Shop — mit dem ehrlichen Status zu jedem.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA23[l] = { ...EXTRA23.en };
+for (const l of Object.keys(EXTRA23) as Lang[]) { const d = EXTRA23[l]; if (d) Object.assign(DICTS[l], d); }
 
 export function t(key: string, vars?: Record<string, string>): string {
   let s = DICTS[current][key] ?? en[key] ?? key;

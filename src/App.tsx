@@ -109,6 +109,9 @@ import wallapopLogo from "./assets/logos/wallapop.svg";
 import marktplaatsLogo from "./assets/logos/marktplaats.png";
 import willhabenLogo from "./assets/logos/willhaben.svg";
 import facebookLogo from "./assets/logos/facebook.svg";
+import etsyLogo from "./assets/logos/etsy.svg";
+import shopifyLogo from "./assets/logos/shopify.svg";
+import woocommerceLogo from "./assets/logos/woocommerce.svg";
 import idealoLogo from "./assets/logos/idealo.png";
 import geizhalsLogo from "./assets/logos/geizhals.png";
 import galaxusLogo from "./assets/logos/galaxus.png";
@@ -5051,6 +5054,12 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
   );
 }
 
+// SwipeDeck and OwlgetEffect are retained components the current
+// homepage (ReferenceHome) does not mount; referencing them here
+// keeps them deliberately in the bundle instead of silently dead.
+void SwipeDeck;
+void OwlgetEffect;
+
 function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void }) {
   useLang();
   const [tourOpen, setTourOpen] = useState(false);
@@ -9525,6 +9534,9 @@ const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
   { name: "Kleinanzeigen", src: kleinanzeigenLogo, match: /kleinanzeigen/ },
   { name: "Vinted", src: vintedLogo, match: /vinted/ },
   { name: "Facebook Marketplace", src: facebookLogo, match: /facebook|marketplace/ },
+  { name: "Etsy", src: etsyLogo, match: /etsy/ },
+  { name: "Shopify", src: shopifyLogo, match: /shopify/ },
+  { name: "WooCommerce", src: woocommerceLogo, match: /woocommerce/ },
   { name: "Depop", src: depopLogo, match: /depop/ },
   { name: "Wallapop", src: wallapopLogo, match: /wallapop/ },
   { name: "Marktplaats", src: marktplaatsLogo, match: /marktplaats/ },
@@ -10240,36 +10252,92 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
   );
 }
 
-// ---------------------------------------------------------- Sell on eBay
-// The seller hub: list on eBay — the one marketplace with a working
-// API connection — keep every buyer conversation in Messages, and
-// see views, messages, sales, revenue and conversion in one place.
-// Honest by design: no marketplace account is connected until its
-// real connect flow says so (see ConnectedAccounts) — until then the
-// numbers are entered/imported by the user, and Owlget never invents
-// a view, a sale or a cent of revenue.
-// Sell runs on eBay ONLY: it is the one marketplace with a working
-// API connection in Owlget (the owner's own eBay developer app +
-// OAuth — see ConnectedAccounts). Kleinanzeigen, Vinted, Facebook
-// Marketplace, Depop, Wallapop, Marktplaats and willhaben publish no
-// public seller API, so there was nothing real to connect them to —
-// they were removed as sell platforms instead of pretending. "Other"
-// went earlier for the same reason (no site to open, no API).
-const SELL_PLATFORMS = [
-  { id: "ebay", name: "eBay", home: "https://www.ebay.de" },
-] as const;
-type SellPlatformId = (typeof SELL_PLATFORMS)[number]["id"];
+// ---------------------------------------------------------- Sell channels
+// The seller hub: one listing tracked across every channel that has
+// a VERIFIED route to sell — each with its exact brand logo (never
+// bare text) and its honest status, in three kinds:
+// - "live": eBay — a working API connection in Owlget today (the
+//   owner's own eBay developer app + OAuth, see ConnectedAccounts).
+// - "partner": a real partner programme exists and approval/contact
+//   is the missing step — Kleinanzeigen via clasify Business (the
+//   Kleinanzeigen-coordinated partner; needs a Kleinanzeigen PRO
+//   package + clasify Pro), Vinted Pro Integrations (official API,
+//   allowlisted Pro businesses only), Facebook Marketplace Partner
+//   Program (approved partners publish via Meta's Product Item /
+//   Seller APIs; no personal-seller API), Amazon Seller via SP-API
+//   (Amazon-approved developer profile, Professional account).
+// - "api": a public API for the seller's OWN shop/store, credentials
+//   brought by the seller — Etsy Open API v3, Shopify Admin API,
+//   WooCommerce REST API.
+// Honest by design: no channel counts as connected until its real
+// connect flow says so — until then the user lists on the channel
+// itself, pastes the link, and the numbers are entered/imported by
+// the user; Owlget never invents a view, a sale or a cent of revenue.
+// Depop, Wallapop, Marktplaats and willhaben stay removed: no
+// verified partner or API route was found for them.
+type SellChannelKind = "live" | "partner" | "api";
+type SellPlatformId = "ebay" | "kleinanzeigen" | "vinted" | "facebook" | "etsy" | "shopify" | "woocommerce" | "amazon";
+const SELL_PLATFORMS: {
+  id: SellPlatformId;
+  name: string;
+  home: string;
+  kind: SellChannelKind;
+  bodyKey: string;
+  applyUrl?: string;
+  applyKey?: string;
+}[] = [
+  { id: "ebay", name: "eBay", home: "https://www.ebay.de", kind: "live", bodyKey: "conn.ebayBody" },
+  { id: "kleinanzeigen", name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de", kind: "partner", bodyKey: "conn.body.kleinanzeigen", applyUrl: "https://clasify.com/en/business/kleinanzeigen-api", applyKey: "conn.applyClasify" },
+  { id: "vinted", name: "Vinted", home: "https://www.vinted.de", kind: "partner", bodyKey: "conn.body.vinted", applyUrl: "https://pro-docs.svc.vinted.com", applyKey: "conn.docs" },
+  { id: "facebook", name: "Facebook Marketplace", home: "https://www.facebook.com/marketplace", kind: "partner", bodyKey: "conn.body.facebook", applyUrl: "https://developers.facebook.com/docs/marketplace/partnerships", applyKey: "conn.applyPartner" },
+  { id: "etsy", name: "Etsy", home: "https://www.etsy.com", kind: "api", bodyKey: "conn.body.etsy", applyUrl: "https://developers.etsy.com/documentation/tutorials/listings/", applyKey: "conn.docs" },
+  { id: "shopify", name: "Shopify", home: "https://www.shopify.com", kind: "api", bodyKey: "conn.body.shopify" },
+  { id: "woocommerce", name: "WooCommerce", home: "https://woocommerce.com", kind: "api", bodyKey: "conn.body.woocommerce", applyUrl: "https://woocommerce.github.io/woocommerce-rest-api-docs/", applyKey: "conn.docs" },
+  { id: "amazon", name: "Amazon Seller", home: "https://www.amazon.de", kind: "partner", bodyKey: "conn.body.amazon", applyUrl: "https://developer-docs.amazon/sp-api/docs/onboarding-overview", applyKey: "conn.applySpApi" },
+];
 type Listing = ApiResponse<typeof api, "listListings">["listings"][number];
 type ListingChannel = Listing["channels"][number];
+
+function sellPlatformMeta(id: string) {
+  return SELL_PLATFORMS.find((p) => p.id === id);
+}
+
+function channelKindKey(kind: SellChannelKind): string {
+  return kind === "live" ? "sell.chan.live" : kind === "partner" ? "sell.chan.partner" : "sell.chan.api";
+}
+
+// eBay's "Live API" label is earned, not printed: the channel only
+// reads Live once getConnectedAccounts says the OAuth connection is
+// actually there — until then every eBay label says setup is needed
+// (the Connected accounts board below carries the connect flow).
+function useEbayConnected(): boolean {
+  const q = useQuery({ queryKey: ["connected-accounts"], queryFn: () => api.getConnectedAccounts({}) });
+  return q.data?.accounts.find((a) => a.platform === "ebay")?.state === "connected";
+}
+
+function ebayKindLabel(connected: boolean): string {
+  return connected ? t("sell.chan.live") : t("sell.chan.liveSetup");
+}
+
+// The channel's exact brand logo on a white tile — the ONLY way a
+// sell channel is ever labelled in the picker, the channel board and
+// listing rows (a name alone is never the label; it rides beside the
+// logo for accessibility and search).
+function ChannelLogo({ name, tile = "h-8 w-14" }: { name: string; tile?: string }) {
+  const logo = companyLogo(name);
+  if (!logo) return null;
+  return (
+    <span className={`inline-flex ${tile} shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-black/10`}>
+      <img src={logo.src} alt={logo.name} className="max-h-[76%] w-auto max-w-[88%] object-contain" loading="lazy" />
+    </span>
+  );
+}
 
 // Listings created before the cleanup can still sit on the removed
 // platforms: their rows keep the platform's name and its "Open"
 // link so nothing already tracked breaks — they just can't be
 // picked for new listings any more.
 const LEGACY_SELL_PLATFORMS: Record<string, { name: string; home: string }> = {
-  kleinanzeigen: { name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de" },
-  facebook: { name: "Facebook Marketplace", home: "https://www.facebook.com/marketplace" },
-  vinted: { name: "Vinted", home: "https://www.vinted.de" },
   depop: { name: "Depop", home: "https://www.depop.com" },
   wallapop: { name: "Wallapop", home: "https://es.wallapop.com" },
   marktplaats: { name: "Marktplaats", home: "https://www.marktplaats.nl" },
@@ -10288,6 +10356,7 @@ function platformHome(id: string): string | undefined {
 function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
   const queryClient = useQueryClient();
+  const ebayConnected = useEbayConnected();
   const data = useQuery({ queryKey: ["listings"], queryFn: () => api.listListings({}) });
   const owned = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
   const threads = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}) });
@@ -10398,14 +10467,20 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
             <Field label={t("sell.askingPrice")}>
               <input aria-label={t("sell.askingPrice")} inputMode="decimal" className={inputCls} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
             </Field>
-            <div>
+            <div className="sm:col-span-2">
               <span className={labelCls}>{t("sell.platforms")}</span>
-              <div className="mt-1 flex flex-wrap gap-1.5">
+              <div className="mt-1 grid grid-cols-2 gap-1.5 lg:grid-cols-4">
                 {SELL_PLATFORMS.map((p) => {
                   const on = platforms.includes(p.id);
+                  const kindLabel = p.id === "ebay" ? ebayKindLabel(ebayConnected) : t(channelKindKey(p.kind));
                   return (
-                    <button key={p.id} type="button" aria-pressed={on} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`min-h-10 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${on ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
-                      {p.name}
+                    <button key={p.id} type="button" aria-pressed={on} aria-label={`${p.name} — ${kindLabel}`} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`flex min-h-12 items-center gap-2 rounded-2xl px-2.5 py-1.5 text-left ring-2 transition-transform active:scale-95 ${on ? "bg-[var(--surface-2)] ring-[var(--lime)]" : "bg-[var(--surface-2)] ring-transparent opacity-75"}`}>
+                      <ChannelLogo name={p.name} tile="h-7 w-12" />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-bold leading-tight text-[var(--text)]">{p.name}</span>
+                        <span className="block text-[11px] font-bold leading-tight text-[var(--dim)]">{kindLabel}</span>
+                      </span>
+                      {on && <Check className="ms-auto h-4 w-4 shrink-0 text-[var(--text)]" aria-hidden />}
                     </button>
                   );
                 })}
@@ -10499,6 +10574,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
 
 function ChannelRow({ channel }: { channel: ListingChannel }) {
   useLang();
+  const ebayConnected = useEbayConnected();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState(channel.url ?? "");
   const [status, setStatus] = useState(channel.status);
@@ -10534,6 +10610,17 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
           {url.trim() && <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-full bg-[var(--text)] px-3 text-xs font-bold text-[var(--bg)]">{t("sell.viewListing")}</a>}
         </span>
       </div>
+      {(() => {
+        const meta = sellPlatformMeta(channel.platform);
+        if (!meta) return null;
+        return (
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-[var(--dim)]">
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${meta.kind === "live" && ebayConnected ? "bg-[#cdf463] text-black" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{meta.id === "ebay" ? ebayKindLabel(ebayConnected) : t(channelKindKey(meta.kind))}</span>
+            <span>{t(meta.bodyKey)}</span>
+            {meta.applyUrl && <a href={meta.applyUrl} target="_blank" rel="noreferrer" className="font-bold text-[var(--text)] underline decoration-[#cdf463] underline-offset-2">{t(meta.applyKey ?? "conn.docs")}</a>}
+          </p>
+        );
+      })()}
       <div className="mt-2.5 flex flex-wrap items-end gap-2">
         <label className="sr-only" htmlFor={`chan-url-${channel.id}`}>{t("sell.listingUrl")}</label>
         <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-10 min-w-44 flex-1 rounded-xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
@@ -10557,12 +10644,16 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
 }
 
 // --------------------------------------------- Connected marketplace accounts
-// The honest connection board. eBay has a real OAuth flow the owner
-// completes with their own free eBay developer app (credentials and
-// tokens stay server-side; only a masked client id is ever shown).
-// Amazon and Facebook Marketplace are partner-gated, Kleinanzeigen
-// and Vinted publish no public seller API — those rows say so and
-// stay manual. No row ever pretends to be connected.
+// The honest connection board for all eight verified sell channels.
+// eBay has a real OAuth flow the owner completes with their own free
+// eBay developer app (credentials and tokens stay server-side; only
+// a masked client id is ever shown). The other seven render from
+// getConnectedAccounts with their verified status — partner-ready
+// (clasify for Kleinanzeigen, Vinted Pro Integrations, Facebook
+// Marketplace Partner Program, Amazon SP-API) or own-shop API
+// (Etsy, Shopify, WooCommerce) — each with its exact logo, what the
+// route requires, and its real contact/docs link. No row ever
+// pretends to be connected.
 function ConnectedAccounts() {
   useLang();
   const queryClient = useQueryClient();
@@ -10597,15 +10688,18 @@ function ConnectedAccounts() {
     onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
   });
   const ebay = data.data?.accounts.find((a) => a.platform === "ebay");
+  const otherAccounts = (data.data?.accounts ?? []).filter((a) => a.platform !== "ebay");
   const stateChip = (state: string) => state === "connected"
     ? <span className="rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.connected")}</span>
     : state === "ready"
       ? <span className="rounded-full bg-[#fdeeda] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.ready")}</span>
       : state === "partner_gated"
-        ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.partner")}</span>
-        : state === "no_api"
-          ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.noApi")}</span>
-          : <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.none")}</span>;
+        ? <span className="rounded-full bg-[#fdeeda] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("sell.chan.partner")}</span>
+        : state === "api_available"
+          ? <span className="rounded-full bg-[#e3d7ff] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.apiAvailable")}</span>
+          : state === "no_api"
+            ? <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.noApi")}</span>
+            : <span className="rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--dim)]">{t("conn.state.none")}</span>;
   return (
     <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("conn.title")}>
       <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("conn.title")}</h3>
@@ -10614,7 +10708,9 @@ function ConnectedAccounts() {
 
       <div className="mt-4 rounded-[22px] bg-[var(--surface-2)] p-4">
         <div className="flex flex-wrap items-center gap-2">
+          <ChannelLogo name="eBay" />
           <span className="font-display text-base font-extrabold text-[var(--text)]">eBay</span>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${ebay?.state === "connected" ? "bg-[#cdf463] text-black" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{ebayKindLabel(ebay?.state === "connected")}</span>
           {ebay?.clientIdMasked && <span className="text-xs font-bold text-[var(--dim)]">{t("conn.appKey")} {ebay.clientIdMasked}</span>}
           <span className="ms-auto">{ebay && stateChip(ebay.state)}</span>
         </div>
@@ -10648,11 +10744,33 @@ function ConnectedAccounts() {
         )}
       </div>
 
-      {/* The other marketplaces publish no public seller API, so
-          there is nothing real to connect — they were removed as
-          sell platforms entirely (see SELL_PLATFORMS). One honest
-          line replaces the old board of dead-end rows. */}
-      <p className="mt-3 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("conn.manualNote")}</p>
+      {/* The other seven verified channels: each card carries the
+          channel's exact logo, its honest status chip (partner-ready
+          or own-shop API), what the route actually requires, and the
+          real contact/docs link where one exists. None of them is
+          shown as connected — approval or the seller's own shop
+          credentials are the missing step, and the card says so. */}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {otherAccounts.map((a) => {
+          const meta = sellPlatformMeta(a.platform);
+          if (!meta) return null;
+          return (
+            <div key={a.platform} className="rounded-[22px] bg-[var(--surface-2)] p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <ChannelLogo name={meta.name} />
+                <span className="font-display min-w-0 truncate text-base font-extrabold text-[var(--text)]">{meta.name}</span>
+                <span className="ms-auto">{stateChip(a.state)}</span>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t(meta.bodyKey)}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a href={meta.home} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] ring-1 ring-[var(--border)]">{t("conn.openSite")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden /></a>
+                {meta.applyUrl && <a href={meta.applyUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--text)] px-3 text-xs font-bold text-[var(--bg)]">{t(meta.applyKey ?? "conn.docs")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden /></a>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("conn.channelsNote")}</p>
     </section>
   );
 }
