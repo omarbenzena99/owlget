@@ -81,14 +81,24 @@ import headphonesImg from "./assets/headphones.webp";
 import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
+// Transparent cut-outs of the same four product photos (white studio
+// background flood-keyed out at build time) — these are what float
+// around the hero phone and sit on the savings cards, as in Omar's
+// reference; the opaque originals stay for thumbnails and the deck.
+import headphonesCut from "./assets/headphones-cut.webp";
+import espressoCut from "./assets/espresso-cut.webp";
+import sneakersCut from "./assets/sneakers-cut.webp";
+import laptopCut from "./assets/laptop-cut.webp";
 import consoleImg from "./assets/console.webp";
 import companionImg from "./assets/companion.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
+import saturnMonoLogo from "./assets/logos/saturn-mono.svg";
 import ottoLogo from "./assets/logos/otto.svg";
 import ebayLogo from "./assets/logos/ebay.svg";
 import zalandoLogo from "./assets/logos/zalando.svg";
+import ikeaMonoLogo from "./assets/logos/ikea-mono.svg";
 import kleinanzeigenLogo from "./assets/logos/kleinanzeigen.svg";
 import vintedLogo from "./assets/logos/vinted.svg";
 import depopLogo from "./assets/logos/depop.svg";
@@ -1743,7 +1753,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         badge={t("sec.own")}
         title={t("feat.products.t")}
         sub={t("feat.products.c")}
-        gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffd9e8] to-[#fdeeda]"
+        gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffb59d] to-[#fdeeda]"
         darkText
         icon={<LibraryBig className="h-6 w-6" aria-hidden />}
         panel="library"
@@ -1765,7 +1775,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
           { label: t("prof.statOwned"), value: String(list.length), icon: <Package className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
           { label: t("own.statValue"), value: fmt(totalValue), icon: <Wallet className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
           { label: t("own.statWarranty"), value: String(underWarranty), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
-          { label: t("wid.protection"), value: String(watchingN), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
+          { label: t("wid.protection"), value: String(watchingN), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
         ];
         return (
           <section aria-label={t("own.statValue")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -1928,7 +1938,7 @@ function GiftWallet() {
               <p className="font-display text-base font-extrabold">{g.store}</p>
               <p className="mt-1 font-display text-2xl font-black">{fmt(g.balanceCents)}</p>
               <p className="mt-1 text-xs text-white/70">{g.codeHint ? `•••• ${g.codeHint}` : ""}{g.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(g.expiryDate) })}` : ""}</p>
-              <button type="button" className="mt-2 text-xs font-bold text-[#ffb3c7]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
+              <button type="button" className="mt-2 text-xs font-bold text-[#ff9d87]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
             </div>
           ))}
           {(data.data?.giftCards ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCards")}</p>}
@@ -2700,13 +2710,13 @@ function ReceiptInbox() {
 // line icon, so the library reads as one designed system and never
 // shows a photo of a product the user doesn't own.
 const CAT_ART: Record<string, { cls: string; icon: ReactNode }> = {
-  Tech: { cls: "from-[#d3ecff] to-[#a5c8f5]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
+  Tech: { cls: "from-[#e3d7ff] to-[#a5c8f5]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
   Home: { cls: "from-[#fdeeda] to-[#ffb59d]", icon: <Armchair className="h-6 w-6" aria-hidden /> },
-  Fashion: { cls: "from-[#ffd9e8] to-[#ffb3c7]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
+  Fashion: { cls: "from-[#ffb59d] to-[#ff9d87]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
   Sports: { cls: "from-[#e9fbc8] to-[#cdf463]", icon: <Dumbbell className="h-6 w-6" aria-hidden /> },
   Gaming: { cls: "from-[#e3d7ff] to-[#67c7ff]", icon: <Gamepad2 className="h-6 w-6" aria-hidden /> },
-  Beauty: { cls: "from-[#ffe9a8] to-[#ffd9e8]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  Kids: { cls: "from-[#d3ecff] to-[#ffd9e8]", icon: <Baby className="h-6 w-6" aria-hidden /> },
+  Beauty: { cls: "from-[#ffe9a8] to-[#ffb59d]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  Kids: { cls: "from-[#e3d7ff] to-[#ffb59d]", icon: <Baby className="h-6 w-6" aria-hidden /> },
   Motors: { cls: "from-[#ece9f7] to-[#b79ced]", icon: <Car className="h-6 w-6" aria-hidden /> },
   Other: { cls: "from-[#f3e7dd] to-[#e3d7ff]", icon: <Package className="h-6 w-6" aria-hidden /> },
 };
@@ -2782,7 +2792,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
               </span>
             )}
             {item.resaleStatus !== "none" && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ffd9e8] px-2 py-0.5 text-[11px] font-bold text-[#171321]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ffb59d] px-2 py-0.5 text-[11px] font-bold text-[#171321]">
                 <Tag className="h-3 w-3" aria-hidden /> {t(`resale.state.${item.resaleStatus}`)}
               </span>
             )}
@@ -3683,10 +3693,11 @@ export async function speakSmart(
 const RETAILER_LOGOS: { name: string; src: string }[] = [
   { name: "Amazon", src: amazonLogo },
   { name: "MediaMarkt", src: mediamarktLogo },
-  { name: "Saturn", src: saturnLogo },
+  { name: "Saturn", src: saturnMonoLogo },
   { name: "OTTO", src: ottoLogo },
   { name: "eBay", src: ebayLogo },
   { name: "Zalando", src: zalandoLogo },
+  { name: "IKEA", src: ikeaMonoLogo },
 ];
 
 function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }) {
@@ -3730,7 +3741,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
   );
   return (
     <div
-      className="marquee overflow-x-auto rounded-full bg-white py-1.5 ring-1 ring-black/5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="marquee overflow-x-auto bg-white py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&_img]:brightness-0"
       dir="ltr"
       aria-label={t("retailers.aria")}
     >
@@ -3747,10 +3758,10 @@ type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "se
 type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
 
 const SAVINGS = [
-  { nameKey: "prod.espresso", discount: "-18%", img: espressoImg, altKey: "prod.espressoAlt", promptKey: "save.promptEspresso" },
-  { nameKey: "prod.headphones", discount: "-24%", img: headphonesImg, altKey: "prod.headphonesAlt", promptKey: "save.promptHeadphones" },
-  { nameKey: "save.sneakers", discount: "-15%", img: sneakersImg, altKey: "prod.sneakersAlt", promptKey: "save.promptSneakers" },
-  { nameKey: "save.laptop", discount: "-20%", img: laptopImg, altKey: "prod.laptopAlt", promptKey: "save.promptLaptop" },
+  { nameKey: "prod.espresso", discount: "-18%", img: espressoCut, altKey: "prod.espressoAlt", promptKey: "save.promptEspresso" },
+  { nameKey: "prod.headphones", discount: "-24%", img: headphonesCut, altKey: "prod.headphonesAlt", promptKey: "save.promptHeadphones" },
+  { nameKey: "save.sneakers", discount: "-15%", img: sneakersCut, altKey: "prod.sneakersAlt", promptKey: "save.promptSneakers" },
+  { nameKey: "save.laptop", discount: "-20%", img: laptopCut, altKey: "prod.laptopAlt", promptKey: "save.promptLaptop" },
 ];
 
 // ------------------------------------------------------------ Motion helpers
@@ -4055,15 +4066,29 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
             </div>
             <div className="flex-1" />
-            <div aria-hidden className="mt-[4cqw] border-t border-black/5 pt-[3.2cqw]">
-              <div className="flex items-center justify-around text-black/30">
-                <Home className="h-[6.2cqw] w-[6.2cqw] text-black" />
-                <Tag className="h-[6.2cqw] w-[6.2cqw]" />
-                <MessagesSquare className="h-[6.2cqw] w-[6.2cqw]" />
-                <LibraryBig className="h-[6.2cqw] w-[6.2cqw]" />
-                <User className="h-[6.2cqw] w-[6.2cqw]" />
+            <div aria-hidden className="mt-[4cqw] border-t border-black/5 pt-[2.8cqw]">
+              <div className="flex items-start justify-around text-black/35">
+                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw] text-black">
+                  <Home className="h-[5.6cqw] w-[5.6cqw]" />
+                  <span className="text-[2.7cqw] font-semibold leading-none">{t("nav.home")}</span>
+                </span>
+                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
+                  <Tag className="h-[5.6cqw] w-[5.6cqw]" />
+                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.shop")}</span>
+                </span>
+                <span className="flex h-[11.5cqw] w-[11.5cqw] shrink-0 -translate-y-[1.2cqw] items-center justify-center rounded-full bg-[#ff7a59] text-white shadow-md">
+                  <Plus className="h-[6cqw] w-[6cqw]" />
+                </span>
+                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
+                  <Wallet className="h-[5.6cqw] w-[5.6cqw]" />
+                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.money")}</span>
+                </span>
+                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
+                  <Package className="h-[5.6cqw] w-[5.6cqw]" />
+                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.own")}</span>
+                </span>
               </div>
-              <span className="mx-auto mt-[3cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-black/85" />
+              <span className="mx-auto mt-[2.6cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-black/85" />
             </div>
           </div>
         </IPhoneFrame>
@@ -4188,7 +4213,7 @@ function localDayKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-const DECK_BGS = ["bg-[#fdeeda]", "bg-[#e3d7ff]", "bg-[#d3ecff]", "bg-[#ffd9e8]"];
+const DECK_BGS = ["bg-[#fdeeda]", "bg-[#e3d7ff]", "bg-[#e3d7ff]", "bg-[#ffb59d]"];
 
 // Real product photos for real cards: when a deal or wishlist title
 // names one of the product families Owlget has a genuine photo for,
@@ -4695,9 +4720,9 @@ function TourScene({ i }: { i: number }) {
     <div className="grid h-full content-center grid-cols-2 gap-3 p-5 sm:p-8" aria-hidden>
       {[
         { icon: <PiggyBank className="h-6 w-6" />, label: t("prof.statSaved"), value: fmt(128400), cls: "bg-[#e3d7ff]" },
-        { icon: <TrendingDown className="h-6 w-6" />, label: t("wid.drops"), value: "3", cls: "bg-[#d3ecff]" },
+        { icon: <TrendingDown className="h-6 w-6" />, label: t("wid.drops"), value: "3", cls: "bg-[#e3d7ff]" },
         { icon: <ShieldCheck className="h-6 w-6" />, label: t("wid.protection"), value: fmt(3200), cls: "bg-[#cdf463]" },
-        { icon: <MessagesSquare className="h-6 w-6" />, label: t("wid.negotiations"), value: "2", cls: "bg-[#ffd9e8]" },
+        { icon: <MessagesSquare className="h-6 w-6" />, label: t("wid.negotiations"), value: "2", cls: "bg-[#ffb59d]" },
       ].map((w, j) => (
         <div key={j} className={`msg-in rounded-[20px] p-4 text-[#171321] shadow-lg ${w.cls}`} style={{ animationDelay: `${j * 160}ms` }}>
           {w.icon}
@@ -4812,13 +4837,13 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
   const found = (ownedQ.data?.items ?? []).filter((o) => o.protectionStatus === "drop_found" && o.protectionBestCents != null);
   const stats: { label: string; value: string; icon: ReactNode; bg: string; action: () => void }[] = [
     { label: t("prof.statSaved"), value: d ? fmt(d.totalSavedCents) : "—", icon: <PiggyBank className="h-6 w-6" aria-hidden />, bg: "bg-[#cdf463]", action: () => go("profile") },
-    { label: t("wid.drops"), value: String(drops.length), icon: <TrendingDown className="h-6 w-6" aria-hidden />, bg: "bg-[#d3ecff]", action: () => go("wishlist") },
+    { label: t("wid.drops"), value: String(drops.length), icon: <TrendingDown className="h-6 w-6" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("wishlist") },
     { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), icon: <ShieldCheck className="h-6 w-6" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("library") },
-    { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("messages") },
+    { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, bg: "bg-[#ffb59d]", action: () => go("messages") },
   ];
   return (
     <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[28px] bg-[#171321] p-4 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-6">
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#cdf463] via-[#ff9d87] to-[#d3ecff]" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#cdf463] via-[#ff9d87] to-[#e3d7ff]" />
       <div className="relative">
         <Reveal>
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -4858,7 +4883,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
               {drops.slice(0, 2).map((w) => (
                 <li key={`w-${w.id}`}>
                   <button type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-3 rounded-[20px] bg-white/[0.08] px-4 py-3 text-left ring-1 ring-white/12 backdrop-blur transition-transform active:scale-[0.99]">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#d3ecff] text-black"><Heart className="h-4.5 w-4.5" aria-hidden /></span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] text-black"><Heart className="h-4.5 w-4.5" aria-hidden /></span>
                     <span className="min-w-0 flex-1 truncate text-sm font-bold">{w.name}</span>
                     <span className="shrink-0 font-display text-base font-black">{fmt(w.currentPriceCents)}</span>
                   </button>
@@ -4882,11 +4907,11 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   // "Everything for smarter shopping": exactly the reference's five
   // compact pastel cards — compare, track, money, products, together.
   const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffd9e8]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "deals" },
+    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffb59d]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "deals" },
     { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff]", icon: <TrendingUp className="h-6 w-6" aria-hidden />, tab: "wishlist" },
     { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#cdf463]", icon: <Wallet className="h-6 w-6" aria-hidden />, tab: "profile" },
     { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#fdeeda]", icon: <Package className="h-6 w-6" aria-hidden />, tab: "library" },
-    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ffb3c7]", icon: <Users className="h-6 w-6" aria-hidden />, tab: "lists" },
+    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ff9d87]", icon: <Users className="h-6 w-6" aria-hidden />, tab: "lists" },
   ];
 
   const scrollSavings = (dir: 1 | -1) => {
@@ -4897,21 +4922,23 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
   };
 
   return (
-    <div className="grid min-w-0 gap-6 sm:gap-8 [&>*]:min-w-0">
+    <div className="min-w-0 bg-[var(--bg)] text-[var(--text)]">
       {/* ---------------------------------------------------------- Hero */}
-      {/* Inspired by Omar's reference layout: clean two-column hero —
-          badge, three-line headline, subcopy, two buttons and three
-          trust points on the left; on the right an upright phone
-          floating on a lime blob with product photos and a pink %
-          tag around it. Owlget's own dark brown-plum hero surface
-          and palette throughout. */}
-      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden rounded-[28px] bg-[var(--hero-bg)] text-[var(--hero-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
-        <div className="mx-auto grid max-w-7xl items-center gap-8 px-5 pb-9 pt-7 sm:px-8 sm:pb-11 sm:pt-9 lg:grid-cols-2 lg:gap-6 lg:px-12 lg:pb-14 lg:pt-12">
+      {/* Omar's reference template layout, in Owlget's own colours:
+          a full-bleed brown-plum band (themed — deep brown-plum in
+          dark mode, warm tan in light mode) with a white pill badge,
+          the three-line headline, subcopy, black pill + outlined pill
+          buttons and three trust points on the left; on the right the
+          phone (slightly tilted, as in the reference) standing on a
+          lime blob, with the product photos floating cut-out style
+          around it and a coral % tag. No pink anywhere. */}
+      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden text-[var(--hero-text)]">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pb-12 pt-9 sm:px-6 sm:pt-11 lg:grid-cols-2 lg:gap-6 lg:px-10 lg:pb-16 lg:pt-14">
           <div className="min-w-0">
-            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-[#fff8f1] px-3.5 py-1.5 text-[13px] font-bold text-[#171321] shadow ring-1 ring-black/10">
+            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-bold text-[#171321] shadow ring-1 ring-black/5">
               {t("hero.badge")}
             </span>
-            <h1 className="font-display mt-4 text-[38px] font-black leading-[1.04] tracking-tight sm:text-[52px] lg:text-[58px]">
+            <h1 className="font-display mt-5 text-[40px] font-black leading-[1.03] tracking-tight text-[var(--hero-text)] sm:text-[54px] lg:text-[62px]">
               {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
             </h1>
             <p className="hero-in mt-4 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
@@ -4932,25 +4959,29 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             </ul>
           </div>
 
-          {/* Floating phone composition */}
+          {/* Floating phone composition: lime blob, tilted phone,
+              cut-out products and the coral % tag, as in the reference. */}
           <div className="hero-in relative mx-auto w-full max-w-[430px] sm:max-w-[480px] lg:max-w-[540px]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
-            <div aria-hidden className="absolute inset-y-2 left-1/2 w-[86%] -translate-x-1/2 rotate-[10deg] rounded-[46%_54%_55%_45%/48%_44%_56%_52%] bg-[#cdf463] shadow-[var(--shadow-card)]" />
-            <img src={headphonesImg} alt="" aria-hidden className="absolute -top-1 left-0 z-10 w-[104px] -rotate-[8deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[128px] lg:-left-4" />
-            <img src={espressoImg} alt="" aria-hidden className="absolute bottom-24 left-0 z-10 w-[88px] rotate-[5deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[108px] lg:-left-2" />
-            <img src={sneakersImg} alt="" aria-hidden className="absolute -right-1 bottom-2 z-10 w-[104px] rotate-[7deg] rounded-[22px] object-cover shadow-2xl ring-1 ring-black/10 sm:w-[126px] lg:-right-3" />
-            <span aria-hidden className="absolute right-1 top-8 z-20 rotate-[14deg] rounded-2xl bg-[#ff8fb2] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-4">%</span>
-            <div className="relative z-10 py-3">
+            <div aria-hidden className="absolute left-[56%] top-1/2 h-[116%] w-[54%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
+            <div className="relative z-10 rotate-[3deg] py-4">
               <PhoneMockup savedCents={dash.data?.totalSavedCents ?? null} />
             </div>
+            <img src={headphonesCut} alt="" aria-hidden className="absolute -top-3 left-0 z-20 w-[150px] -rotate-[6deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] sm:w-[190px] lg:-left-5" />
+            <img src={espressoCut} alt="" aria-hidden className="absolute -left-2 bottom-14 z-20 w-[128px] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] sm:w-[160px] lg:-left-4" />
+            <img src={sneakersCut} alt="" aria-hidden className="absolute -right-2 bottom-0 z-20 w-[150px] rotate-[5deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] sm:w-[188px] lg:-right-4" />
+            <span aria-hidden className="absolute right-1 top-9 z-30 rotate-[14deg] rounded-2xl bg-[#ff7a59] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-3">%</span>
           </div>
         </div>
       </section>
 
-      {/* Retailer strip: one slim white bar of real brand logos,
+      {/* Retailer strip: one white band of black brand logos,
           scrolling right → left, directly under the hero. */}
       <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
+
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
+        <div className="grid min-w-0 gap-10 py-10 sm:gap-12 sm:py-12 [&>*]:min-w-0">
 
       {/* ------------------------------------------- Everything (5 cards) */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
@@ -4982,10 +5013,16 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
       {/* ------------------------------------------------ Companion (lime) */}
       <Reveal>
-        <section aria-label={t("companion.title")} className="relative overflow-hidden rounded-[28px] bg-[#cdf463] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+        <section aria-label={t("companion.title")} className="relative rounded-[28px] bg-[var(--lime)] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
           <div className="grid items-stretch md:grid-cols-2">
-            <div className="relative min-h-[260px] overflow-hidden sm:min-h-[320px] md:min-h-full">
-              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full object-cover object-top" loading="lazy" />
+            {/* The reference shot: a young man with curly hair, seen
+                from a low angle, holding a pink phone, photographed
+                against the same lime as the panel so he sits in the
+                colour. On md+ the photo breaks out of the panel's top
+                edge (rounded corners + shadow) — the pop-out Omar
+                asked for — while staying cropped at the left. */}
+            <div className="relative min-h-[280px] sm:min-h-[320px] md:min-h-full">
+              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[24%_22%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
             </div>
             <div className="flex flex-col justify-center p-6 sm:p-9 lg:p-11">
               <span className="inline-flex w-fit items-center rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow ring-1 ring-black/5">{t("companion.badge")}</span>
@@ -5004,14 +5041,43 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       </Reveal>
 
       {/* ------------------------------------------------ Real savings */}
+      {/* Reference layout: heading + copy in a left column, the
+          product cards in a row to its right (stacked on phones),
+          white arrow circles at the row's ends. Cards sit on the
+          themed surface with the product floating on them and a
+          coral discount badge. */}
       <section aria-label={t("savings.title")}>
-        <Reveal>
-          <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="lg:flex lg:items-center lg:gap-10">
+          <Reveal className="lg:w-72 lg:shrink-0">
             <div className="min-w-0">
               <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
               <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
+              <div className="mt-5 hidden gap-2 lg:flex">
+                <button type="button" onClick={() => scrollSavings(-1)} aria-label={t("savings.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
+                  <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
+                </button>
+                <button type="button" onClick={() => scrollSavings(1)} aria-label={t("savings.next")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
+                  <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
+          </Reveal>
+          <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
+            <div ref={savingsRef} className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-4" role="group" aria-label={t("savings.title")}>
+              {SAVINGS.map((s) => (
+                <button key={s.nameKey} type="button" onClick={() => ask(t(s.promptKey))} className="lift group w-[68%] shrink-0 snap-start overflow-hidden rounded-[22px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] min-[480px]:w-[44%] lg:w-[31.8%]" aria-label={t(s.nameKey)}>
+                  <span className="relative block">
+                    <img src={s.img} alt={t(s.altKey)} className="h-44 w-full object-contain p-4 sm:h-48" loading="lazy" />
+                    <span className="absolute right-3 top-3 rounded-full bg-[#ff7a59] px-2.5 py-1 font-display text-sm font-black shadow ring-1 ring-black/10">{s.discount}</span>
+                  </span>
+                  <span className="flex items-center justify-between gap-2 px-4 py-3">
+                    <span className="font-display truncate text-[15px] font-extrabold">{t(s.nameKey)}</span>
+                    <ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex gap-2 lg:hidden">
               <button type="button" onClick={() => scrollSavings(-1)} aria-label={t("savings.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
                 <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
@@ -5019,60 +5085,51 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
             </div>
-          </div>
-        </Reveal>
-        <Reveal delay={70}>
-          <div ref={savingsRef} className="mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-4" role="group" aria-label={t("savings.title")}>
-            {SAVINGS.map((s) => (
-              <button key={s.nameKey} type="button" onClick={() => ask(t(s.promptKey))} className="lift group w-[68%] shrink-0 snap-start overflow-hidden rounded-[22px] bg-[#fff8f1] text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 min-[480px]:w-[44%] lg:w-[31.8%]" aria-label={t(s.nameKey)}>
-                <span className="relative block">
-                  <img src={s.img} alt={t(s.altKey)} className="h-44 w-full object-cover sm:h-48" loading="lazy" />
-                  <span className="absolute right-3 top-3 rounded-full bg-[#ff8fb2] px-2.5 py-1 font-display text-sm font-black shadow ring-1 ring-black/10">{s.discount}</span>
-                </span>
-                <span className="flex items-center justify-between gap-2 px-4 py-3">
-                  <span className="font-display truncate text-[15px] font-extrabold">{t(s.nameKey)}</span>
-                  <ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" aria-hidden />
-                </span>
-              </button>
-            ))}
-          </div>
-        </Reveal>
+          </Reveal>
+        </div>
       </section>
 
       {/* ------------------------------------------------ App banner */}
+      {/* Reference layout: a band — headline left, a tilted phone in
+          the middle showing a lock-screen price-drop notification,
+          the store badges on the right — in Owlget's brown app
+          colours (themed tokens, both modes). */}
       <Reveal>
-        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[28px] bg-[var(--app-bg)] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
-          <div className="grid items-center gap-6 px-6 pb-0 pt-8 sm:px-10 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:px-12">
-            <div className="min-w-0 pb-8 lg:pb-10">
+        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[28px] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+          <div className="grid items-center gap-6 px-6 pb-0 pt-9 sm:px-10 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-12">
+            <div className="min-w-0 pb-2 lg:pb-12">
               <h2 className="font-display text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">
                 {t("app.title").split("\n").map((line, i) => (<span key={i} className="block">{line}</span>))}
               </h2>
               <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3 lg:hidden">
                 <StoreBadges onClick={() => info("app")} heightCls="h-12" />
               </div>
             </div>
             <div aria-hidden className="relative mx-auto w-[190px] shrink-0 translate-y-10 -rotate-[7deg] sm:w-[210px] lg:translate-y-12">
               <IPhoneFrame>
-                <div className="flex min-h-0 flex-1 flex-col items-center px-[7cqw] pt-[9cqw] text-center">
-                  <span className="flex h-[13cqw] w-[13cqw] items-center justify-center rounded-full bg-[#cdf463] shadow"><OwlMark size={30} beak="#3d2320" /></span>
-                  <p className="font-display mt-[4cqw] text-[5.6cqw] font-extrabold leading-tight">{t("app.title").replace("\n", " ")}</p>
-                  <div className="mt-[5cqw] w-full rounded-[5cqw] bg-[#e3d7ff] p-[4cqw] text-left">
-                    <p className="text-[3.8cqw] font-semibold">{t("hero.youSaved")}</p>
-                    <p className="font-display mt-[0.8cqw] text-[8.4cqw] font-black leading-none">{fmt(28640)}</p>
-                    <p className="mt-[1cqw] text-[3.8cqw]">{t("hero.savedMonth")}</p>
-                  </div>
-                  <div className="mt-[4cqw] flex w-full items-center gap-[2.5cqw] rounded-[4.5cqw] bg-white p-[3.2cqw] text-left shadow-sm">
-                    <img src={espressoImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
-                    <span className="min-w-0 flex-1 truncate text-[3.8cqw] font-bold">{t("hero.priceDrop")}</span>
-                    <span className="shrink-0 rounded-full bg-[#ffe3e0] px-[2cqw] py-[0.7cqw] text-[3.6cqw] font-bold text-[#c93a22]">-18%</span>
+                <div className="flex min-h-0 flex-1 flex-col items-center px-[6cqw] pt-[7cqw] text-center">
+                  <p className="font-display text-[15cqw] font-black leading-none tracking-tight">9:41</p>
+                  <div className="mt-[9cqw] w-full rounded-[5.5cqw] bg-[#f7f3ec] p-[3.8cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.14)]">
+                    <div className="flex items-center gap-[2.2cqw]">
+                      <span className="flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] bg-[#cdf463]"><OwlMark size={17} beak="#3d2320" /></span>
+                      <span className="text-[3.5cqw] font-bold uppercase tracking-[0.08em] text-black/45">Owlget</span>
+                      <span className="ms-auto shrink-0 text-[3.5cqw] text-black/45">{t("home.justNow")}</span>
+                    </div>
+                    <p className="mt-[2cqw] text-[4.2cqw] font-bold leading-snug">{t("home.priceDropNotif", { name: t("home.coffee") })}</p>
+                    <p className="mt-[0.6cqw] text-[3.9cqw] text-black/55">{fmt(44900)} · −18%</p>
                   </div>
                 </div>
               </IPhoneFrame>
             </div>
+            <div className="hidden flex-wrap items-center gap-3 justify-self-end pb-12 lg:flex">
+              <StoreBadges onClick={() => info("app")} heightCls="h-12" />
+            </div>
           </div>
         </section>
       </Reveal>
+        </div>
+      </div>
     </div>
   );
 }
@@ -6030,9 +6087,9 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                 {[
                   { text: t("chat.chip1"), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
                   { text: t("chat.chip2"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
-                  { text: t("chat.chip3"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#ffd9e8]" },
+                  { text: t("chat.chip3"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]" },
                   { text: t("chat.chip4"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
-                  { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
+                  { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
                   { text: t("chat.chip6"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]" },
                 ].map((c) => (
                   <button key={c.text} type="button" disabled={busy} onClick={() => void send(c.text)} className={`flex flex-col gap-2.5 rounded-[20px] p-3.5 text-left text-[#171321] shadow-md transition-transform active:scale-[0.97] disabled:opacity-50 ${c.bg}`}>
@@ -6190,7 +6247,7 @@ export const DEFAULT_PROFILE: Profile = {
   autoDealRefresh: true,
   payMode: "cash", payTermMonths: 12,
 };
-const AVATAR_COLORS = ["#ff9d87", "#cdf463", "#e3d7ff", "#ffb3c7", "#7dd3fc", "#f5b04c", "#5a342e", "#171321"];
+const AVATAR_COLORS = ["#ff9d87", "#cdf463", "#e3d7ff", "#ff9d87", "#7dd3fc", "#f5b04c", "#5a342e", "#171321"];
 
 // ------------------------------------------------------------ Avatars
 // 25 built-in brand avatars: the abstract OwlMark (two-arc "O", coral
@@ -6211,7 +6268,7 @@ const OWL_AVATAR_COMBOS: [string, string, string, string, string?][] = [
   ["#cdf463", "#171321", "#ff7a59", "#171321"],
   ["#e3d7ff", "#2a1620", "#ff7a59", "#7cb518"],
   ["#7dd3fc", "#171321", "#ff7a59", "#171321"],
-  ["#ffb3c7", "#2a1620", "#d94f30", "#171321"],
+  ["#ff9d87", "#2a1620", "#d94f30", "#171321"],
   ["#f5b04c", "#241016", "#241016", "#fff8f1"],
   ["#3d2320", "#cdf463", "#ff7a59", "#cdf463", "#150e18"],
   ["#5a342e", "#fff8f1", "#ff9d87", "#cdf463", "#3d2320"],
@@ -6219,12 +6276,12 @@ const OWL_AVATAR_COMBOS: [string, string, string, string, string?][] = [
   ["#fdeeda", "#5a342e", "#ff7a59", "#7cb518"],
   ["#171321", "#cdf463", "#ff7a59", "#cdf463"],
   ["#ffffff", "#171321", "#ff7a59", "#b8e62e"],
-  ["#0f4c5c", "#fff8f1", "#ffb3c7", "#cdf463"],
+  ["#0f4c5c", "#fff8f1", "#ff9d87", "#cdf463"],
   ["#32233d", "#e3d7ff", "#ff7a59", "#cdf463"],
   ["#ff9d87", "#241016", "#241016", "#fff8f1", "#f5b04c"],
   ["#7dd3fc", "#171321", "#ff7a59", "#171321", "#e3d7ff"],
   ["#1b4332", "#d3f8e2", "#f5b04c", "#cdf463"],
-  ["#880e4f", "#fce4ec", "#ffb3c7", "#cdf463"],
+  ["#880e4f", "#fce4ec", "#ff9d87", "#cdf463"],
   ["#eac9a8", "#3d2320", "#d94f30", "#3d2320"],
   ["#334155", "#e2e8f0", "#ff9d87", "#cdf463"],
   ["#cdf463", "#171321", "#171321", "#ff7a59", "#7cb518"],
@@ -8354,12 +8411,12 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       { label: t("prof.qaAsk"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, action: () => ask(""), bg: "bg-[#cdf463]" },
       { label: t("prof.qaScan"), icon: <Camera className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#e3d7ff]" },
       { label: t("prof.qaDeals"), icon: <Tag className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#fdeeda]" },
-      { label: t("prof.qaNego"), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#ffd9e8]" },
+      { label: t("prof.qaNego"), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#ffb59d]" },
     ];
     const liveCards: { label: string; value: string; sub: string; icon: ReactNode; bg: string; action: () => void; badge?: string }[] = [
-      { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]", action: () => go("wishlist") },
+      { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("wishlist") },
       { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), sub: t("prof.watchingN", { n: String(watching) }), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]", action: () => go("library") },
-      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffd9e8]", action: () => go("messages"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
+      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]", action: () => go("messages"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
       { label: t("wid.gift"), value: loyQ.data ? fmt(loyQ.data.giftTotalCents) : "—", sub: t("gift.title"), icon: <Gift className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]", action: () => go("library") },
     ];
     type Act = { icon: ReactNode; title: string; sub: string; at: number; action: () => void };
@@ -8642,14 +8699,14 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 // info.<page>.body, paragraphs separated by newlines) so every page is
 // translated in all 9 languages with no AI quota.
 const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; icon: ReactNode }> = {
-  features: { gradient: "bg-gradient-to-br from-[#ffd9e8] to-[#e3d7ff]", darkText: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  features: { gradient: "bg-gradient-to-br from-[#ffb59d] to-[#e3d7ff]", darkText: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
   about: { gradient: "bg-gradient-to-br from-[#3d2320] to-[#5a342e]", icon: <OwlMark size={26} beak="#cdf463" /> },
-  careers: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#d3ecff]", darkText: true, icon: <Users className="h-6 w-6" aria-hidden /> },
-  contact: { gradient: "bg-gradient-to-br from-[#ff9d87] to-[#ffb3c7]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
+  careers: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <Users className="h-6 w-6" aria-hidden /> },
+  contact: { gradient: "bg-gradient-to-br from-[#ff9d87] to-[#ff9d87]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
   help: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <LifeBuoy className="h-6 w-6" aria-hidden /> },
-  trust: { gradient: "bg-gradient-to-br from-[#d3ecff] to-[#e3d7ff]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
-  privacy: { gradient: "bg-gradient-to-br from-[#d3ecff] to-[#cdf463]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
-  terms: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#ffd9e8]", darkText: true, icon: <ListChecks className="h-6 w-6" aria-hidden /> },
+  trust: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
+  privacy: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#cdf463]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
+  terms: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#ffb59d]", darkText: true, icon: <ListChecks className="h-6 w-6" aria-hidden /> },
   app: { gradient: "bg-gradient-to-br from-[#171321] to-[#3d2320]", icon: <Download className="h-6 w-6" aria-hidden /> },
   affiliate: { gradient: "bg-gradient-to-br from-[#f5b04c] to-[#ff9d87]", darkText: true, icon: <HandCoins className="h-6 w-6" aria-hidden /> },
   imprint: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#e3d7ff]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
@@ -8882,10 +8939,10 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
 // between sections feels like walking through one colourful app.
 export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
   deals: "bg-[#cdf463] text-black",
-  messages: "bg-[#d3ecff] text-black",
+  messages: "bg-[#e3d7ff] text-black",
   library: "bg-[#e3d7ff] text-black",
-  sell: "bg-[#ffb3c7] text-black",
-  lists: "bg-[#ffb3c7] text-black",
+  sell: "bg-[#ff9d87] text-black",
+  lists: "bg-[#ff9d87] text-black",
 };
 
 // Every top section opens with the same kind of banner: a vivid
@@ -8895,7 +8952,7 @@ export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
 // the typed request straight to the chat. Fixed brand colours (like
 // the home hero), so it looks identical in dark and light mode, and
 // the entrance reuses the site's one .hero-in fade-rise sequence.
-export const HERO_PASTELS = ["#cdf463", "#e3d7ff", "#ffd9e8", "#fdeeda", "#d3ecff", "#ffb59d"];
+export const HERO_PASTELS = ["#cdf463", "#e3d7ff", "#ffb59d", "#fdeeda", "#e3d7ff", "#ffb59d"];
 
 function SectionHero({
   badge, title, sub, gradient, darkText = false, icon, panel, ask, chips, children,
@@ -9625,7 +9682,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         );
       }
       const offerCls = m.offerKind === "accept" ? "bg-[#cdf463] text-black"
-        : m.offerKind === "decline" ? "bg-[#ffb3c7] text-black"
+        : m.offerKind === "decline" ? "bg-[#ff9d87] text-black"
         : m.offerKind === "counter" ? "bg-[#e3d7ff] text-black"
         : "bg-[#f5b04c] text-black";
       const senderName = m.who === "me" ? t("msg.you") : thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title ?? "Owlget") : "Owlget";
@@ -9753,7 +9810,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
             <button type="button" className="min-h-9 rounded-full bg-white/[0.07] px-3.5 text-[13px] font-bold text-white ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.makeOffer"), offerKind: "offer" })}>{t("hub.makeOffer")}</button>
             <button type="button" className="min-h-9 rounded-full bg-white/[0.07] px-3.5 text-[13px] font-bold text-white ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.counter"), offerKind: "counter" })}>{t("hub.counter")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[#cdf463] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.accept"), offerKind: "accept" })}>{t("hub.accept")}</button>
-            <button type="button" className="min-h-9 rounded-full bg-[#ffb3c7] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.decline"), offerKind: "decline" })}>{t("hub.decline")}</button>
+            <button type="button" className="min-h-9 rounded-full bg-[#ff9d87] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.decline"), offerKind: "decline" })}>{t("hub.decline")}</button>
             <button type="submit" aria-label={t("hub.send")} className="msg-send-glow ms-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 disabled:opacity-40" disabled={blocked || !text.trim() || send.isPending}><Send className="h-5 w-5" aria-hidden /></button>
           </div>
         </form>
@@ -9884,8 +9941,8 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
 
   const totals = data.data?.totals;
   const statCards = totals ? [
-    { label: t("sell.statViews"), value: String(totals.views), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#d3ecff]" },
-    { label: t("sell.statMessages"), value: String(totals.messages), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb3c7]" },
+    { label: t("sell.statViews"), value: String(totals.views), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
+    { label: t("sell.statMessages"), value: String(totals.messages), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ff9d87]" },
     { label: t("sell.statSales"), value: String(totals.sales), icon: <CheckCircle2 className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
     { label: t("sell.statRevenue"), value: fmt(totals.revenueCents), icon: <HandCoins className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
     { label: t("sell.statConversion"), value: totals.conversionPct != null ? `${totals.conversionPct}%` : "—", icon: <TrendingUp className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
@@ -10005,7 +10062,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
   return (
     <article className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ffb3c7] font-display text-base font-black text-black">{listing.title.charAt(0).toUpperCase()}</span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#ff9d87] font-display text-base font-black text-black">{listing.title.charAt(0).toUpperCase()}</span>
         <div className="min-w-0 flex-1">
           <h4 className="font-display truncate text-lg font-extrabold text-[var(--text)]">{listing.title}</h4>
           <p className="text-sm text-[var(--dim)]">{t("sell.askingPrice")}: <span className="font-bold text-[var(--text)]">{fmt(listing.askingPriceCents)}</span>
@@ -10222,12 +10279,12 @@ function TogetherView({ ask }: { ask: (text: string) => void }) {
         badge={t("sec.together")}
         title={t("feat.together.t")}
         sub={t("feat.together.c")}
-        gradient="bg-gradient-to-br from-[#ffd9e8] via-[#e3d7ff] to-[#d3ecff]"
+        gradient="bg-gradient-to-br from-[#ffb59d] via-[#e3d7ff] to-[#e3d7ff]"
         darkText
         icon={<Users className="h-6 w-6" aria-hidden />}
         ask={ask}
       />
-      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ffb3c7] text-black" tabs={togetherTabs} />
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ff9d87] text-black" tabs={togetherTabs} />
       {sub === "lists" && <ListsView />}
       {sub === "groups" && <GroupBuysSection />}
       {sub === "household" && <HouseholdPanel />}
@@ -10332,11 +10389,11 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
   for (const o of ownedQ.data?.items ?? []) {
     if (o.protectionStatus === "drop_found" && o.protectionBestCents != null) items.push({ icon: <TrendingDown className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#cdf463] text-black", text: t("notif.drop", { name: o.name, amount: fmt(o.pricePaidCents - o.protectionBestCents) }), sub: `${fmt(o.pricePaidCents)} → ${fmt(o.protectionBestCents)}${o.protectionRetailer ? ` · ${o.protectionRetailer}` : ""}`, tab: "library" });
     if (o.warrantyEndDate && o.warrantyEndDate >= todayStr() && o.warrantyEndDate <= soon60) items.push({ icon: <ShieldCheck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#fde8cf] text-[#9a6206]", text: t("notif.warranty", { name: o.name, date: fmtDate(o.warrantyEndDate) }), sub: dueLabel(o.warrantyEndDate), tab: "library" });
-    if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ icon: <RotateCcw className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffd9e8] text-[#171321]", text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), sub: dueLabel(o.returnBy), tab: "library" });
-    if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ icon: <Truck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#d3ecff] text-[#171321]", text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), sub: dueLabel(o.deliveryEta), tab: "library" });
+    if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ icon: <RotateCcw className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffb59d] text-[#171321]", text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), sub: dueLabel(o.returnBy), tab: "library" });
+    if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ icon: <Truck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#e3d7ff] text-[#171321]", text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), sub: dueLabel(o.deliveryEta), tab: "library" });
   }
   const wishHits = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
-  for (const w of wishHits) items.push({ icon: <Heart className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffb3c7] text-[#171321]", text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), sub: w.retailer ?? catLabel(w.category), tab: "deals" });
+  for (const w of wishHits) items.push({ icon: <Heart className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ff9d87] text-[#171321]", text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), sub: w.retailer ?? catLabel(w.category), tab: "deals" });
   for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ icon: <Ticket className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffe9a8] text-[#171321]", text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), sub: `${fmt(g.balanceCents)} · ${dueLabel(g.expiryDate)}`, tab: "library" });
   // Autopilot files a reminder row for the same target hit the wishlist
   // alert above already reports ("{name} hit your target price"), so
@@ -10670,7 +10727,12 @@ export function App() {
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]" data-theme={theme} dir={isRtl(lang) ? "rtl" : "ltr"}>
       <SafeAreaTopScrim backgroundColor={theme === "dark" ? "#1d1220" : "#f6e8da"} />
-      <header className="sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-text)] shadow-[0_10px_30px_rgba(0,0,0,0.18)]">
+      {/* One themed header on every page, home included: the dark /
+          light toggle flips the header, the hero and every section
+          together via the theme tokens — no per-page overrides. */}
+      <header
+        className="sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-text)] shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
+      >
         <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-1 px-4 py-3 min-[400px]:gap-1.5 sm:gap-3 sm:px-6 lg:px-10">
           <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1.5 text-[20px] leading-none min-[400px]:gap-2 min-[400px]:text-[22px] sm:text-[30px]">
             <OwlMark size={24} className="shrink-0 sm:hidden" />
@@ -10785,7 +10847,7 @@ export function App() {
           <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className="mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pt-6 lg:px-10">
+      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px]" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pt-6 lg:px-10"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
@@ -10803,7 +10865,10 @@ export function App() {
       )}
 
       {tab !== "chat" && (
-      <footer className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12">
+      <footer
+        style={tab === "home" ? ({ "--footer-bg": "#171321", "--footer-text": "#ffffff", "--footer-dim": "rgba(255,255,255,0.72)", "--border": "rgba(255,255,255,0.16)", "--header-chip": "rgba(255,255,255,0.08)" } as CSSProperties) : undefined}
+        className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12"
+      >
         <Reveal>
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
           <p className="owlget-logo font-display flex items-center gap-3 text-[30px] leading-none sm:text-[36px]"><OwlMark size={34} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
