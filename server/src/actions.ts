@@ -3817,7 +3817,9 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
 // the order + passport + protection the moment he approved — before
 // any payment existed. The state machine now is:
 //   prepareBuy      → the server (never the client) picks the ONE
-//                     buyable offer and quotes the exact total.
+//                     buyable offer — the cheapest eligible by total,
+//                     risk flags shown but never a silent override —
+//                     and quotes the exact total.
 //   buyDealForMe    → the user's single approval. Marks the deal
 //                     "approved" = PENDING PAYMENT and returns the
 //                     checkout handoff. Files NOTHING in the library.
@@ -3837,7 +3839,19 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
 // €4.99-vs-€138.65 split came from two different delivery parses;
 // the search pipeline now keeps one delivery figure per offer — see
 // the enrichment step).
-type BuyPick = { offer: Offer; totalCents: number; deliveryAtCheckout: boolean };
+type BuySkipReason = "no_verified_product" | "wrong_product" | "comparison_site";
+type BuyPick = {
+  offer: Offer;
+  totalCents: number;
+  deliveryAtCheckout: boolean;
+  // The other eligible offers the user can switch to (cheapest
+  // first), and the cheapest offer that LOOKED cheaper than the pick
+  // but was truly ineligible — with the reason it was skipped. A
+  // cheaper offer is only ever skipped for ineligibility, never for
+  // a trust flag: risk is shown, not silently routed around.
+  alternatives: Offer[];
+  skippedCheaper: { retailer: string; totalCents: number; reason: BuySkipReason } | null;
+};
 // A URL is a verified PRODUCT page only when its shape says so —
 // the stored urlKind flag alone is not proof (Omar's €617 dead-end
 // was an eBay /b/ BROWSE page a report had labelled "product", and
@@ -3869,7 +3883,7 @@ function isBuyableOffer(o: Offer): boolean {
     !!o.title?.trim()
   );
 }
-function pickBuyOffer(offers: Offer[], query?: string): BuyPick | null {
+function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPick | null {
   const eligible = offers.filter(isBuyableOffer);
   if (eligible.length === 0) return null;
   // Wrong-generation guard: when the search names a generation /
@@ -3887,25 +3901,55 @@ function pickBuyOffer(offers: Offer[], query?: string): BuyPick | null {
   // fallback when they are all the deal has.
   const direct = genPool.filter((o) => o.sellerType !== "aggregator");
   const directPool = direct.length > 0 ? direct : genPool;
-  // A seller the trust gate flagged RISKY is never the default pick
-  // while any non-risky eligible offer exists — Buy defaults to the
-  // cheapest offer the user can actually trust, not merely the
-  // cheapest row in the table.
-  const trusted = directPool.filter((o) => !o.isRisky);
-  const pool = trusted.length > 0 ? trusted : directPool;
+  const totalOf = (o: Offer) => o.priceCents + (o.deliveryCents ?? 0);
+  // THE DEFAULT IS THE CHEAPEST ELIGIBLE OFFER — full stop. A trust /
+  // risk flag NEVER silently overrides the pick (the live retest:
+  // eBay €159.99 was shown cheapest, yet Buy defaulted to Conrad
+  // €242.86 because the eBay seller was risk-flagged). Risk is
+  // surfaced on the card as a clear warning with the flagged
+  // reasons, and the trusted offers ride along as explicit
+  // alternatives the user can switch to — the choice is theirs.
+  // An explicit user selection (offerUrl, from the alternatives
+  // list) wins over the default when it names an eligible offer.
+  const selected = offerUrl ? directPool.find((o) => o.url === offerUrl) : undefined;
   // Rank by the honest total (price + delivery when delivery is
   // known, price alone when it is not); on a tie an offer with KNOWN
   // delivery wins, because its total is the complete one.
-  const best = pool.reduce((a, b) => {
-    const at = a.priceCents + (a.deliveryCents ?? 0);
-    const bt = b.priceCents + (b.deliveryCents ?? 0);
+  const best = selected ?? directPool.reduce((a, b) => {
+    const at = totalOf(a);
+    const bt = totalOf(b);
     if (at !== bt) return at < bt ? a : b;
     return (a.deliveryCents != null ? a : b);
   });
+  const bestTotal = totalOf(best);
+  // Why was anything cheaper skipped? Only TRUE ineligibility skips
+  // an offer: no verified product page (category / search / guide
+  // link), a different product (wrong generation), or a comparison
+  // page nobody can pay on. The cheapest such offer is reported so
+  // the card can say so instead of silently quoting a higher price.
+  let skippedCheaper: BuyPick["skippedCheaper"] = null;
+  for (const o of offers) {
+    if (o === best || directPool.includes(o)) continue;
+    const t = totalOf(o);
+    if (t >= bestTotal) continue;
+    if (skippedCheaper && t >= skippedCheaper.totalCents) continue;
+    const reason: BuySkipReason = o.sellerType === "aggregator" && direct.length > 0
+      ? "comparison_site"
+      : !isBuyableOffer(o)
+        ? (genTokens.length > 0 && !genMatch(o) ? "wrong_product" : "no_verified_product")
+        : "wrong_product";
+    skippedCheaper = { retailer: o.retailer, totalCents: t, reason };
+  }
+  const alternatives = directPool
+    .filter((o) => o !== best)
+    .sort((a, b) => totalOf(a) - totalOf(b))
+    .slice(0, 3);
   return {
     offer: best,
-    totalCents: best.priceCents + (best.deliveryCents ?? 0),
+    totalCents: bestTotal,
     deliveryAtCheckout: best.deliveryCents == null,
+    alternatives,
+    skippedCheaper,
   };
 }
 function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" {
@@ -7659,8 +7703,8 @@ export const Actions = {
   // page so the user finishes payment there in one tap.
   prepareBuy: defineAction({
     privileged: [privileged.readEnv],
-    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, or no verified product page). Picks server-side so chat and Find deals always show the identical figure.",
-    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, or no verified product page). The default pick is the CHEAPEST eligible offer by total — a risk/trust flag never silently overrides it; the pick carries its risk flag + reasons so the card can warn clearly, the other eligible offers come back as switchable alternatives, and a cheaper-but-ineligible offer is reported in skippedCheaper with the reason it was skipped. An explicit offerUrl selection (one of the deal's eligible offers) is honoured instead of the default. Picks server-side so chat and Find deals always show the identical figure.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
     response: z.object({
       eligible: z.boolean(),
       reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown"]).nullable(),
@@ -7676,10 +7720,38 @@ export const Actions = {
       deliveryTime: z.string().nullable(),
       checkoutUrl: z.string().nullable(),
       status: z.string(),
+      // Risk is SHOWN, never silently routed around: when the pick
+      // is a trust-flagged seller, isRisky + trustReasons tell the
+      // card exactly what to warn about.
+      isRisky: z.boolean(),
+      trustLabel: z.string().nullable(),
+      trustReasons: z.array(z.string()),
+      offerUrl: z.string().nullable(),
+      // The other eligible offers (cheapest first) the user can
+      // switch the pick to — e.g. the trusted alternative.
+      alternatives: z.array(z.object({
+        retailer: z.string(),
+        productTitle: z.string(),
+        priceCents: z.number(),
+        deliveryCents: z.number().nullable(),
+        totalCents: z.number(),
+        deliveryAtCheckout: z.boolean(),
+        checkoutUrl: z.string(),
+        offerUrl: z.string(),
+        isRisky: z.boolean(),
+      })),
+      // A cheaper offer that was skipped ONLY because it is truly
+      // ineligible (no verified product page, wrong product, or a
+      // comparison page) — null when nothing cheaper was skipped.
+      skippedCheaper: z.object({
+        retailer: z.string(),
+        totalCents: z.number(),
+        reason: z.enum(["no_verified_product", "wrong_product", "comparison_site"]),
+      }).nullable(),
     }),
     async handler(ctx, args) {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
-      const pick = pickBuyOffer(offers, deal.query);
+      const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
       if (!pick) {
         return {
           eligible: false,
@@ -7688,6 +7760,8 @@ export const Actions = {
           retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
           deliveryAtCheckout: false,
           deliveryTime: null, checkoutUrl: null, status: deal.status,
+          isRisky: false, trustLabel: null, trustReasons: [], offerUrl: null,
+          alternatives: [], skippedCheaper: null,
         };
       }
       const o = pick.offer;
@@ -7703,14 +7777,30 @@ export const Actions = {
         deliveryTime: o.deliveryTime ?? null,
         checkoutUrl: checkoutDeepLink(o),
         status: deal.status,
+        isRisky: o.isRisky ?? false,
+        trustLabel: o.trustLabel ?? null,
+        trustReasons: o.trustReasons ?? [],
+        offerUrl: o.url ?? null,
+        alternatives: pick.alternatives.map((a) => ({
+          retailer: a.retailer,
+          productTitle: a.title?.trim() ? a.title.trim() : cleanDealTitle(deal.query),
+          priceCents: a.priceCents,
+          deliveryCents: a.deliveryCents,
+          totalCents: a.priceCents + (a.deliveryCents ?? 0),
+          deliveryAtCheckout: a.deliveryCents == null,
+          checkoutUrl: checkoutDeepLink(a),
+          offerUrl: a.url ?? "",
+          isRisky: a.isRisky ?? false,
+        })),
+        skippedCheaper: pick.skippedCheaper,
       };
     },
   }),
 
   buyDealForMe: defineAction({
     privileged: [privileged.readEnv],
-    description: "The user's single buy approval: re-picks the verified offer server-side, marks the deal Pending payment (status approved) and returns the checkout handoff (prefilled Amazon basket link where the product URL carries an ASIN, otherwise the exact product page). Files NOTHING in the library and charges NOTHING — the order, passport and price protection are only created by confirmDealBought after the user confirms payment on the retailer's page.",
-    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    description: "The user's single buy approval: re-picks the verified offer server-side (the cheapest eligible offer by default, or the user's explicit offerUrl selection from prepareBuy's alternatives), marks the deal Pending payment (status approved) and returns the checkout handoff (prefilled Amazon basket link where the product URL carries an ASIN, otherwise the exact product page). Files NOTHING in the library and charges NOTHING — the order, passport and price protection are only created by confirmDealBought after the user confirms payment on the retailer's page.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
     response: z.object({
       retailer: z.string(), totalCents: z.number(), productTitle: z.string(),
       deliveryAtCheckout: z.boolean(),
@@ -7719,7 +7809,7 @@ export const Actions = {
     async handler(ctx, args) {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
-      const pick = pickBuyOffer(offers, deal.query);
+      const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const db = ctx.db<typeof schema>();
       // Status only — bestPriceCents is the search's best price and
@@ -7742,8 +7832,8 @@ export const Actions = {
 
   confirmDealBought: defineAction({
     privileged: [privileged.readEnv],
-    description: "Files the purchase AFTER the user confirms they paid on the retailer's page: creates the tracked order in the library with the passport shell and 30-day price protection at the approved total, and marks the deal bought. Refuses unless the deal is in Pending payment (approved) state, so nothing is ever filed before payment.",
-    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
+    description: "Files the purchase AFTER the user confirms they paid on the retailer's page: creates the tracked order in the library with the passport shell and 30-day price protection at the approved total, and marks the deal bought. Refuses unless the deal is in Pending payment (approved) state, so nothing is ever filed before payment. Honours the same offerUrl selection the user approved, so the filed order is the offer they actually paid on.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
     response: z.object({
       ownedId: z.number(), retailer: z.string(), totalCents: z.number(), protectionUntil: z.string(),
     }),
@@ -7751,7 +7841,7 @@ export const Actions = {
       const { deal, offers, writeId } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
-      const pick = pickBuyOffer(offers, deal.query);
+      const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const o = pick.offer;
       const today = new Date();
