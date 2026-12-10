@@ -11,6 +11,7 @@ CheckCircle2,
 ChevronDown,
 Plug, ChevronRight,
 CircleAlert,
+Clock,
 Copy,
 CreditCard,
 Crown,
@@ -857,6 +858,7 @@ function DealCard({ deal }: { deal: Deal }) {
   useLang();
   const queryClient = useQueryClient();
   const [showBuy, setShowBuy] = useState(false);
+  const [showBuyFlow, setShowBuyFlow] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const best = deal.offers[0];
@@ -1243,6 +1245,17 @@ function DealCard({ deal }: { deal: Deal }) {
         {deal.status !== "bought" && best && (
           <button
             type="button"
+            className={btnPrimary}
+            aria-expanded={showBuyFlow}
+            onClick={() => setShowBuyFlow((s) => !s)}
+          >
+            <CreditCard className="h-4 w-4" aria-hidden /> {t("chat.buyCta")}
+            <ChevronDown className="h-4 w-4" aria-hidden />
+          </button>
+        )}
+        {deal.status !== "bought" && best && (
+          <button
+            type="button"
             className={btnGhost}
             aria-expanded={showBuy}
             onClick={() => setShowBuy((s) => !s)}
@@ -1294,6 +1307,7 @@ function DealCard({ deal }: { deal: Deal }) {
 
       {actionError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{actionError}</p>}
       {negMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{negMsg}</p>}
+      {showBuyFlow && best && <BuyFlowCard dealId={deal.id} />}
       {showBuy && best && <BuyForm deal={deal} onClose={() => setShowBuy(false)} />}
     </article>
   );
@@ -3640,6 +3654,44 @@ export function cleanForSpeech(text: string): string {
 }
 
 // ------------------------------------------- Owlget voice (server TTS)
+// THE ORB-NEVER-TALKS ROOT CAUSE (fixed in this build): every chunk
+// used to create a brand-new Audio element and call play() on it
+// AFTER an async fetch — outside any user gesture. iOS Safari blocks
+// exactly that (play() rejects with NotAllowedError), the rejection
+// was swallowed by `.catch(() => done())`, and Owlget "stayed silent"
+// with the failure note rendered in the chat composer — BEHIND the
+// full-screen orb (z-70), so the user saw and heard nothing at all.
+// The fix: ONE shared audio element, unlocked inside the tap that
+// opens the orb (a real user gesture), reused for every chunk of
+// every reply. An element unlocked by a gesture may keep playing
+// after async fetches on iOS; a fresh element per chunk may not.
+let sharedAudioEl: HTMLAudioElement | null = null;
+let voiceAudioCtx: AudioContext | null = null;
+export function unlockVoiceAudio() {
+  try {
+    if (!sharedAudioEl) {
+      sharedAudioEl = new Audio();
+      sharedAudioEl.preload = "auto";
+    }
+    // A 44-byte silent WAV: playing it inside the gesture is what
+    // unlocks the element for later programmatic playback on iOS.
+    sharedAudioEl.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+    void sharedAudioEl.play().catch(() => { /* gesture-less callers: the orb-open tap retries */ });
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AC) {
+      if (!voiceAudioCtx) voiceAudioCtx = new AC();
+      if (voiceAudioCtx.state === "suspended") void voiceAudioCtx.resume().catch(() => { /* ignore */ });
+    }
+  } catch { /* no audio support — voice fails visibly via onNote, never silently */ }
+}
+function getSharedAudio(): HTMLAudioElement {
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = "auto";
+  }
+  return sharedAudioEl;
+}
+
 let currentAudio: HTMLAudioElement | null = null;
 let currentObjectUrl: string | null = null;
 // Decoded-audio cache: bytes, not base64 strings; tiny and bounded.
@@ -3816,6 +3868,7 @@ export async function speakSmart(
         onDone?.();
         return;
       }
+      let playBlocked = false;
       await new Promise<void>((resolve) => {
         let settled = false;
         const done = () => { if (!settled) { settled = true; resolve(); } };
@@ -3824,7 +3877,10 @@ export async function speakSmart(
           const objUrl = URL.createObjectURL(blob);
           releaseCurrentAudio();
           currentObjectUrl = objUrl;
-          const audio = new Audio(objUrl);
+          // The ONE shared, gesture-unlocked element plays every
+          // chunk — never a fresh element per chunk (see above).
+          const audio = getSharedAudio();
+          audio.src = objUrl;
           audio.playbackRate = rate;
           try { audio.preservesPitch = true; } catch { /* older browsers */ }
           currentAudio = audio;
@@ -3833,12 +3889,24 @@ export async function speakSmart(
           // Hard cap per chunk so a stuck audio element can never
           // wedge the player (or the page) forever.
           window.setTimeout(done, 30_000);
-          void audio.play().catch(() => done());
+          void audio.play().catch((err: unknown) => {
+            // A blocked play() used to be swallowed here — the exact
+            // silent-orb bug. Surface it: the reply stays retryable
+            // and the note renders where the user can see it.
+            if (err instanceof DOMException && err.name === "NotAllowedError") playBlocked = true;
+            done();
+          });
         } catch {
           done();
         }
       });
       releaseCurrentAudio();
+      if (playBlocked) {
+        activeSpeechKey = "";
+        onNote?.(t("voice.blocked"));
+        onDone?.();
+        return;
+      }
     }
     if (run === speechRunId) activeSpeechKey = "";
     onDone?.();
@@ -5349,10 +5417,13 @@ type ChatMsg = {
   // belongs to — the user approves the exact text before anything is
   // sent (see the Approve & send control under the draft).
   negId?: number;
-  // The one-tap buy flow: a message carrying a buy payload renders
-  // the single approval card (total / seller / delivery). buyDone is
-  // set once the user approved and the order was filed.
-  buy?: { dealId: number; retailer: string; totalCents: number; delivery: string | null; productName: string };
+  // The buy flow: a message carrying a buy payload renders the
+  // BuyFlowCard for that deal — the card itself asks the server for
+  // the exact product/total (prepareBuy), so a stored message never
+  // carries a stale or locally computed price. buyDone is set only
+  // once payment is confirmed and the order is filed. (Older stored
+  // messages carried retailer/total fields; the card ignores them.)
+  buy?: { dealId: number; retailer?: string; totalCents?: number; delivery?: string | null; productName?: string };
   buyDone?: boolean;
 };
 
@@ -5485,57 +5556,159 @@ function ChatDealActions({ deal }: { deal: Deal }) {
   );
 }
 
-// ------------------------------------------- Buy approval card (chat)
-// The whole buy flow in one card: the verified best offer's total,
-// the seller, and the delivery — one Approve tap files the order in
-// Own (tracking + 30-day price protection + passport), and checkout
-// is an honest handoff to the retailer's own page, because no
-// connected checkout exists for retail shops. Owlget never charges
-// anything itself.
-function BuyApprovalCard({ msg, onBought }: { msg: ChatMsg; onBought: (res: ApiResponse<typeof api, "buyDealForMe">) => void }) {
+// ------------------------------------------- Buy it for me (chat + Find deals)
+// ONE flow, shared by the chat card and the Find deals card — the
+// state machine Omar asked for, as automatic as a web app can
+// honestly be:
+//   1. The SERVER picks the one buyable offer (prepareBuy): exact
+//      product title + picture, verified product page only (category
+//      / search links are refused), delivery KNOWN, and the single
+//      total = price + delivery. No total is ever quoted with
+//      unknown delivery, and no client-side "cheapest" math exists.
+//   2. One Approve tap: the checkout tab opens FROM THE TAP (popup-
+//      safe — the old code opened it after an async call, so mobile
+//      browsers blocked it and Approve dead-ended), prefilled as far
+//      as the retailer allows (Amazon basket deep link when the
+//      product URL carries an ASIN), and the deal goes Pending
+//      payment. NOTHING is filed yet.
+//   3. The user confirms payment on the retailer's own page with
+//      their own saved card / wallet — a web app cannot drive a
+//      third-party checkout across origins, past login or CAPTCHA,
+//      and no card detail ever touches chat, code or storage.
+//   4. Only their "I paid" confirmation files the order, passport
+//      and 30-day price protection (confirmDealBought).
+function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiResponse<typeof api, "confirmDealBought">) => void }) {
   useLang();
-  const [res, setRes] = useState<ApiResponse<typeof api, "buyDealForMe"> | null>(null);
+  const queryClient = useQueryClient();
+  const quoteQ = useQuery({ queryKey: ["prepare-buy", dealId], queryFn: () => api.prepareBuy({ dealId }) });
+  const [localPhase, setLocalPhase] = useState<"pending" | "done" | null>(null);
+  const [filed, setFiled] = useState<ApiResponse<typeof api, "confirmDealBought"> | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const buyMut = useMutation({
-    mutationFn: async () => api.buyDealForMe({ dealId: msg.buy!.dealId }),
+  const approveMut = useMutation({
+    mutationFn: async () => api.buyDealForMe({ dealId }),
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const confirmMut = useMutation({
+    mutationFn: async () => api.confirmDealBought({ dealId }),
     onSuccess: (r) => {
-      setRes(r);
-      onBought(r);
-      if (r.checkoutUrl) window.open(r.checkoutUrl, "_blank", "noopener");
+      setFiled(r);
+      setLocalPhase("done");
+      queryClient.invalidateQueries();
+      onFiled?.(r);
     },
     onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
   });
-  const b = msg.buy!;
-  if (res) {
+  const q = quoteQ.data;
+  const phase: "quote" | "pending" | "done" = localPhase ?? (q?.status === "bought" ? "done" : q?.status === "approved" ? "pending" : "quote");
+  const photo = q ? deckPhoto(q.productTitle) : null;
+
+  const onApprove = () => {
+    setErr(null);
+    // Popup-safe: the tab opens synchronously inside the tap, then
+    // navigates once the server confirms the approval — opening it
+    // after the await (the old code) got it blocked as a popup.
+    const win = window.open("about:blank", "_blank");
+    approveMut.mutate(undefined, {
+      onSuccess: (r) => {
+        setLocalPhase("pending");
+        queryClient.invalidateQueries();
+        if (win) {
+          try { win.location.href = r.checkoutUrl; } catch { /* tab already navigated/closed */ }
+        }
+      },
+      onError: () => { if (win) { try { win.close(); } catch { /* ignore */ } } },
+    });
+  };
+
+  if (quoteQ.isPending || !q) {
     return (
-      <div className="mt-3 rounded-[20px] bg-[#cdf463]/25 p-3.5 text-[var(--text)]">
-        <p className="flex items-center gap-2 font-display text-base font-extrabold"><CheckCircle2 className="h-5 w-5 text-[#7cb518]" aria-hidden /> {t("chat.buyDoneTitle")}</p>
-        <p className="mt-1 text-sm leading-relaxed">{t("chat.buyDoneBody", { retailer: res.retailer, total: fmt(res.totalCents), date: fmtDate(res.protectionUntil) })}</p>
-        {res.checkoutUrl && (
-          <a href={res.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
-            {t("chat.buyFinish")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-          </a>
-        )}
+      <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3.5 text-[var(--text)]">
+        <p className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]" role="status"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> {t("buy.checking")}</p>
       </div>
     );
   }
-  if (msg.buyDone) {
-    return <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#cdf463]/25 px-3 py-1.5 text-xs font-bold text-[var(--text)]"><Check className="h-3.5 w-3.5" aria-hidden /> {t("chat.buyFiled")}</p>;
-  }
+
+  const steps = [
+    { label: t("buy.stepVerified"), state: q.eligible ? "done" as const : "todo" as const },
+    { label: t("buy.stepApprove"), state: phase === "quote" ? "current" as const : "done" as const },
+    { label: t("buy.stepPay", { retailer: q.retailer ?? "" }), state: phase === "pending" ? "current" as const : phase === "done" ? "done" as const : "todo" as const },
+    { label: t("buy.stepFiled"), state: phase === "done" ? "done" as const : "todo" as const },
+  ];
+
   return (
     <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3.5 text-[var(--text)]">
-      <p className="font-display text-base font-extrabold">{t("chat.buyCardTitle")}</p>
-      <dl className="mt-2 grid gap-1.5 text-sm">
-        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyProduct")}</dt><dd className="min-w-0 truncate text-right font-bold">{b.productName}</dd></div>
-        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buySeller")}</dt><dd className="text-right font-bold"><RetailerLogo name={b.retailer} />{b.retailer}</dd></div>
-        <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyDelivery")}</dt><dd className="text-right font-bold">{b.delivery ?? t("chat.buyDeliveryStd")}</dd></div>
-        <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-1.5"><dt className="font-bold">{t("chat.buyTotal")}</dt><dd className="font-display text-lg font-black">{fmt(b.totalCents)}</dd></div>
-      </dl>
-      <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={buyMut.isPending} onClick={() => buyMut.mutate()}>
-        <CreditCard className="h-4 w-4" aria-hidden /> {buyMut.isPending ? t("chat.buyWorking") : t("chat.buyApprove")}
-      </button>
-      <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("chat.buyHandoff")}</p>
-      {err && <p className="mt-1.5 text-xs font-bold text-[var(--danger)]" role="alert">{err}</p>}
+      <p className="font-display text-base font-extrabold">{t("buy.headline")}</p>
+      <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">{t("buy.sub")}</p>
+
+      <div className="mt-3 flex items-center gap-3">
+        {photo ? (
+          <img src={photo.img} alt={t(photo.altKey)} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+        ) : (
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+        )}
+        <div className="min-w-0">
+          <p className="font-display text-[15px] font-extrabold leading-snug">{q.productTitle}</p>
+          {q.retailer && <p className="mt-0.5 flex items-center text-sm font-bold"><RetailerLogo name={q.retailer} />{q.retailer}</p>}
+        </div>
+      </div>
+
+      {!q.eligible ? (
+        <p className="mt-3 rounded-2xl bg-[#ff8a9a]/10 px-3 py-2.5 text-sm font-bold leading-relaxed text-[var(--text)]" role="alert">
+          {q.reason === "no_verified_product" ? t("buy.blockNoProduct") : q.reason === "delivery_unknown" ? t("buy.blockDelivery") : t("buy.blockNoOffers")}
+        </p>
+      ) : (
+        <>
+          <dl className="mt-3 grid gap-1.5 text-sm">
+            <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("buy.price")}</dt><dd className="font-bold">{fmt(q.priceCents)}</dd></div>
+            <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyDelivery")}</dt><dd className="text-right font-bold">{q.deliveryCents === 0 ? t("buy.deliveryFree") : fmt(q.deliveryCents)}{q.deliveryTime ? <span className="block text-xs font-medium text-[var(--dim)]">{q.deliveryTime}</span> : null}</dd></div>
+            <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-1.5"><dt className="font-bold">{t("chat.buyTotal")}</dt><dd className="font-display text-lg font-black">{fmt(q.totalCents)}</dd></div>
+          </dl>
+
+          <ol className="mt-3 grid gap-1.5" aria-label={t("buy.stepsAria")}>
+            {steps.map((s, i) => (
+              <li key={i} className={`flex items-center gap-2 text-[13px] font-bold ${s.state === "todo" ? "text-[var(--dim)]" : "text-[var(--text)]"}`}>
+                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black ${s.state === "done" ? "bg-[#cdf463] text-black" : s.state === "current" ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
+                  {s.state === "done" ? <Check className="h-3 w-3" aria-hidden /> : i + 1}
+                </span>
+                {s.label}
+              </li>
+            ))}
+          </ol>
+
+          {phase === "quote" && (
+            <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={approveMut.isPending} onClick={onApprove}>
+              <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("chat.buyWorking") : t("buy.approve")}
+            </button>
+          )}
+          {phase === "pending" && (
+            <div className="mt-3 rounded-2xl bg-[#cdf463]/20 px-3 py-3">
+              <p className="flex items-center gap-2 font-display text-sm font-extrabold"><Clock className="h-4 w-4" aria-hidden /> {t("buy.pendingTitle")}</p>
+              <p className="mt-1 text-[13px] leading-relaxed">{t("buy.pendingBody", { retailer: q.retailer ?? "" })}</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {q.checkoutUrl && (
+                  <a href={q.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
+                    {t("buy.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                  </a>
+                )}
+                <button type="button" className={btnPrimary} disabled={confirmMut.isPending} onClick={() => { setErr(null); confirmMut.mutate(); }}>
+                  <CheckCircle2 className="h-4 w-4" aria-hidden /> {confirmMut.isPending ? t("chat.buyWorking") : t("buy.confirmPaid")}
+                </button>
+              </div>
+            </div>
+          )}
+          {phase === "done" && (
+            <div className="mt-3 rounded-2xl bg-[#cdf463]/25 px-3 py-3" role="status">
+              <p className="flex items-center gap-2 font-display text-sm font-extrabold"><CheckCircle2 className="h-5 w-5 text-[#7cb518]" aria-hidden /> {t("chat.buyDoneTitle")}</p>
+              <p className="mt-1 text-[13px] leading-relaxed">
+                {filed
+                  ? t("chat.buyDoneBody", { retailer: filed.retailer, total: fmt(filed.totalCents), date: fmtDate(filed.protectionUntil) })
+                  : t("chat.buyFiled")}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+      {err && <p className="mt-2 text-xs font-bold text-[var(--danger)]" role="alert">{err}</p>}
     </div>
   );
 }
@@ -5594,13 +5767,25 @@ type LiveRecog = {
 };
 type LiveState = "listening" | "thinking" | "speaking" | "muted";
 
-function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInterrupt }: {
+function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInterrupt, voiceNote, voiceFailed, onRetryVoice, deal, stage, onOpenDeal }: {
   onClose: () => void;
   onUtterance: (text: string) => void;
   speaking: boolean;
   busy: boolean;
   latestReply: string;
   onInterrupt: () => void;
+  // The chat's voice-failure note + retry, rendered INSIDE the orb:
+  // the composer copy sits behind this z-70 stage, which is why a
+  // failed reply used to be invisible as well as inaudible.
+  voiceNote: string | null;
+  voiceFailed: boolean;
+  onRetryVoice: () => void;
+  // The live deal context: the item being looked at right now, with
+  // its real picture, retailer logos and prices, plus the pipeline
+  // stage — the orb informs, it doesn't just glow.
+  deal: Deal | null;
+  stage: "searching" | "comparing" | "negotiating" | "ready" | null;
+  onOpenDeal: () => void;
 }) {
   useLang();
   const [liveState, setLiveState] = useState<LiveState>("listening");
@@ -5624,6 +5809,22 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   const silenceSinceRef = useRef(0);
   const discardRecRef = useRef(false);
   const restartTimerRef = useRef(0);
+  // Speech-to-text failures used to loop silently forever (recorder
+  // restarts, SR restarts, no message). They now count up: after
+  // repeated failures the orb says so, stops hammering the mic, and
+  // a tap on the orb retries. recStartRef gives the transcription
+  // the REAL clip duration instead of a hardcoded 4 seconds.
+  const sttFailsRef = useRef(0);
+  const sttBlockedRef = useRef(false);
+  const recStartRef = useRef(0);
+  const sttFailed = () => {
+    sttFailsRef.current += 1;
+    if (sttFailsRef.current >= 2) {
+      sttBlockedRef.current = true;
+      setNote(t("live.sttError"));
+    }
+    return sttBlockedRef.current;
+  };
   const srSupported = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
   const setStateBoth = (s: LiveState) => { stateRef.current = s; setLiveState(s); };
@@ -5663,25 +5864,29 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
         recRef.current = null;
         if (discardRecRef.current || closedRef.current) return;
         const blob = new Blob(chunksRef.current, { type: rec.mimeType || "audio/webm" });
-        if (blob.size === 0 || !speechSeenRef.current) { if (!closedRef.current && !mutedRef.current && stateRef.current === "listening") startRecorderTurn(); return; }
+        if (blob.size === 0 || !speechSeenRef.current) { if (!closedRef.current && !mutedRef.current && stateRef.current === "listening" && !sttBlockedRef.current) startRecorderTurn(); return; }
         setStateBoth("thinking");
+        const durationSeconds = Math.max(1, Math.round((performance.now() - recStartRef.current) / 1000));
         try {
           const file = new File([blob], "voice.webm", { type: blob.type });
           const { dataBase64, mimeType } = await fileToBase64(file);
-          const res = await api.transcribeAudio({ dataBase64, mimeType, durationSeconds: 4 });
-          if (res.text) { submitUtterance(res.text); return; }
-          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); startRecorderTurn(); }
+          const res = await api.transcribeAudio({ dataBase64, mimeType, durationSeconds });
+          if (res.text) { sttFailsRef.current = 0; submitUtterance(res.text); return; }
+          // Heard something but nothing came back: count it, and
+          // after repeated misses say so instead of looping mutely.
+          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); if (!sttFailed()) startRecorderTurn(); }
         } catch {
-          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); startRecorderTurn(); }
+          if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); if (!sttFailed()) startRecorderTurn(); }
         }
       };
       recRef.current = rec;
+      recStartRef.current = performance.now();
       rec.start();
     } catch { /* recorder unavailable — SR path or nothing */ }
   };
 
   const startListening = () => {
-    if (closedRef.current || mutedRef.current || speakingRef.current || busyRef.current) return;
+    if (closedRef.current || mutedRef.current || speakingRef.current || busyRef.current || sttBlockedRef.current) return;
     setStateBoth("listening");
     if (srSupported) {
       try {
@@ -5698,7 +5903,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           for (let i = e.resultIndex; i < e.results.length; i++) {
             const r = e.results[i]!;
             const transcript = r[0]?.transcript ?? "";
-            if (r.isFinal) { if (transcript.trim()) { submitUtterance(transcript); return; } }
+            if (r.isFinal) { if (transcript.trim()) { sttFailsRef.current = 0; submitUtterance(transcript); return; } }
             else interim += transcript;
           }
           if (interim) setCaption(interim);
@@ -5706,14 +5911,18 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
         rec.onerror = (ev) => {
           recogRef.current = null;
           if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            sttBlockedRef.current = true;
             setNote(t("chat.vn.blocked"));
             return;
           }
-          // Transient errors: quietly reopen below via onend.
+          // Transient errors reopen via onend — but not forever and
+          // never silently: repeated failures surface the honest
+          // note and stop the restart loop until the user taps.
+          if (ev.error !== "no-speech" && ev.error !== "aborted") sttFailed();
         };
         rec.onend = () => {
           recogRef.current = null;
-          if (!closedRef.current && !mutedRef.current && !speakingRef.current && !busyRef.current && stateRef.current === "listening") {
+          if (!closedRef.current && !mutedRef.current && !speakingRef.current && !busyRef.current && !sttBlockedRef.current && stateRef.current === "listening") {
             window.clearTimeout(restartTimerRef.current);
             restartTimerRef.current = window.setTimeout(() => startListening(), 250);
           }
@@ -5827,6 +6036,18 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   const orbScale = liveState === "listening" ? 1 + level * 0.22 : 1;
   const stateLabel = liveState === "listening" ? t("live.listening") : liveState === "thinking" ? t("live.thinking") : liveState === "speaking" ? t("live.speaking") : t("live.muted");
   const replyCaption = stripUserEcho(latestReply, youSaid);
+  // The informative card: the item under discussion, from the real
+  // deal — its genuine photo when Owlget has one for the product
+  // family, the exact product title, and the top offers with their
+  // retailer logos and single-source totals.
+  const photo = deal ? deckPhoto(deal.offers[0]?.title ?? deal.query) ?? deckPhoto(deal.query) : null;
+  const stageIdx = stage === "searching" ? 0 : stage === "comparing" ? 1 : stage === "negotiating" ? 2 : stage === "ready" ? 3 : -1;
+  const stageSteps = [
+    { key: "searching", label: t("live.stepSearch") },
+    { key: "comparing", label: t("live.stepCompare") },
+    { key: "negotiating", label: t("live.stepNegotiate") },
+    { key: "ready", label: t("live.stepReady") },
+  ];
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-[var(--bg)] text-[var(--text)]" role="dialog" aria-modal="true" aria-label={t("live.title")}>
@@ -5845,7 +6066,20 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           <div aria-hidden className={`absolute h-56 w-56 rounded-full bg-[#cdf463]/15 blur-2xl ${liveState === "thinking" ? "live-orb-breathe" : ""}`} />
           <button
             type="button"
-            onClick={() => { if (speaking) { onInterrupt(); startListeningRef.current(); } }}
+            onClick={() => {
+              unlockVoiceAudio();
+              if (sttBlockedRef.current) {
+                // Tap to retry after an honest STT failure: clear the
+                // block + note and listen again.
+                sttBlockedRef.current = false;
+                sttFailsRef.current = 0;
+                setNote(null);
+                setStateBoth("listening");
+                startListeningRef.current();
+                return;
+              }
+              if (speaking) { onInterrupt(); startListeningRef.current(); }
+            }}
             aria-label={speaking ? t("live.interrupt") : t("live.title")}
             className="relative h-44 w-44 rounded-full shadow-[0_30px_80px_rgba(124,92,214,0.45)] ring-1 ring-white/25 transition-transform duration-150 sm:h-52 sm:w-52"
             style={{
@@ -5863,6 +6097,25 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
         <p className="mt-8 text-center font-display text-xl font-extrabold" aria-live="polite">{stateLabel}</p>
         <p className="mt-1 text-center text-sm text-[var(--dim)]">{speaking ? t("live.tapInterrupt") : liveState === "listening" ? t("live.justTalk") : ""}</p>
 
+        {/* Waveform: while listening the bars ride the REAL mic
+            level; while speaking they run the speaking animation;
+            while thinking they sit low. The orb's motion language,
+            made visible under the orb itself. */}
+        <div className="mt-4 flex h-7 items-center gap-1.5" aria-hidden>
+          {[0.55, 0.85, 1, 0.7, 0.9, 0.6, 0.8].map((w, i) => (
+            <span
+              key={i}
+              className={`w-1.5 rounded-full bg-[#cdf463] ${liveState === "speaking" ? "live-wave-bar" : ""}`}
+              style={{
+                height: "100%",
+                transform: liveState === "listening" ? `scaleY(${Math.max(0.12, Math.min(1, level * 1.6 * w + 0.08))})` : liveState === "speaking" ? undefined : "scaleY(0.18)",
+                opacity: liveState === "muted" ? 0.3 : 0.9,
+                ...(liveState === "speaking" ? { animationDelay: `${i * 110}ms` } : {}),
+              }}
+            />
+          ))}
+        </div>
+
         <div className="mt-6 w-full max-w-md space-y-2 text-center" aria-live="polite">
           {(caption || youSaid) && (
             <p className="rounded-3xl bg-[var(--surface-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text)] ring-1 ring-[var(--border)]">
@@ -5877,7 +6130,56 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
             </p>
           )}
           {note && <p className="text-sm font-bold text-[#ff8a9a]" role="alert">{note}</p>}
+          {voiceNote && (
+            <div className="rounded-3xl bg-[#ff8a9a]/10 px-4 py-3 ring-1 ring-[#ff8a9a]/35">
+              <p className="text-sm font-bold leading-relaxed text-[var(--text)]" role="alert">{voiceNote}</p>
+              {voiceFailed && (
+                <button type="button" onClick={onRetryVoice} className="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#cdf463] px-4 text-sm font-extrabold text-black transition-transform active:scale-95">
+                  <RefreshCw className="h-4 w-4" aria-hidden /> {t("voice.retry")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
+
+        {deal && (
+          <button type="button" onClick={onOpenDeal} aria-label={t("live.openDeal")} className="msg-in mt-5 w-full max-w-md rounded-[24px] bg-[var(--surface-2)] p-3.5 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]">
+            <span className="flex items-center gap-3">
+              {photo ? (
+                <img src={photo.img} alt={t(photo.altKey)} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+              ) : (
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-display text-[15px] font-extrabold leading-snug text-[var(--text)]">{deal.offers[0]?.title ?? dealTitle(deal.query)}</span>
+                <span className="mt-0.5 block text-xs font-bold text-[#7cb518]">{t("live.from", { retailer: deal.offers[0]?.retailer ?? "" })} · {fmt(deal.offers[0]?.totalCents || deal.offers[0]?.priceCents)}</span>
+              </span>
+              <ArrowRight className="h-5 w-5 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
+            </span>
+            {stageIdx >= 0 && (
+              <span className="mt-3 flex flex-wrap items-center gap-1.5" aria-label={t("live.stepsAria")}>
+                {stageSteps.map((s, i) => {
+                  const done = stageIdx === 3 ? i < 2 : i < stageIdx;
+                  const current = i === stageIdx;
+                  return (
+                    <span key={s.key} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${current ? "bg-[#cdf463] text-black" : done ? "bg-[#cdf463]/25 text-[var(--text)]" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
+                      {done ? <Check className="h-3 w-3" aria-hidden /> : current ? <span className="h-2 w-2 animate-pulse rounded-full bg-black/60" aria-hidden /> : null}
+                      {s.label}
+                    </span>
+                  );
+                })}
+              </span>
+            )}
+            <span className="mt-3 grid gap-1.5">
+              {deal.offers.slice(0, 3).map((o, i) => (
+                <span key={`${o.retailer}-${i}`} className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3 py-1.5">
+                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{i === 0 && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}</span>
+                  <span className="shrink-0 font-display text-sm font-extrabold text-[var(--text)]">{fmt(o.totalCents || o.priceCents)}</span>
+                </span>
+              ))}
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="relative flex items-center justify-center gap-5 px-6 pb-safe pt-2" style={{ paddingBottom: "max(1.75rem, env(safe-area-inset-bottom))" }}>
@@ -5934,6 +6236,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const lastUserRef = useRef("");
   const [liveOn, setLiveOn] = useState(false);
   const liveRef = useRef(false);
+  // Utterances are NEVER dropped: send() used to `return` silently
+  // while busy, which ate orb utterances that landed mid-reply. They
+  // queue here and run in order the moment the current reply ends.
+  const busyRef = useRef(false);
+  const queuedRef = useRef<string[]>([]);
   useEffect(() => { liveRef.current = liveOn; if (!liveOn) stopSmartSpeech(); }, [liveOn]);
 
   const latestReply = useMemo(() => {
@@ -5943,6 +6250,33 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     }
     return "";
   }, [messages]);
+
+  // What the live orb shows while it works: the newest real deal in
+  // this chat (its picture, retailers and prices) and the stage the
+  // current request has reached — Searching → Comparing →
+  // Negotiating → Ready to approve. Derived only from real chat
+  // state; nothing is staged for the orb.
+  const orbDeal = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.deal && m.deal.offers.length > 0) return m.deal;
+    }
+    return null;
+  }, [messages]);
+  const orbStage = useMemo<"searching" | "comparing" | "negotiating" | "ready" | null>(() => {
+    let lastUser = -1;
+    let lastDeal = -1;
+    let lastDraft = -1;
+    messages.forEach((m, i) => {
+      if (m.role === "user") lastUser = i;
+      if (m.deal && m.deal.offers.length > 0) lastDeal = i;
+      if (m.draft || m.negId != null) lastDraft = i;
+    });
+    if (busy) return lastDeal > lastUser ? "comparing" : "searching";
+    if (lastDraft > lastUser && lastDraft > lastDeal) return "negotiating";
+    if (lastDeal >= 0) return "ready";
+    return null;
+  }, [messages, busy]);
 
   // Continue ids after any restored history, persist every change, and
   // restore the scroll position once after a reload/remount.
@@ -6082,8 +6416,14 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
 
   async function send(raw: string) {
     const text = raw.trim();
-    if (!text || busy) return;
+    if (!text) return;
     setInput("");
+    if (busyRef.current) { queuedRef.current.push(text); return; }
+    await runSend(text);
+  }
+
+  async function runSend(text: string) {
+    busyRef.current = true;
     push("user", text);
     setBusy(true);
     try {
@@ -6227,7 +6567,10 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     } catch {
       push("assistant", t("chat.error"));
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      const next = queuedRef.current.shift();
+      if (next) void runSend(next);
     }
   }
 
@@ -6361,17 +6704,19 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                   <button type="button" className={btnGhost} onClick={() => void send(t("chat.chip4"))}>{t("chat.negotiate")}</button>
                   <ChatDealActions deal={m.deal} />
                   <button type="button" className={btnGhost} onClick={() => {
-                    const o = m.deal!.offers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b));
-                    push("assistant", t("chat.buyPrompt", { name: m.deal!.query }), { buy: { dealId: m.deal!.id, retailer: o.retailer, totalCents: o.totalCents || o.priceCents, delivery: o.deliveryTime ?? null, productName: m.deal!.query } });
+                    // No client-side cheapest math and no locally
+                    // invented total: the card asks the server for the
+                    // one buyable offer (prepareBuy) and quotes that.
+                    push("assistant", t("chat.buyPrompt", { name: m.deal!.query }), { buy: { dealId: m.deal!.id } });
                   }}>
                     <CreditCard className="h-4 w-4" aria-hidden /> {t("chat.buyCta")}
                   </button>
                 </div>
               )}
               {m.buy && (
-                <BuyApprovalCard
-                  msg={m}
-                  onBought={(r) => {
+                <BuyFlowCard
+                  dealId={m.buy.dealId}
+                  onFiled={(r) => {
                     setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, buyDone: true } : x)));
                     push("assistant", t("chat.buyDone", { retailer: r.retailer, total: fmt(r.totalCents) }));
                   }}
@@ -6420,7 +6765,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label htmlFor="chat-input" className="sr-only">{t("chat.placeholder")}</label>
           <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
-          <button type="button" onClick={() => { stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+          <button type="button" onClick={() => { unlockVoiceAudio(); stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
             <span aria-hidden className="h-5 w-5 rounded-full bg-white/25 shadow-[inset_0_0_6px_rgba(255,255,255,0.7)]" />
             <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
@@ -6439,6 +6784,12 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           busy={busy}
           latestReply={latestReply}
           onInterrupt={stopSpeaking}
+          voiceNote={voiceNote}
+          voiceFailed={!!voiceFailedText && !speaking}
+          onRetryVoice={retryVoice}
+          deal={orbDeal}
+          stage={orbStage}
+          onOpenDeal={() => { setLiveOn(false); go("deals"); }}
         />
       )}
     </section>
@@ -6603,6 +6954,7 @@ function VoiceSettings({ prefs, onChange }: { prefs: VoicePrefs; onChange: (p: V
       setPreviewing(false);
       return;
     }
+    unlockVoiceAudio();
     setPreviewNote(null);
     setPreviewing(true);
     void speakSmart(
@@ -8114,6 +8466,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
 }
 
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "ORB TALK-BACK + BUY IT FOR ME STATE MACHINE, 10 Dec 2026 — THE ORB NEVER TALKED BACK, ROOT CAUSE FOUND AND FIXED: every spoken chunk created a brand-new Audio element and called play() on it AFTER an async fetch, outside any user gesture; iOS Safari blocks exactly that (NotAllowedError), the rejection was swallowed by a bare .catch, and the failure note rendered in the chat composer BEHIND the full-screen orb (z-70) — so the user heard nothing and saw nothing. Now: ONE shared audio element is unlocked inside the tap that opens the orb (silent-WAV play + AudioContext resume in the gesture) and reused for every chunk; a blocked play() surfaces the honest note + Retry INSIDE the orb; the voice stays the one locked voice (same provider + voice ID retry, then silence, never the device voice, never a persona switch). INFORMATIVE ORB: the orb is now a living avatar — breathing/pulse/spin states, a waveform that rides the REAL mic level while listening and animates while speaking — and it shows what it is working on: the current item's real photo, exact product title, retailer logos with the single-source totals, and the stage steps Searching → Comparing → Negotiating → Ready to approve (derived from real chat state only); tapping the card closes the orb into Find deals. STT no longer loops silently: recorder turns send their REAL duration (was hardcoded 4s), repeated transcription/recognition failures show 'I couldn't make out what you said — tap the orb and try again' and stop until tapped. Utterances sent while Owlget is busy are QUEUED, never dropped (the old send() returned silently when busy). BUY IT FOR ME REBUILT as a state machine after Omar's live failure (§119.99 Alternate category link, no model name, total claimed with delivery 'shown at checkout', order/passport/protection filed before payment, seller page never opened, Find deals had no Buy button at all): the server alone picks the ONE buyable offer (prepareBuy) — a verified PRODUCT page only (category/search links are rejected with an honest explanation), delivery KNOWN (unknown delivery = no total is ever quoted), exact product title from the source page/API, and the single total = price + delivery computed in one place (the search pipeline also stopped re-parsing delivery from the short note — the Conrad €4.99 vs €138.65 and Amazon free vs €4.99 splits came from two different parses of the same offer). Approve is ONE tap: the checkout tab opens synchronously from the tap (popup-safe; the old post-await window.open was blocked), prefilled as far as the retailer allows (Amazon basket deep link when the product URL carries an ASIN, otherwise the exact product page), and the deal goes PENDING PAYMENT — nothing is filed. A web app cannot drive a third-party checkout cross-origin or past login/CAPTCHA, and no card detail ever touches chat, code or storage: the user confirms payment on the retailer's page with their saved card/wallet, and only their 'I paid' confirmation (confirmDealBought) files the tracked order, passport and 30-day price protection. Find deals now has the same Buy it for me flow on every deal card. EN + DE copy throughout; other languages fall back to English as everywhere.", de: "SPRACHKUGEL-ANTWORT + „KAUF ES FÜR MICH“-ZUSTANDSMASCHINE, 10. Dez. 2026 — WARUM DIE KUGEL NIE ANTWORTETE, URSACHE GEFUNDEN UND BEHOBEN: Jeder Sprachabschnitt erzeugte ein neues Audio-Element und rief play() erst NACH einem asynchronen Abruf auf, außerhalb jeder Tipp-Geste; iOS Safari blockiert genau das (NotAllowedError), die Ablehnung wurde von einem bloßen .catch verschluckt, und der Fehlerhinweis erschien im Chat-Eingabebereich HINTER der Vollbild-Kugel (z-70) — der Nutzer hörte nichts und sah nichts. Jetzt: EIN gemeinsames Audio-Element wird im Tipp, der die Kugel öffnet, entsperrt (stilles WAV + AudioContext-Fortsetzung in der Geste) und für jeden Abschnitt wiederverwendet; ein blockiertes play() zeigt den ehrlichen Hinweis + Wiederholen IN der Kugel; die Stimme bleibt die eine gesperrte Stimme (Wiederholung mit demselben Anbieter + derselben Stimm-ID, dann Stille, nie die Gerätestimme, nie ein Persona-Wechsel). INFORMATIVE KUGEL: Die Kugel ist jetzt ein lebendiger Avatar — Atem-/Puls-/Wirbel-Zustände, eine Wellenform, die beim Zuhören dem ECHTEN Mikrofonpegel folgt und beim Sprechen animiert — und sie zeigt, woran sie arbeitet: das echte Foto des aktuellen Artikels, den exakten Produkttitel, Händler-Logos mit den Gesamtpreisen aus einer Quelle und die Schritte Suchen → Vergleichen → Verhandeln → Bereit zur Genehmigung (nur aus echtem Chat-Zustand abgeleitet); Tippen auf die Karte schließt die Kugel in „Angebote finden“. Spracherkennung schleift nicht mehr stumm: Aufnahmen senden ihre ECHTE Dauer (vorher hartcodiert 4 s), wiederholte Erkennungsfehler zeigen „Ich konnte Sie nicht verstehen — tippen Sie auf die Kugel und versuchen Sie es noch einmal“ und stoppen bis zum Tipp. Äußerungen während einer laufenden Antwort werden EINGEREIHT, nie verworfen (das alte send() kehrte bei busy stumm zurück). „KAUF ES FÜR MICH“ NEU GEBAUT als Zustandsmaschine nach Omars Live-Fehler (119,99 € Alternate-Kategorie-Link, kein Modellname, Gesamtpreis trotz Lieferung „wird im Checkout angezeigt“ behauptet, Bestellung/Pass/Schutz vor jeder Zahlung angelegt, Händlerseite nie geöffnet, „Angebote finden“ hatte gar keinen Kauf-Button): Der Server allein wählt das EINE kaufbare Angebot (prepareBuy) — nur eine geprüfte PRODUKTSEITE (Kategorie-/Such-Links werden mit ehrlicher Erklärung abgelehnt), BEKANNTE Lieferung (unbekannte Lieferung = es wird nie ein Gesamtpreis genannt), exakter Produkttitel von der Quellseite/API, und der einzige Gesamtpreis = Preis + Lieferung an einer Stelle berechnet (die Such-Pipeline parst die Lieferung auch nicht mehr aus der Kurznote — die Conrad-4,99-€-vs.-138,65-€- und Amazon-kostenlos-vs.-4,99-€-Widersprüche kamen aus zwei verschiedenen Parses desselben Angebots). Genehmigen ist EIN Tipp: Der Checkout-Tab öffnet synchron aus dem Tipp (popup-sicher; das alte window.open nach dem Await wurde blockiert), so weit vorbefüllt, wie der Händler es erlaubt (Amazon-Warenkorb-Deep-Link, wenn die Produkt-URL eine ASIN trägt, sonst die exakte Produktseite), und der Deal geht auf ZAHLUNG AUSSTEHEND — angelegt wird nichts. Eine Web-App kann einen fremden Checkout nicht herkunftsübergreifend oder an Login/CAPTCHA vorbei steuern, und keine Kartendaten berühren je Chat, Code oder Speicher: Der Nutzer bestätigt die Zahlung auf der Händlerseite mit gespeicherter Karte/Wallet, und erst seine „Ich habe bezahlt“-Bestätigung (confirmDealBought) legt Bestellung, Pass und 30 Tage Preisschutz an. „Angebote finden“ hat jetzt denselben „Kauf es für mich“-Ablauf auf jeder Deal-Karte. Texte auf EN + DE; andere Sprachen fallen wie überall auf Englisch zurück." },
   { status: "fixed", en: "Voice lock HARDENED + Chirp removed, 10 Dec 2026 — an earlier test log (session locktest-session-1) showed the exact failure this build eliminates for good: a Cartesia attempt aborted and a DIFFERENT provider (ElevenLabs, a different persona) was attempted next, and a fourth voice (Google Chirp) sat in the chain outside the agreed priority. Now the voice chain has EXACTLY three providers, each with ONE fixed voice ID — Cartesia Katie a0e99841… → ElevenLabs Rachel 21m00Tcm4… → Gemini Sulafat — and Chirp is removed from the chain entirely (no Chirp code path, no Chirp entry in Admin → Voice log's locked list, no Chirp card or 'prefers Chirp' status anywhere in the app; a saved Google Cloud key is never read for speech). The session's voice is PINNED before the first attempt and the pin is persisted server-side, so it survives restarts and rules the whole conversation: any failure — timeout, abort, 402, any error — retries the SAME provider + SAME voice ID once, then Owlget stays silent; it NEVER switches provider or persona mid-session for any reason and never uses the device voice. The Admin voice log now records the pin and EVERY attempt, so the lock is provable from the log alone. FAILURE-INJECTION PROOF (sandbox): with Cartesia forced to fail, session locktest-fail-1 logged exactly: PINNED → cartesia/a0e99841…, attempt 1/2 failed → retrying the SAME provider + voice ID, attempt 2/2 failed → staying silent, NO other provider attempted — for both chunks, with ZERO ElevenLabs, Gemini or Chirp attempts in that session. Fresh EN and DE sessions pinned the same provider + same locked voice ID with real audio.", de: "Stimm-Sperre GEHÄRTET + Chirp entfernt, 10. Dez. 2026 — ein früheres Test-Protokoll (Sitzung locktest-session-1) zeigte genau den Fehler, den dieser Build endgültig beseitigt: Ein Cartesia-Versuch brach ab und danach wurde ein ANDERER Anbieter (ElevenLabs, eine andere Persona) versucht, und eine vierte Stimme (Google Chirp) saß außerhalb der vereinbarten Priorität in der Kette. Jetzt hat die Stimm-Kette GENAU drei Anbieter mit je EINER festen Stimm-ID — Cartesia Katie a0e99841… → ElevenLabs Rachel 21m00Tcm4… → Gemini Sulafat — und Chirp ist vollständig aus der Kette entfernt (kein Chirp-Codepfad, kein Chirp-Eintrag in der Sperrliste unter Admin → Stimm-Protokoll, keine Chirp-Karte und kein „bevorzugt Chirp“-Status irgendwo in der App; ein gespeicherter Google-Cloud-Schlüssel wird nie für Sprache gelesen). Die Stimme der Sitzung wird VOR dem ersten Versuch GESPERRT und die Sperre serverseitig gespeichert, sodass sie Neustarts übersteht und das ganze Gespräch regiert: Jeder Fehler — Timeout, Abbruch, 402, jeder Fehler — wiederholt DENSELBEN Anbieter + DIESELBE Stimm-ID einmal, dann bleibt Owlget stumm; es wechselt NIE Anbieter oder Persona mitten in der Sitzung, aus keinem Grund, und nutzt nie die Gerätestimme. Das Stimm-Protokoll unter Admin zeichnet jetzt die Sperre und JEDEN Versuch auf, sodass die Sperre allein aus dem Protokoll beweisbar ist. FEHLER-INJEKTIONS-BEWEIS (Sandbox): Mit erzwungenem Cartesia-Fehler protokollierte Sitzung locktest-fail-1 exakt: GESPERRT → cartesia/a0e99841…, Versuch 1/2 fehlgeschlagen → Wiederholung mit DEMSELBEN Anbieter + DERSELBEN Stimm-ID, Versuch 2/2 fehlgeschlagen → Stille, KEIN anderer Anbieter versucht — für beide Abschnitte, mit NULL ElevenLabs-, Gemini- oder Chirp-Versuchen in dieser Sitzung. Frische EN- und DE-Sitzungen sperrten denselben Anbieter + dieselbe Stimm-ID mit echtem Audio." },
   { status: "ok", en: "FULL PASS/FAIL CHECKLIST, 10 Dec 2026 — every item tested this build (live probe drive + server-action proofs in the sandbox): Home PASS (hero, sections, footer render clean, no console errors); Find deals PASS (real reports, retailer logos, checked-at prices, cash vs installments, verdict + fake-sale check); Brand tap PASS (marquee logos open Chat with that retailer's own compare request — same ask path as the header search); Chat intents PASS (deal_search / wishlist / negotiate / data questions route to the real actions); Buy E2E PASS (deal 13 → exact total €94.20, the offer's verified total — price €94.20 with no delivery charge on that offer — Galaxus checkout handoff link, library row with passport shell + protection until 2027-01-09; deal 10 with no verified offer → REFUSED, nothing created; no approval → nothing bought, Owlget never charges); Negotiate PASS — seller-chat only (retailer-only report refused with an honest explanation; eBay marketplace report produced a real draft); My products PASS (passports, protection, delivery/returns, resale, receipt inbox); Sell PASS — exactly 8 channels with honest states (eBay API not_configured until Omar's dev app, Kleinanzeigen/Vinted/Facebook/Amazon partner-gated, Etsy/Shopify/WooCommerce api_available); Shop together PASS (shared lists, group buys with codes, household, gift planner); Profile gate + accounts PASS (signed-out sees sign-in + benefits only; email register/sign-in/out work; social buttons only when the owner's app IDs exist); Dropdowns PASS (language listbox = 8 languages opening upward at the screen bottom, country + pay-term selects operable, nothing clipped); Languages PASS — exactly 8 (EN DE ES FR IT NL PL TR), NO Arabic, section names locked (Find deals / Negotiate / My products / Sell my stuff / Shop together), missing strings fall back to English, never blank; Dark/light PASS (one toggle flips header, hero, sections, Messages glass, footer; brown sections lighten with dark text); Mobile/desktop PASS (0px sideways overflow at phone width, one straight grid, no overlapping or clipped controls; the retailer marquee is the one intentional sideways scroller); Logos + prices PASS (genuine retailer artwork, real checked prices with source + time); Real pictures PASS (real product photos, no broken images); Alerts PASS (bell merges price/protection drops, warranty/return/delivery windows, wishlist hits, unread messages, no duplicates; push/email delivery honestly waits on the owner's VAPID/Resend keys); Premium PASS (Free vs €4.99 comparison + waitlist only — no payment taken; billing flips live only when Stripe keys exist on the deployment); Legal PASS (Privacy/Terms/Imprint live; imprint shows the owner's saved details or honest placeholders — Gewerbe registration is Omar's step); Launch status PASS (public page + Admin checklist read the real server state: accounts Live; payments/alerts/retailer APIs/trademark/native apps honestly 'Setup needed'); AI router PASS — Gemini → Groq → OpenRouter :free (free list read live, no hardcoded model IDs) → Cloudflare → built-in inference, proven step-by-step in Admin → AI router test (Gemini served; Gemini broken → Groq served; both broken → OpenRouter + Cloudflare honestly 'not connected', never faked); Voice lock PASS (see the entry above: pin before first attempt, same-ID retry, then silence, Chirp gone). NO FAIL items remain in code; the only open items are Omar's own accounts/keys/registrations, labelled as such everywhere.", de: "VOLLE BESTANDEN/FEHLGESCHLAGEN-CHECKLISTE, 10. Dez. 2026 — jeder Punkt in diesem Build geprüft (Live-Probefahrt + Server-Aktions-Beweise in der Sandbox): Start BESTANDEN (Hero, Bereiche, Fußzeile sauber, keine Konsolenfehler); Angebote finden BESTANDEN (echte Berichte, Händler-Logos, Preise mit Prüfzeit, Bar vs. Raten, Urteil + Fake-Sale-Prüfung); Marken-Tipp BESTANDEN (Marquee-Logos öffnen den Chat mit der eigenen Vergleichs-Anfrage des Händlers — derselbe Ask-Pfad wie die Kopf-Suche); Chat-Absichten BESTANDEN (Deal-Suche / Wunschliste / Verhandeln / Datenfragen routen zu den echten Aktionen); Kauf E2E BESTANDEN (Deal 13 → exakter Gesamtpreis 94,20 €, der geprüfte Gesamtpreis des Angebots — Preis 94,20 €, kein Versandaufschlag bei diesem Angebot — Galaxus-Checkout-Übergabe-Link, Bibliotheks-Zeile mit Pass-Hülle + Schutz bis 09.01.2027; Deal 10 ohne geprüftes Angebot → ABGELEHNT, nichts erstellt; ohne Genehmigung wird nichts gekauft, Owlget belastet nie selbst); Verhandeln BESTANDEN — nur Verkäufer-Chat (Bericht nur mit Shops ehrlich abgelehnt; eBay-Marktplatz-Bericht erzeugte einen echten Entwurf); Meine Produkte BESTANDEN (Pässe, Schutz, Lieferung/Rückgabe, Weiterverkauf, Bon-Postfach); Verkaufen BESTANDEN — genau 8 Kanäle mit ehrlichen Zuständen (eBay-API nicht konfiguriert bis Omars Entwickler-App, Kleinanzeigen/Vinted/Facebook/Amazon partnergebunden, Etsy/Shopify/WooCommerce API-verfügbar); Gemeinsam einkaufen BESTANDEN (geteilte Listen, Gruppenkäufe mit Codes, Haushalt, Geschenkplaner); Profil-Sperre + Konten BESTANDEN (abgemeldet nur Anmeldung + Vorteile; E-Mail-Registrierung/An-/Abmeldung funktioniert; Social-Buttons nur mit den App-IDs des Besitzers); Dropdowns BESTANDEN (Sprach-Listbox = 8 Sprachen, öffnet am Bildschirmrand nach oben, Länder- + Raten-Auswahl bedienbar, nichts abgeschnitten); Sprachen BESTANDEN — genau 8 (EN DE ES FR IT NL PL TR), KEIN Arabisch, Bereichsnamen fixiert (Find deals / Negotiate / My products / Sell my stuff / Shop together), fehlende Strings fallen auf Englisch zurück, nie leer; Dunkel/Hell BESTANDEN (ein Umschalter kippt Kopf, Hero, Bereiche, Messages-Glas, Fußzeile; braune Bereiche hellen mit dunklem Text auf); Handy/Desktop BESTANDEN (0 px seitliches Überlaufen in Handybreite, ein gerades Raster, keine überlappenden oder abgeschnittenen Bedienelemente; die Händler-Marquee ist der einzige absichtliche Seiten-Scroller); Logos + Preise BESTANDEN (echte Händler-Grafiken, echte geprüfte Preise mit Quelle + Zeit); Echte Bilder BESTANDEN (echte Produktfotos, keine defekten Bilder); Alarme BESTANDEN (die Glocke führt Preis-/Schutz-Stürze, Garantie-/Rückgabe-/Lieferfenster, Wunschlisten-Treffer und ungelesene Nachrichten zusammen, keine Duplikate; Push-/E-Mail-Zustellung wartet ehrlich auf Omars VAPID-/Resend-Schlüssel); Premium BESTANDEN (Vergleich Gratis vs. 4,99 € + nur Warteliste — keine Zahlung; Abrechnung wird erst live, wenn Stripe-Schlüssel in der Bereitstellung existieren); Rechtliches BESTANDEN (Datenschutz/AGB/Impressum live; Impressum zeigt die gespeicherten Daten des Besitzers oder ehrliche Platzhalter — die Gewerbe-Anmeldung ist Omars Schritt); Launch-Status BESTANDEN (öffentliche Seite + Admin-Checkliste lesen den echten Server-Zustand: Konten Live; Zahlungen/Alarme/Händler-APIs/Marke/native Apps ehrlich „Einrichtung nötig“); KI-Router BESTANDEN — Gemini → Groq → OpenRouter :free (Free-Liste live gelesen, keine hartcodierten Modell-IDs) → Cloudflare → eingebaute Inferenz, Schritt für Schritt bewiesen unter Admin → KI-Router-Test (Gemini bediente; Gemini kaputt → Groq bediente; beide kaputt → OpenRouter + Cloudflare ehrlich „nicht verbunden“, nie vorgetäuscht); Stimm-Sperre BESTANDEN (siehe Eintrag oben: Sperre vor dem ersten Versuch, Wiederholung mit derselben ID, dann Stille, Chirp entfernt). KEINE Fehlschläge im Code übrig; die einzigen offenen Punkte sind Omars eigene Konten/Schlüssel/Anmeldungen, überall so beschriftet." },
   { status: "fixed", en: "Voice lock + AI router, 10 Dec 2026 — THE WOMAN-VOICE BUG IS FIXED AT THE ROOT: the old chain silently fell through to the next provider whenever the primary hiccuped, and every provider has a different persona, so a reply could start in one woman's voice and continue in another's. Now each provider has exactly ONE locked voice ID (Cartesia Katie a0e99841…, ElevenLabs Rachel 21m00Tcm4…, Gemini Sulafat, Chirp Kore) and every conversation is pinned DETERMINISTICALLY to the highest-priority connected provider (never to whoever happens to answer first, so a flaky primary cannot hand the chat to a different persona): every chunk uses only that provider+voice, a failure retries the SAME voice once and then Owlget stays silent — it never switches provider, persona or to the device voice mid-conversation, and typed text is never read aloud (voice replies only, orb or speaker toggle). Every voice failure is logged with provider + voice ID under Admin → Voice log. Priority for a new session: Cartesia → ElevenLabs → Gemini. AI ROUTER: every brain call now runs one chain — Gemini (primary) → Groq (fast) → OpenRouter :free (the free-model list is read LIVE from OpenRouter's models API and filtered to :free — no hardcoded model IDs) → Cloudflare Workers AI (backup, CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN or the saved accountId:token) → built-in inference. Admin → AI router test breaks any provider with a mock failure and proves the order step by step; Admin → Backend readiness shows OpenRouter + Cloudflare as booleans only — no secret ever leaves the server. Not connected stays honest: without an OpenRouter/Cloudflare key those chain steps simply read 'not connected'.", de: "Stimm-Sperre + KI-Router, 10. Dez. 2026 — DER FRAUENSTIMMEN-FEHLER IST AN DER WURZEL BEHOBEN: Die alte Kette fiel bei jedem Schluckauf des Hauptanbieters still zum nächsten Anbieter durch, und jeder Anbieter hat eine andere Persona — so konnte eine Antwort in einer Frauenstimme beginnen und in einer anderen weitergehen. Jetzt hat jeder Anbieter genau EINE gesperrte Stimm-ID (Cartesia Katie a0e99841…, ElevenLabs Rachel 21m00Tcm4…, Gemini Sulafat, Chirp Kore), und jedes Gespräch wird DETERMINISTISCH an den verbundenen Anbieter mit der höchsten Priorität gebunden (nie an den, der zufällig zuerst antwortet, damit ein wackeliger Hauptanbieter den Chat nie an eine andere Persona übergibt): Jeder Abschnitt nutzt nur diesen Anbieter + diese Stimme, ein Fehler wiederholt DIESELBE Stimme einmal und dann bleibt Owlget stumm — es wechselt nie Anbieter, Persona oder zur Gerätestimme mitten im Gespräch, und getippter Text wird nie vorgelesen (nur Stimmantworten, Orb oder Lautsprecher-Schalter). Jeder Stimmfehler wird mit Anbieter + Stimm-ID unter Admin → Stimm-Protokoll gespeichert. Priorität für eine neue Sitzung: Cartesia → ElevenLabs → Gemini. KI-ROUTER: Jeder Gehirn-Aufruf läuft jetzt über eine Kette — Gemini (primär) → Groq (schnell) → OpenRouter :free (die Free-Modellliste wird LIVE aus der OpenRouter-Models-API gelesen und auf :free gefiltert — keine hartcodierten Modell-IDs) → Cloudflare Workers AI (Backup, CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN oder das gespeicherte accountId:token) → eingebaute Inferenz. Admin → KI-Router-Test bricht jeden Anbieter mit einem Mock-Fehler und beweist die Reihenfolge Schritt für Schritt; Admin → Backend-Bereitschaft zeigt OpenRouter + Cloudflare nur als Booleans — kein Geheimnis verlässt je den Server. Nicht verbunden bleibt ehrlich: Ohne OpenRouter-/Cloudflare-Schlüssel lesen diese Ketten-Schritte einfach „nicht verbunden“." },

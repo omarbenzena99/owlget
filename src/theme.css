@@ -382,6 +382,15 @@ body {
   50% { opacity: 1; }
 }
 .live-orb-glow { animation: owlget-orb-glow 1.6s ease-in-out infinite; }
+/* Speaking waveform bars under the orb: each bar pulses on its own
+   delay (set inline) while Owlget speaks; while listening the bars
+   are driven by the real mic level via inline transform instead. */
+@keyframes owlget-wave-bar {
+  0%, 100% { transform: scaleY(0.25); }
+  35% { transform: scaleY(1); }
+  70% { transform: scaleY(0.45); }
+}
+.live-wave-bar { animation: owlget-wave-bar 0.9s ease-in-out infinite; }
 
 /* ---------- Messages: Owlget plum glass world ----------
    The Messages hub is its own glass environment in Owlget's palette —
