@@ -556,8 +556,8 @@ export const COUNTRIES: { code: string; currency: string; lang: Lang }[] = [
   { code: "ES", currency: "EUR", lang: "es" }, { code: "IT", currency: "EUR", lang: "it" },
   { code: "PL", currency: "PLN", lang: "pl" }, { code: "GB", currency: "GBP", lang: "en" },
   { code: "IE", currency: "EUR", lang: "en" }, { code: "US", currency: "USD", lang: "en" },
-  { code: "TR", currency: "TRY", lang: "tr" }, { code: "AE", currency: "AED", lang: "ar" },
-  { code: "SA", currency: "SAR", lang: "ar" }, { code: "EG", currency: "EGP", lang: "ar" },
+  { code: "TR", currency: "TRY", lang: "tr" }, { code: "AE", currency: "AED", lang: "en" },
+  { code: "SA", currency: "SAR", lang: "en" }, { code: "EG", currency: "EGP", lang: "en" },
 ];
 export const CURRENCIES = ["EUR", "CHF", "PLN", "GBP", "USD", "TRY", "AED", "SAR", "EGP"];
 export function countryName(code: string): string {
@@ -4028,7 +4028,13 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[#ff9d87] font-display text-[4.2cqw] font-black text-black">O</span>
             </div>
             <p className="font-display mt-[4.5cqw] text-[5.9cqw] font-extrabold leading-[1.12]">{t("home.greeting")}</p>
-            <div className="mt-[4cqw] rounded-[5.5cqw] bg-[#e3d7ff] p-[4.5cqw]">
+            {/* The phone screen is illustrative artwork: its figures
+                are examples, never the visitor's real savings (the
+                real total appears in the profile once signed in), so
+                the screen carries the EXAMPLE tag where everyone can
+                see it. */}
+            <p className="mt-[2.5cqw]"><span className="rounded-full bg-black/[0.06] px-[2.2cqw] py-[0.7cqw] text-[2.9cqw] font-extrabold uppercase tracking-[0.14em] text-black/45">{t("show.example")}</span></p>
+            <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[4.5cqw]">
               <p className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</p>
               <p className="font-display mt-[1cqw] text-[9.2cqw] font-black leading-none">
                 <CountUpMoney cents={savedCents} />
@@ -5022,7 +5028,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 edge (rounded corners + shadow) — the pop-out Omar
                 asked for — while staying cropped at the left. */}
             <div className="relative min-h-[280px] sm:min-h-[320px] md:min-h-full">
-              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[24%_22%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
+              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[42%_25%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
             </div>
             <div className="flex flex-col justify-center p-6 sm:p-9 lg:p-11">
               <span className="inline-flex w-fit items-center rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow ring-1 ring-black/5">{t("companion.badge")}</span>
@@ -6238,8 +6244,8 @@ export type Profile = {
   payMode: "cash" | "installments"; payTermMonths: number | null;
 };
 export const DEFAULT_PROFILE: Profile = {
-  name: "", email: "", avatar: "", avatarColor: "#ff9d87", country: "", currency: "EUR",
-  language: "en-GB", monthlyBudgetCents: null, notifyPriceDrops: true,
+  name: "", email: "", avatar: "", avatarColor: "#ff9d87", country: "DE", currency: "EUR",
+  language: "de-DE", monthlyBudgetCents: null, notifyPriceDrops: true,
   notifyWarranty: true, notifyRenewals: true, theme: "dark", voiceOn: false,
   voiceName: "", voiceRate: 1,
   autopilot: true, autoPriceChecks: true, autoNegotiation: true,
@@ -7649,15 +7655,23 @@ function saveConsentChoice(optional: boolean) {
 function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: boolean) => void; onPrivacy: () => void; status?: string }) {
   useLang();
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 px-3 pb-[calc(4.75rem+env(safe-area-inset-bottom))] sm:px-6 lg:bottom-6 lg:pb-0" role="region" aria-label={t("consent.title")}>
-      <div className="mx-auto w-full max-w-2xl rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)]">
-        <h2 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><ShieldCheck className="h-5 w-5 shrink-0" aria-hidden /> {t("consent.title")}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{t("consent.body")}</p>
-        {status && <p role="status" className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-[var(--text)]">{status}</p>}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onChoose(true)} className="inline-flex min-h-11 items-center rounded-full bg-[#cdf463] px-5 text-sm font-extrabold text-black shadow" aria-label={t("consent.accept")}>{t("consent.accept")}</button>
-          <button type="button" onClick={() => onChoose(false)} className="inline-flex min-h-11 items-center rounded-full bg-[var(--surface-2)] px-5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" aria-label={t("consent.essential")}>{t("consent.essential")}</button>
-          <button type="button" onClick={onPrivacy} className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-[var(--dim)] underline underline-offset-4" aria-label={t("footer.privacy")}>{t("footer.privacy")}</button>
+    <div className="fixed inset-x-0 bottom-safe-offset-20 z-50 px-3 sm:px-6 lg:bottom-4" role="region" aria-label={t("consent.title")}>
+      {/* One slim bar, ~52px tall on every viewport: the body copy is
+          a single truncated line (full text lives on the Privacy page),
+          so the notice can never balloon into a card that swallows the
+          hero — the failure mode of the previous flex strip, whose
+          wrapping paragraph stretched it over half the first screen.
+          It hugs the bottom edge (above the mobile tab bar), and the
+          App only mounts it once the visitor has scrolled past the
+          hero (or opened another page), so it never overlays the hero
+          at all. */}
+      <div className="mx-auto flex h-[52px] w-full max-w-2xl flex-nowrap items-center gap-2 rounded-2xl bg-[var(--surface)] py-2 pe-2 ps-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)] sm:gap-3 sm:ps-4">
+        <h2 className="font-display flex shrink-0 items-center gap-2 text-sm font-extrabold text-[var(--text)]"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> <span className="hidden min-[420px]:inline">{t("consent.title")}</span></h2>
+        <p className="hidden min-w-0 flex-1 truncate text-xs text-[var(--dim)] md:block">{status ?? t("consent.body")}</p>
+        <div className="ms-auto flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
+          <button type="button" onClick={() => onChoose(true)} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-[#cdf463] px-3.5 text-[13px] font-extrabold text-black shadow" aria-label={t("consent.accept")}>{t("consent.accept")}</button>
+          <button type="button" onClick={() => onChoose(false)} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)]" aria-label={t("consent.essential")}>{t("consent.essential")}</button>
+          <button type="button" onClick={onPrivacy} className="hidden min-h-9 items-center whitespace-nowrap px-1.5 text-[13px] font-bold text-[var(--dim)] underline underline-offset-4 min-[560px]:inline-flex" aria-label={t("footer.privacy")}>{t("footer.privacy")}</button>
         </div>
       </div>
     </div>
@@ -8387,6 +8401,35 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
   const ownedQ = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
   const dealsQ = useQuery({ queryKey: ["deals"], queryFn: () => api.listDealRequests({}) });
   const threadsQ = useQuery({ queryKey: ["threads"], queryFn: () => api.listThreads({}) });
+  // The dashboard is account-only (Omar: it showed a fake local
+  // profile while nobody was signed in). Signed-out visitors get the
+  // sign-in form plus what an account gives them — never the hub, its
+  // savings figures or its activity. Sign-in state comes from the
+  // real session: the account behind the stored token when there is
+  // one, otherwise the server-side access check.
+  const sessionToken = getSessionToken();
+  const accountQ = useQuery({ queryKey: ["account", sessionToken], queryFn: () => api.getAccount({ token: sessionToken }), enabled: sessionToken.length > 0 });
+  const signedIn = sessionToken.length > 0 ? accountQ.data?.user != null : accessQ.data?.signedIn === true;
+  const accessKnown = sessionToken.length > 0 ? accountQ.data !== undefined : accessQ.data !== undefined;
+  if (accessKnown && !signedIn) {
+    return (
+      <div className="mx-auto grid w-full max-w-[430px] gap-3">
+        <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("auth.title")}>
+          <h2 className="font-display text-2xl font-extrabold tracking-tight text-[var(--text)]">{t("prof.guestTitle")}</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("prof.guestBody")}</p>
+          <ul className="mt-4 grid gap-2.5">
+            {[t("feat.compare.t"), t("feat.track.t"), t("feat.products.t"), t("feat.together.t")].map((label) => (
+              <li key={label} className="flex items-center gap-2.5 text-sm font-bold text-[var(--text)]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><Check className="h-3.5 w-3.5" aria-hidden /></span>
+                {label}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <AccountSection profile={profile} onProfileSync={onSaved} />
+      </div>
+    );
+  }
   if (screen === "hub") {
     const d = dashQ.data;
     const hour = new Date().getHours();
@@ -8411,7 +8454,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
       { label: t("prof.qaAsk"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, action: () => ask(""), bg: "bg-[#cdf463]" },
       { label: t("prof.qaScan"), icon: <Camera className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#e3d7ff]" },
       { label: t("prof.qaDeals"), icon: <Tag className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#fdeeda]" },
-      { label: t("prof.qaNego"), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#ffb59d]" },
+      { label: t("prof.qaNego"), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, action: () => go("messages"), bg: "bg-[#ff9d87]" },
     ];
     const liveCards: { label: string; value: string; sub: string; icon: ReactNode; bg: string; action: () => void; badge?: string }[] = [
       { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("wishlist") },
@@ -8454,12 +8497,12 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           </div>
           <p className="font-display mt-4 text-[19px] font-extrabold leading-tight">{greet}, {firstName}</p>
 
-          <div className="mt-2.5 rounded-[18px] bg-[#e3d7ff] p-3.5">
+          <div className="mt-2.5 rounded-[18px] bg-[#cdf463] p-3.5">
             <p className="text-xs font-semibold">{t("hero.youSaved")}</p>
             <p className="font-display mt-0.5 text-[28px] font-black leading-none tabular-nums"><CountUpMoney cents={d ? d.totalSavedCents : null} realOnly /></p>
             <p className="mt-1 text-xs">{t("hero.savedMonth")} · {t("prof.statDeals")}: {d?.dealCount ?? 0} · {t("prof.statOwned")}: {d?.ownedCount ?? 0}</p>
             <svg viewBox="0 0 260 56" className="mt-2 w-full" aria-hidden="true" preserveAspectRatio="none" style={{ height: 34 }}>
-              <polyline points={sparkPts} fill="none" stroke="#7c5cd6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              <polyline points={sparkPts} fill="none" stroke="#171321" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             </svg>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {(d?.protectionPendingCents ?? 0) > 0 && <span className="rounded-full bg-white/60 px-2.5 py-1 text-[11px] font-bold ring-1 ring-black/5">{t("wid.protection")}: {fmt(d!.protectionPendingCents)}</span>}
@@ -9857,7 +9900,7 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
         badge={t("shop.tab.hub")}
         title={t("msg.heroT")}
         sub={t("msg.heroS")}
-        gradient="bg-gradient-to-br from-[#38bdf8] via-[#2563eb] to-[#172554]"
+        gradient="bg-gradient-to-br from-[#2b1e35] via-[#3d2320] to-[#5a342e]"
         icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
         panel="negotiate"
       />
@@ -10505,6 +10548,28 @@ export function App() {
   const [consent, setConsent] = useState<ConsentChoice>(() => readConsent());
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentHidden, setConsentHidden] = useState(false);
+  // The first-visit notice must NEVER cover the hero: on the home
+  // page it stays unmounted until the visitor has scrolled past the
+  // first screen (the hero fold); on any other page, and whenever it
+  // is reopened from the footer, it shows immediately.
+  const [pastHero, setPastHero] = useState(false);
+  useEffect(() => {
+    if (pastHero) return;
+    const onScroll = () => { if (window.scrollY > window.innerHeight * 0.85) setPastHero(true); };
+    // Wheel / touch-drag are the visitor's own scroll gestures: they
+    // count as "leaving the hero" even on browsers whose compositor
+    // delays or swallows the scroll event itself.
+    const onGesture = () => setPastHero(true);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", onGesture, { passive: true });
+    window.addEventListener("touchmove", onGesture, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onGesture);
+      window.removeEventListener("touchmove", onGesture);
+    };
+  }, [pastHero]);
   const chooseConsent = (optional: boolean) => {
     saveConsentChoice(optional);
     setConsent({ decided: true, optional });
@@ -10696,6 +10761,8 @@ export function App() {
       title: t("footer.product"),
       links: [
         { label: t("sec.shop"), action: () => go("deals") },
+        { label: t("shop.tab.hub"), action: () => go("messages") },
+        { label: t("nav.chat"), action: () => ask("") },
         { label: t("sec.own"), action: () => go("library") },
         { label: t("sec.sell"), action: () => go("sell") },
         { label: t("sec.together"), action: () => go("lists") },
@@ -10758,19 +10825,16 @@ export function App() {
             type="button"
             onClick={() => ask("")}
             aria-label={t("header.searchAria")}
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-md"
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-xl"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden />
-            {/* Below 2xl the full label still truncated even with the
-                extra room above, so the pill carries the short label
-                there; the full wording stays as the aria-label/title
-                and returns on wide screens. */}
-            <span className="min-w-0 truncate 2xl:hidden">{t("header.searchShort")}</span>
-            <span className="hidden min-w-0 truncate 2xl:inline">{t("header.search")}</span>
+            {/* The full label at every width — Omar: the search pill
+                never shows a shortened or cut-off label. */}
+            <span className="min-w-0 whitespace-nowrap">{t("header.search")}</span>
           </button>
-          <nav aria-label={t("nav.sections")} className="ml-auto hidden items-center gap-1 lg:flex">
+          <nav aria-label={t("nav.sections")} className="ml-auto hidden items-center gap-1 2xl:flex">
             {tabsList().slice(2, 7).map((t) => (
-              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`rounded-full px-3.5 py-2 text-sm font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
+              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
                 {t.label}
               </button>
             ))}
@@ -10779,7 +10843,7 @@ export function App() {
               crowded header squeezed the search pill until its label
               truncated (full-site test, 9 Dec 2026). The picker stays
               one tap away in the menu and in the footer at lg widths. */}
-          <div className="hidden shrink-0 xl:block">
+          <div className="hidden shrink-0 2xl:block">
             <LanguagePicker surface="header" value={lang} onChange={changeLanguage} />
           </div>
           <NotificationsBell go={go} />
@@ -10929,7 +10993,7 @@ export function App() {
         </nav>
       )}
 
-      {((!consent.decided && !consentHidden) || consentOpen) && (
+      {((!consent.decided && !consentHidden && (pastHero || tab !== "home")) || consentOpen) && (
         <ConsentNotice
           onChoose={chooseConsent}
           onPrivacy={() => { setConsentOpen(false); setConsentHidden(true); goInfo("privacy"); }}
