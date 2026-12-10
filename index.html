@@ -6,9 +6,35 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content="Owlget — find it, compare it, get it smarter. Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
     <meta name="theme-color" content="#251a2d" />
-    <!-- Owlget mark as an inline SVG favicon: two arcs form an O, two
+<meta name="robots" content="index, follow" />
+    <!-- Social / search previews (relative paths: the shell resolves
+         them against wherever Owlget is deployed). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Owlget" />
+    <meta property="og:title" content="Owlget — Find it. Compare it. Get it smarter." />
+    <meta property="og:description" content="Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Owlget — Find it. Compare it. Get it smarter." />
+    <meta name="twitter:description" content="Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
+    <script type="application/ld+json">
+      {"@context":"https://schema.org","@type":"WebApplication","name":"Owlget","applicationCategory":"ShoppingApplication","operatingSystem":"Web","description":"Price comparison, deal tracking, negotiation help and a digital passport for everything you own.","offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"}}
+    </script>
+    <!-- Installable web app (PWA): manifest + Apple home-screen metas.
+         The manifest is inline (data URI) so it ships with this single
+         page wherever it is deployed; the icon reuses the Owlget mark
+         below. Native store apps do not exist yet — this is the web
+         app installed to the home screen, and the site says so. -->
+    <link rel="manifest" href='data:application/manifest+json,{"name":"Owlget — Find it. Compare it. Get it smarter.","short_name":"Owlget","start_url":".","scope":".","display":"standalone","background_color":"%23150e18","theme_color":"%23251a2d","icons":[{"src":"data:image/svg+xml,%253Csvg xmlns=%2527http://www.w3.org/2000/svg%2527 viewBox=%25270 0 48 48%2527%253E%253Crect width=%252748%2527 height=%252748%2527 rx=%252711%2527 fill=%2527%2523251a2d%2527/%253E%253Cpath d=%2527M27.5 7.4 A17 17 0 0 1 27.5 40.6%2527 stroke=%2527%2523fff8f1%2527 stroke-width=%25275.5%2527 stroke-linecap=%2527round%2527 fill=%2527none%2527/%253E%253Cpath d=%2527M20.5 40.6 A17 17 0 0 1 20.5 7.4%2527 stroke=%2527%2523fff8f1%2527 stroke-width=%25275.5%2527 stroke-linecap=%2527round%2527 fill=%2527none%2527/%253E%253Ccircle cx=%252717.5%2527 cy=%252721.5%2527 r=%25273.6%2527 fill=%2527%2523ff7a59%2527/%253E%253Ccircle cx=%252730.5%2527 cy=%252721.5%2527 r=%25273.6%2527 fill=%2527%2523ff7a59%2527/%253E%253Cpath d=%2527M24 34.5 L20.6 29 L27.4 29 Z%2527 fill=%2527%2523cdf463%2527/%253E%253C/svg%253E","sizes":"any","type":"image/svg+xml","purpose":"any"}]}' />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Owlget" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <!-- Owlget mark as an inline SVG favicon: two arcs form an O, two
          coral dots are the eyes, one lime notch is the beak, on plum. -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23251a2d'/%3E%3Cpath d='M27.5 7.4 A17 17 0 0 1 27.5 40.6' stroke='%23fff8f1' stroke-width='5.5' stroke-linecap='round' fill='none'/%3E%3Cpath d='M20.5 40.6 A17 17 0 0 1 20.5 7.4' stroke='%23fff8f1' stroke-width='5.5' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='17.5' cy='21.5' r='3.6' fill='%23ff7a59'/%3E%3Ccircle cx='30.5' cy='21.5' r='3.6' fill='%23ff7a59'/%3E%3Cpath d='M24 34.5 L20.6 29 L27.4 29 Z' fill='%23cdf463'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23251a2d'/%3E%3Cpath d='M27.5 7.4 A17 17 0 0 1 27.5 40.6' stroke='%23fff8f1' stroke-width='5.5' stroke-linecap='round' fill='none'/%3E%3Cpath d='M20.5 40.6 A17 17 0 0 1 20.5 7.4' stroke='%23fff8f1' stroke-width='5.5' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='17.5' cy='21.5' r='3.6' fill='%23ff7a59'/%3E%3Ccircle cx='30.5' cy='21.5' r='3.6' fill='%23ff7a59'/%3E%3Cpath d='M24 34.5 L20.6 29 L27.4 29 Z' fill='%23cdf463'/%3E%3C/svg%3E" />
     <title>Owlget — Find it. Compare it. Get it smarter.</title>
     <script type="module" src="/src/main.tsx"></script>
   </head>
