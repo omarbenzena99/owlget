@@ -8371,3 +8371,22 @@ const EXTRA28: Partial<Record<Lang, Dict>> = {
 };
 for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA28[l] = { ...EXTRA28.en };
 for (const l of Object.keys(EXTRA28) as Lang[]) { const d = EXTRA28[l]; if (d) Object.assign(DICTS[l], d); }
+
+const EXTRA29: Partial<Record<Lang, Dict>> = {
+  en: {
+    // AirPods live FAIL fix round: stock is always labelled
+    // explicitly (unknown is a label, not a missing badge), and
+    // refurbished stock the user never asked for is a first-class
+    // Buy block + skipped-cheaper reason.
+    "offer.stockUnknown": "Stock not confirmed",
+    "buy.skipReasonRefurbished": "it is refurbished or used stock, and you did not ask for refurbished",
+    "buy.blockRefurbished": "Every in-stock verified offer for this product is refurbished or used stock, and you did not ask for refurbished — Owlget will not buy it as if it were new. Search again asking for refurbished if that is what you want.",
+  },
+  de: {
+    "offer.stockUnknown": "Bestand nicht bestätigt",
+    "buy.skipReasonRefurbished": "es ist generalüberholte oder gebrauchte Ware, und Sie haben nicht danach gesucht",
+    "buy.blockRefurbished": "Jedes geprüfte Angebot mit Bestand für dieses Produkt ist generalüberholte oder gebrauchte Ware, und Sie haben nicht danach gesucht — Owlget kauft es nicht, als wäre es neu. Suchen Sie erneut nach generalüberholter Ware, wenn Sie das möchten.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA29[l] = { ...EXTRA29.en };
+for (const l of Object.keys(EXTRA29) as Lang[]) { const d = EXTRA29[l]; if (d) Object.assign(DICTS[l], d); }

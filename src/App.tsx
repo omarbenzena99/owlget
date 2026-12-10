@@ -262,6 +262,66 @@ export function dealTitle(raw: string): string {
   return s;
 }
 
+// ------------------------------------------------- Best-price rule
+// ONE headline rule, mirroring the server's single derivation
+// (server/src/actions.ts: bestOfferIndex / markBestOffer) exactly.
+// The server stamps exactly one offer per report with isBestPrice —
+// that flag is the source of truth and always wins here. Only for
+// reports saved before the flag existed does the client fall back,
+// and then it applies the SAME eligibility rule, never a different
+// "cheapest": an offer may headline (best price, cheapest badge,
+// "I bought this" default, swipe-deck card, chat tail, group pack)
+// only when it is NOT out of stock and NOT refurbished / used /
+// B-Ware, unless the user's own words (the deal query) asked for
+// refurbished stock. A refurb marketplace (Back Market, refurbed)
+// is refurb by definition. When nothing shown is eligible the
+// helpers return -1 / undefined — callers must show NO headline,
+// never offers[0].
+type ClientOffer = Deal["offers"][number];
+const CLIENT_REFURB_QUERY_RE =
+  /\b(refurbished|refurb|renewed|gebraucht|generalüberholt|second[-\s]?hand|pre[-\s]?owned|b[-\s]?ware|used)\b/i;
+const CLIENT_REFURB_RETAILER_RE = /back\s?market|refurbed/i;
+const CLIENT_REFURB_TEXT_RE =
+  /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt)\b/i;
+function clientWantsRefurbished(text: string | null | undefined): boolean {
+  return CLIENT_REFURB_QUERY_RE.test(text ?? "");
+}
+function clientIsRefurbOffer(o: ClientOffer): boolean {
+  const cond = (o.condition ?? "").trim().toLowerCase();
+  if (cond === "refurbished" || cond === "used") return true;
+  if (CLIENT_REFURB_RETAILER_RE.test(o.retailer)) return true;
+  return CLIENT_REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""}`);
+}
+function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
+  if (o.stock === "out") return false;
+  if (!allowRefurb && clientIsRefurbOffer(o)) return false;
+  return true;
+}
+// Index of the ONE best offer, or -1 when nothing is eligible.
+// Flagged (server) offer wins; otherwise the cheapest eligible
+// offer by true total, ties broken by the lower item price —
+// byte-for-byte the server's bestOfferIndex rule.
+export function clientBestOfferIndex(offers: ClientOffer[], query: string): number {
+  const flagged = offers.findIndex((o) => o.isBestPrice);
+  if (flagged >= 0) return flagged;
+  const allowRefurb = clientWantsRefurbished(query);
+  let best = -1;
+  for (let i = 0; i < offers.length; i++) {
+    const o = offers[i]!;
+    if (!clientHeadlineEligible(o, allowRefurb)) continue;
+    if (best < 0) { best = i; continue; }
+    const b = offers[best]!;
+    const ot = o.totalCents || o.priceCents;
+    const bt = b.totalCents || b.priceCents;
+    if (ot < bt || (ot === bt && o.priceCents < b.priceCents)) best = i;
+  }
+  return best;
+}
+export function clientBestOffer(offers: ClientOffer[], query: string): ClientOffer | undefined {
+  const idx = clientBestOfferIndex(offers, query);
+  return idx >= 0 ? offers[idx] : undefined;
+}
+
 // ---------------------------------------------------------- Safe links
 // Every external link in the app passes this guard: absolute https
 // only (never javascript:, data:, relative, "#" placeholders or
@@ -867,7 +927,14 @@ function DealCard({ deal }: { deal: Deal }) {
   const [showBuyFlow, setShowBuyFlow] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const best = deal.offers[0];
+  // The headline offer is the server's ONE flagged best offer (or
+  // the same eligibility derivation for legacy reports) — never
+  // offers[0]: a scanned link leads its report, and an out-of-stock
+  // or unasked-refurbished first row must never headline the card.
+  // `best` gates the Best price header; `hasOffers` gates the
+  // action buttons (the buy flows enforce eligibility themselves).
+  const best = clientBestOffer(deal.offers, deal.query);
+  const hasOffers = deal.offers.length > 0;
   // Junk queries (a greeting or a couple of stray words typed into
   // chat — "Hello") never headline the report when a real offer
   // exists: the card names the exact product the retailer named.
@@ -948,11 +1015,12 @@ function DealCard({ deal }: { deal: Deal }) {
     }
     return a.totalCents - b.totalCents || (b.trustScore ?? 0) - (a.trustScore ?? 0);
   });
-  // The "cheapest" badge belongs to the cheapest offer the user can
-  // actually buy — an out-of-stock row keeps its red Out of stock
-  // badge and is dimmed, and never wears the cheapest badge even
-  // when its (unpayable) price is the lowest number in the table.
-  const firstBuyableIdx = displayOffers.findIndex((o) => o.stock !== "out");
+  // The "cheapest" badge is NOT computed here: the server stamps
+  // exactly one offer per report with isBestPrice (the cheapest
+  // headline-eligible offer — never out of stock, never refurbished
+  // unless asked), and every surface renders the badge from that
+  // one flag, so the badge, the "Best price" header and the Buy
+  // pick can never contradict each other again.
 
   return (
     <article className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
@@ -1065,10 +1133,16 @@ function DealCard({ deal }: { deal: Deal }) {
                     ) : (
                       <><RetailerLogo name={o.retailer} />{o.retailer}</>
                     )}
-                    {i === firstBuyableIdx && (
+                    {o.isBestPrice && (
                       <span className="ml-2 rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">
                         {t("deal.cheapest")}
                       </span>
+                    )}
+                    {/* The offer's EXACT product title, visible in the
+                        row itself — the retailer's own name for the
+                        product, not just the shop's name. */}
+                    {o.title && o.title.trim() && o.title.trim() !== o.retailer && (
+                      <span className="mt-0.5 block text-xs font-semibold leading-snug text-[var(--text)]">{o.title}</span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-[var(--dim)]">
@@ -1088,6 +1162,11 @@ function DealCard({ deal }: { deal: Deal }) {
                       {o.stock === "in_stock" && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.inStock")}</span>}
                       {o.stock === "low" && <span className="rounded-full bg-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.lowStock")}</span>}
                       {o.stock === "out" && <span className="rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
+                      {/* Stock is always labelled explicitly: when the
+                          source page stated nothing, the row says so
+                          ("Stock not confirmed") instead of showing
+                          no badge and implying availability. */}
+                      {(!o.stock || o.stock === "unknown") && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
                       {o.condition === "refurbished" && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.refurbished")}</span>}
                     </span>
                     {(o.sellerName || o.sellerRatingPct != null || o.sellerVerified || o.sellerTopRated) && (
@@ -1187,6 +1266,14 @@ function DealCard({ deal }: { deal: Deal }) {
             {riskyOffers.map((o, i) => (
               <li key={`risky-${o.retailer}-${i}`} className="text-sm text-[var(--text)]">
                 {offerHref(o) ? (<a href={offerHref(o)!} target="_blank" rel="noreferrer" className="font-semibold underline decoration-[var(--danger)] underline-offset-2"><RetailerLogo name={o.retailer} />{o.retailer} — {fmt(o.totalCents)}</a>) : (<span className="font-semibold"><RetailerLogo name={o.retailer} />{o.retailer} — {fmt(o.totalCents)}</span>)}
+                {o.isBestPrice && (
+                  <span className="ml-2 rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">
+                    {t("deal.cheapest")}
+                  </span>
+                )}
+                {o.title && o.title.trim() && o.title.trim() !== o.retailer && (
+                  <span className="block text-xs font-semibold leading-snug">{o.title}</span>
+                )}
                 <span className="block text-xs text-[var(--dim)]">{t("trust.risky")} {(o.trustReasons ?? []).join(" · ")}</span>
               </li>
             ))}
@@ -1236,7 +1323,7 @@ function DealCard({ deal }: { deal: Deal }) {
       )}
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {deal.status === "report" && best && (
+        {deal.status === "report" && hasOffers && (
           <>
             {/* No standalone "approve" here: approving IS the buy
                 flow below (one approval → Pending payment → checkout
@@ -1256,7 +1343,7 @@ function DealCard({ deal }: { deal: Deal }) {
             )}
           </>
         )}
-        {deal.status !== "bought" && best && (
+        {deal.status !== "bought" && hasOffers && (
           <button
             type="button"
             className={btnPrimary}
@@ -1267,7 +1354,7 @@ function DealCard({ deal }: { deal: Deal }) {
             <ChevronDown className="h-4 w-4" aria-hidden />
           </button>
         )}
-        {deal.status !== "bought" && best && (
+        {deal.status !== "bought" && hasOffers && (
           <button
             type="button"
             className={btnGhost}
@@ -1278,7 +1365,7 @@ function DealCard({ deal }: { deal: Deal }) {
             <ChevronDown className="h-4 w-4" aria-hidden />
           </button>
         )}
-        {deal.status !== "bought" && best && (
+        {deal.status !== "bought" && hasOffers && (
           <button
             type="button"
             className={btnGhost}
@@ -1321,43 +1408,37 @@ function DealCard({ deal }: { deal: Deal }) {
 
       {actionError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{actionError}</p>}
       {negMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{negMsg}</p>}
-      {showBuyFlow && best && <BuyFlowCard dealId={deal.id} />}
-      {showBuy && best && <BuyForm deal={deal} onClose={() => setShowBuy(false)} />}
+      {showBuyFlow && hasOffers && <BuyFlowCard dealId={deal.id} />}
+      {showBuy && hasOffers && <BuyForm deal={deal} onClose={() => setShowBuy(false)} />}
     </article>
   );
 }
 
 function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
   const queryClient = useQueryClient();
-  // The form DEFAULTS to the cheapest offer (lowest true total) —
+  // The form DEFAULTS to the server's ONE flagged best offer —
   // never blindly to offers[0]: a scanned link leads its report, so
   // the first row can be the priciest page the user happened to scan
   // (the live test defaulted to Conrad €242.86 over eBay €159.99).
-  const cheapestIdx = (() => {
-    // The default is the cheapest offer the user can actually BUY:
-    // an out-of-stock offer is never the default (the live A–Z test:
-    // the cheapest offer was unavailable, yet Buy preselected it).
-    let bi = -1;
-    let bt = Number.POSITIVE_INFINITY;
-    deal.offers.forEach((o, i) => {
-      if (o.stock === "out") return;
-      const tot = o.totalCents || o.priceCents;
-      if (tot < bt) { bt = tot; bi = i; }
-    });
-    return bi >= 0 ? bi : 0;
-  })();
+  // The fallback for reports saved before the flag existed applies
+  // the SAME eligibility rule via clientBestOfferIndex: exclude
+  // out-of-stock AND refurbished/used/B-Ware unless the query asked
+  // for refurbished. When nothing is eligible the index is -1 and
+  // NO offer is preselected — never offers[0] as a headline default;
+  // the user must pick explicitly (out-of-stock stays disabled).
+  const cheapestIdx = clientBestOfferIndex(deal.offers, deal.query);
   const [offerIdx, setOfferIdx] = useState(cheapestIdx);
   // The filed product name is the EXACT name the retailer/manufacturer
   // gave the product (the offer's source-page title) — never the raw
   // chat/search text. The user can still edit it before saving; when
   // they switch offers, an untouched name follows the new offer.
-  const [name, setName] = useState(() => deal.offers[cheapestIdx]?.title?.trim() || dealTitle(deal.query));
+  const [name, setName] = useState(() => (cheapestIdx >= 0 ? deal.offers[cheapestIdx]?.title?.trim() : undefined) || dealTitle(deal.query));
   const [nameEdited, setNameEdited] = useState(false);
   const [category, setCategory] = useState("Tech");
   const [purchaseDate, setPurchaseDate] = useState(todayStr());
   const [warrantyEnd, setWarrantyEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const offer = deal.offers[offerIdx] ?? deal.offers[0];
+  const offer = offerIdx >= 0 ? deal.offers[offerIdx] : undefined;
 
   const buy = useMutation({
     mutationFn: async () => {
@@ -1403,7 +1484,7 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
         <select
           id={`buy-offer-${deal.id}`}
           className={inputCls}
-          value={offerIdx}
+          value={offerIdx >= 0 ? offerIdx : ""}
           onChange={(e) => {
             const idx = Number(e.target.value);
             setOfferIdx(idx);
@@ -1413,9 +1494,10 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
             }
           }}
         >
+          {offerIdx < 0 && <option value="" disabled>{t("err.pickOffer")}</option>}
           {deal.offers.map((o, i) => (
             <option key={i} value={i} disabled={o.stock === "out"}>
-              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : ""}
+              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : o.stock === "in_stock" ? ` — ${t("offer.inStock")}` : ` — ${t("offer.stockUnknown")}`}{o.condition === "refurbished" ? ` — ${t("offer.refurbished")}` : ""}
             </option>
           ))}
         </select>
@@ -2283,7 +2365,7 @@ function RepairReplacePanel({ item }: { item: OwnedItem }) {
         resaleLow: resale.lowCents,
         resaleHigh: resale.highCents,
         replaceBest: best,
-        replaceRetailer: best != null ? (dealRes.deal.offers.find((o) => o.priceCents === best)?.retailer ?? null) : null,
+        replaceRetailer: best != null ? (clientBestOffer(dealRes.deal.offers, dealRes.deal.query)?.retailer ?? null) : null,
       });
     } catch (e) {
       setErr(e instanceof Error ? e.message : t("common.error"));
@@ -4605,19 +4687,26 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     const out: DeckCard[] = [];
     const bg = () => DECK_BGS[out.length % DECK_BGS.length] ?? "bg-[#fdeeda]";
     for (const d of dealsQ.data?.deals ?? []) {
-      if (d.bestPriceCents == null) continue;
-      const best = d.offers.find((o) => o.priceCents === d.bestPriceCents) ?? d.offers[0];
+      // Swipe deck headlines ONLY the server's flagged best offer
+      // (or the same eligibility derivation for legacy reports):
+      // out-of-stock and unasked refurbished/used offers are
+      // excluded, and a deal with no eligible offer gets NO card —
+      // never a fallback to offers[0] or to a price-match on
+      // bestPriceCents, which could resurrect an ineligible row.
+      const best = clientBestOffer(d.offers, d.query);
+      if (!best) continue;
+      const bestPriceCents = best.priceCents;
       const title = dealTitle(d.query);
       const photo = deckPhoto(title);
       const topOffer = d.offers.reduce<number | null>((m, o) => (m == null || o.priceCents > m ? o.priceCents : m), null);
-      const wasCents = topOffer != null && topOffer > d.bestPriceCents ? topOffer : null;
-      const saveCents = wasCents != null ? wasCents - d.bestPriceCents
-        : d.budgetCents != null && d.budgetCents > d.bestPriceCents ? d.budgetCents - d.bestPriceCents : null;
+      const wasCents = topOffer != null && topOffer > bestPriceCents ? topOffer : null;
+      const saveCents = wasCents != null ? wasCents - bestPriceCents
+        : d.budgetCents != null && d.budgetCents > bestPriceCents ? d.budgetCents - bestPriceCents : null;
       out.push({
         key: `deal-${d.id}`, kind: "deal", title,
-        sub: best ? t("swipe.bestAt", { retailer: best.retailer }) : "",
-        retailer: best?.retailer ?? null,
-        priceCents: d.bestPriceCents, wasCents, saveCents,
+        sub: t("swipe.bestAt", { retailer: best.retailer }),
+        retailer: best.retailer,
+        priceCents: bestPriceCents, wasCents, saveCents,
         note: null,
         img: photo?.img ?? null, alt: photo ? t(photo.altKey) : "", bg: bg(), badge: null, dealId: d.id,
       });
@@ -4695,7 +4784,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
     if (dir === 1) {
       if (card.kind === "deal" && card.dealId != null) {
         const deal = (dealsQ.data?.deals ?? []).find((d) => d.id === card.dealId);
-        const best = deal?.offers.find((o) => o.priceCents === deal.bestPriceCents) ?? deal?.offers[0];
+        const best = deal ? clientBestOffer(deal.offers, deal.query) : undefined;
         void api.addWishlistItem({
           name: card.title, category: "Other",
           ...(best?.url ? { productUrl: best.url } : {}),
@@ -5820,7 +5909,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
 
       {!q.eligible ? (
         <p className="mt-3 rounded-2xl bg-[#ff8a9a]/10 px-3 py-2.5 text-sm font-bold leading-relaxed text-[var(--text)]" role="alert">
-          {q.reason === "no_verified_product" ? t("buy.blockNoProduct") : q.reason === "out_of_stock" ? t("buy.blockStock") : q.reason === "delivery_unknown" ? t("buy.blockDelivery") : t("buy.blockNoOffers")}
+          {q.reason === "no_verified_product" ? t("buy.blockNoProduct") : q.reason === "out_of_stock" ? t("buy.blockStock") : q.reason === "refurbished_only" ? t("buy.blockRefurbished") : q.reason === "delivery_unknown" ? t("buy.blockDelivery") : t("buy.blockNoOffers")}
         </p>
       ) : (
         <>
@@ -5841,7 +5930,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
           )}
           {q.skippedCheaper && (
             <p className="mt-2 text-[13px] font-bold leading-relaxed text-[var(--dim)]" role="note">
-              {t("buy.skippedCheaper", { retailer: q.skippedCheaper.retailer, total: fmt(q.skippedCheaper.totalCents), reason: t(q.skippedCheaper.reason === "out_of_stock" ? "buy.skipReasonStock" : q.skippedCheaper.reason === "comparison_site" ? "buy.skipReasonComparison" : q.skippedCheaper.reason === "wrong_product" ? "buy.skipReasonProduct" : "buy.skipReasonPage") })}
+              {t("buy.skippedCheaper", { retailer: q.skippedCheaper.retailer, total: fmt(q.skippedCheaper.totalCents), reason: t(q.skippedCheaper.reason === "out_of_stock" ? "buy.skipReasonStock" : q.skippedCheaper.reason === "refurbished" ? "buy.skipReasonRefurbished" : q.skippedCheaper.reason === "comparison_site" ? "buy.skipReasonComparison" : q.skippedCheaper.reason === "wrong_product" ? "buy.skipReasonProduct" : "buy.skipReasonPage") })}
             </p>
           )}
           {phase === "quote" && q.alternatives.length > 0 && (
@@ -6280,12 +6369,20 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   // deal — its genuine photo when Owlget has one for the product
   // family, the exact product title, and the top offers with their
   // retailer logos and single-source totals. The card headlines the
-  // deal's first REAL product offer (a verified product page with
-  // the exact title from its source): a deal whose offers are only
-  // search links or untitled rows has no real product to show, and
-  // the orb then shows no item card at all — never a dressed-up
-  // search query or a category page wearing a product's name.
-  const leadOffer = deal?.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0 && !!o.imageUrl) ?? null;
+  // server's ONE flagged best offer when it is a real product page;
+  // otherwise the first headline-ELIGIBLE real product offer (never
+  // out of stock, never unasked refurbished/used — the same single
+  // derivation as every other surface): a deal with no eligible
+  // real product to show gets no item card at all — never a
+  // dressed-up search query, a category page, or an ineligible
+  // first row wearing the product's name.
+  const leadOffer = (() => {
+    if (!deal) return null;
+    const best = clientBestOffer(deal.offers, deal.query);
+    if (best && best.urlKind === "product" && (best.title?.trim().length ?? 0) > 0) return best;
+    const allowRefurb = clientWantsRefurbished(deal.query);
+    return deal.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0 && !!o.imageUrl && clientHeadlineEligible(o, allowRefurb)) ?? null;
+  })();
   const photo = leadOffer?.imageUrl ? { img: leadOffer.imageUrl, altKey: "prod.earbudsAlt" } : leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
   const stageSteps = steps;
 
@@ -6425,7 +6522,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
             <span className="mt-3 grid gap-1.5">
               {deal.offers.slice(0, 3).map((o, i) => (
                 <span key={`${o.retailer}-${i}`} className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3 py-1.5">
-                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{o.stock !== "out" && (o.totalCents || o.priceCents) === Math.min(...deal.offers.slice(0, 3).filter((x) => x.stock !== "out").map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}</span>
+                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{o.isBestPrice && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}{(!o.stock || o.stock === "unknown") && <span className="ml-2 shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}</span>
                   <span className="shrink-0 font-display text-sm font-extrabold text-[var(--text)]">{fmt(o.totalCents || o.priceCents)}</span>
                 </span>
               ))}
@@ -6760,10 +6857,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
         });
         queryClient.invalidateQueries();
+        const chatBest = clientBestOffer(deal.offers, deal.query);
         push(
           "assistant",
-          deal.offers.length > 0
-            ? `${deal.verdict} ${t("chat.ans.foundTail", { price: fmt(deal.bestPriceCents), retailer: (deal.offers.find((o) => o.priceCents === deal.bestPriceCents) ?? deal.offers[0])?.retailer ?? "" })}`
+          chatBest && deal.bestPriceCents != null
+            ? `${deal.verdict} ${t("chat.ans.foundTail", { price: fmt(deal.bestPriceCents), retailer: chatBest.retailer })}`
             : deal.verdict,
           { deal },
         );
@@ -6814,14 +6912,23 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           // as a target only when one of its offers is a seller-chat
           // marketplace (eBay, Kleinanzeigen, Alibaba, AliExpress,
           // Vinted, …). Shops and comparison sites never get a pack.
-          const hasMkt = (d: (typeof deals)[number]) => d.offers.some((o) => MARKETPLACE_RE.test(o.retailer));
+          // The marketplace offer must also be headline-eligible
+          // (same single rule: not out of stock, not unasked
+          // refurbished/used) — an ineligible first marketplace row
+          // never becomes the negotiation target.
+          const eligibleMkt = (d: (typeof deals)[number]) => {
+            const allowRefurb = clientWantsRefurbished(d.query);
+            return d.offers.filter((o) => MARKETPLACE_RE.test(o.retailer) && clientHeadlineEligible(o, allowRefurb));
+          };
+          const hasMkt = (d: (typeof deals)[number]) => eligibleMkt(d).length > 0;
           const target =
             deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted) && hasMkt(d)) ??
             deals.find((d) => d.offers.length > 0 && hasMkt(d));
           if (!target) {
             push("assistant", deals.length > 0 ? t("chat.ans.negMarketplaceOnly") : t("chat.ans.negNone"));
           } else {
-            const bestOffer = target.offers.find((o) => MARKETPLACE_RE.test(o.retailer))!;
+            const mktOffers = eligibleMkt(target);
+            const bestOffer = clientBestOffer(mktOffers, target.query) ?? mktOffers[0]!;
             const { negotiation: pack } = await api.createNegotiation({
               productName: target.query,
               retailer: bestOffer.retailer,
@@ -6998,8 +7105,10 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         ) : (
                           <span className="font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
                         )}
-                        {o.stock !== "out" && (o.totalCents || o.priceCents) === Math.min(...(m.deal?.offers ?? []).slice(0, 4).filter((x) => x.stock !== "out").map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {o.isBestPrice && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
                         {o.stock === "out" && <span className="ml-2 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
+                        {(!o.stock || o.stock === "unknown") && <span className="ml-2 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
+                        {o.title && <span className="block truncate text-xs font-semibold text-[var(--text)]">{o.title}</span>}
                         {o.note && <span className="block truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
                       <span className="shrink-0 text-right">
@@ -8100,7 +8209,7 @@ function GroupBuyCard({ g }: { g: GroupBuy }) {
         const res = await api.runDealSearch({ query: g.productName, ...(g.targetPriceCents != null ? { budgetCents: g.targetPriceCents } : {}), language: localeOf(getLang()) });
         deal = res.deal;
       }
-      const best = deal.offers[0];
+      const best = clientBestOffer(deal.offers, deal.query);
       if (!best) throw new Error(t("group.noOffers"));
       return api.createNegotiation({
         productName: g.productName,
@@ -8808,6 +8917,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
 }
 
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "AIRPODS LIVE FAIL FIX — BEST PRICE / BADGE / IMAGE / REDIRECT, 11 Dec 2026 — My products PASSED; the AirPods search still failed: an OUT-OF-STOCK REFURBISHED offer headlined as cheapest, the wrong product image/link shipped, and the badges contradicted each other. NOW ONE HEADLINE RULE everywhere (server-side, single source): an offer may headline — best price, cheapest badge, verdict sentence, Buy pick, wishlist and price-protection figures — only when it is NOT out of stock and NOT refurbished/used/B-Ware, unless the user's own words asked for refurbished. (1) ONE SOURCE FOR THE BADGE: the server stamps exactly one offer per report with isBestPrice (markBestOffer/bestOfferIndex); the Find deals card, chat rows, live orb, swipe deck and the 'I bought this' form all render/default from that flag and the derived bestPriceCents — no client recomputes its own cheapest anymore (the orb used the top-3, chat the top-4, the card only trusted offers: three different 'cheapest' offers). When nothing shown is eligible, the report honestly has NO best price and NO badge. (2) BUY: pickBuyOffer excludes refurbished stock the user didn't ask for, reports it in skippedCheaper with the new 'refurbished' reason, and prepareBuy can answer the new 'refurbished_only' block; the refurbished-condition parser no longer brands a new product refurbished over a bare 'used' in body text. (3) EXACT TITLES VISIBLE: every Deals row (and chat row, and the risky-sellers section) now prints the offer's exact source title under the retailer name — previously the title existed only as the thumbnail's alt text. (4) LOGO IMAGES REJECTED: og-default / logo / placeholder / share images are refused at the page fetch, the evidence merge, the exact-product and Buy gates, and stripped from saved reports on read (isJunkProductImage) — a shop's logo is never the product's photo again. (5) REDIRECTS VERIFIED: fetchRetailerPage and the live link checker now verify a redirect's landing page against the product — a cross-host redirect (or any redirect for a model-coded product) whose final title names a different product (the Geizhals AirPods link landing on a RAM kit) is rejected as a dead/wrong link. (6) STOCK ALWAYS LABELLED: every row states its stock explicitly — In stock / Low stock / Out of stock / 'Stock not confirmed' when the source page said nothing — instead of a missing badge implying availability.", de: "AIRPODS-LIVE-FEHLER BEHOBEN — BESTPREIS / BADGE / BILD / WEITERLEITUNG, 11. Dez. 2026 — „Meine Produkte“ BESTAND; die AirPods-Suche fiel weiter durch: ein AUSVERKAUFTES, GENERALÜBERHOLTES Angebot stand als günstigstes da, falsches Produktbild/falscher Link, widersprüchliche Badges. JETZT EINE SCHLAGZEILEN-REGEL überall (serverseitig, eine Quelle): Ein Angebot darf nur dann Schlagzeile sein — Bestpreis, Günstigste-Badge, Urteilssatz, Kauf-Auswahl, Wunschlisten- und Preisschutz-Zahlen — wenn es NICHT ausverkauft und NICHT generalüberholt/gebraucht/B-Ware ist, außer der Nutzer hat selbst danach gesucht. (1) EINE QUELLE FÜR DAS BADGE: Der Server markiert genau ein Angebot pro Bericht mit isBestPrice (markBestOffer/bestOfferIndex); Deals-Karte, Chat-Zeilen, Live-Kugel, Wisch-Deck und das Formular „Ich habe das gekauft“ rendern/starten alle von dieser Markierung und dem abgeleiteten bestPriceCents — kein Client berechnet mehr sein eigenes „günstigstes“ (die Kugel nahm die Top 3, der Chat die Top 4, die Karte nur vertrauenswürdige Angebote: drei verschiedene „günstigste“ Angebote). Ist nichts Gezeigtes berechtigt, hat der Bericht ehrlich KEINEN Bestpreis und KEIN Badge. (2) KAUF: pickBuyOffer schließt nicht angefragte generalüberholte Ware aus, meldet sie in skippedCheaper mit dem neuen Grund „refurbished“, und prepareBuy kann mit dem neuen Block „refurbished_only“ antworten; der Zustands-Parser brandmarkt ein neues Produkt nicht mehr wegen eines bloßen „used“ im Text als generalüberholt. (3) EXAKTE TITEL SICHTBAR: Jede Deals-Zeile (und Chat-Zeile und der Risiko-Verkäufer-Bereich) zeigt jetzt den exakten Quelltitel des Angebots unter dem Händlernamen — vorher existierte der Titel nur als Alt-Text des Vorschaubilds. (4) LOGO-BILDER ABGELEHNT: og-default-/Logo-/Platzhalter-/Share-Bilder werden beim Seitenabruf, beim Zusammenführen der Belege, an den Exakt-Produkt- und Kauf-Gates abgelehnt und beim Lesen aus gespeicherten Berichten entfernt (isJunkProductImage) — ein Shop-Logo ist nie wieder das Produktfoto. (5) WEITERLEITUNGEN GEPRÜFT: fetchRetailerPage und die Live-Linkprüfung verifizieren jetzt die Zielseite einer Weiterleitung gegen das Produkt — eine hostübergreifende Weiterleitung (oder jede Weiterleitung bei einem Produkt mit Modellcode), deren endgültiger Titel ein anderes Produkt nennt (der Geizhals-AirPods-Link landete auf einem RAM-Kit), wird als toter/falscher Link abgelehnt. (6) BESTAND IMMER BESCHRIFTET: Jede Zeile nennt ihren Bestand ausdrücklich — Auf Lager / Wenig Bestand / Ausverkauft / „Bestand nicht bestätigt“, wenn die Quellseite nichts sagte — statt dass ein fehlendes Badge Verfügbarkeit suggeriert." },
   { status: "fixed", en: "CHEAPEST-DEFAULT + PENDING COPY + ORB STATE FIX, 10 Dec 2026 — the live retest still failed Buy: it defaulted to Conrad €242.86 over the eBay €159.99 the report itself showed cheapest. ROOT CAUSE: the previous fix made pickBuyOffer silently drop trust-flagged RISKY sellers whenever a trusted offer existed — an honest-sounding rule that broke the user's plain expectation: the cheapest eligible offer shown IS the buy default. NOW: (1) BUY DEFAULT = CHEAPEST ELIGIBLE, ALWAYS: pickBuyOffer ranks the eligible pool (verified product page + exact title) by true total with NO trust filter; a risk flag changes nothing about the pick. The card warns loudly instead — red risk panel with the seller's flagged reasons ('check the seller's ratings, returns and buyer protection before you pay') — and the other eligible offers (Conrad included) are explicit 'Switch to …' alternative buttons with trusted/higher-risk badges; the user's selection (offerUrl) is honoured by prepareBuy, buyDealForMe AND confirmDealBought, so the filed order is the offer they actually paid on. A cheaper offer is skipped ONLY for true ineligibility (no verified product page / category-search-guide link, wrong product or generation, or a price-comparison page nobody can pay on) and prepareBuy reports it in skippedCheaper with the reason, which the card prints. (2) PENDING COPY FOLLOWS window.open: the card tracks the real handle — null/blocked shows 'Your browser blocked the product page tab, so the page did NOT open … tap Open the product page'; a real handle shows the opened wording; a deal that was already pending when the card loaded uses neutral copy that claims nothing about a tab. Nothing is filed until 'I paid' either way, and unknown delivery still reads 'price + delivery at checkout'. (3) ORB STEPS DERIVE FROM REAL STATE: the orb no longer runs a linear Searching→Comparing→Negotiating→Ready index (which ticked Negotiating for free). Each step carries its own state from the chat: Searching/Comparing tick only when a search actually ran and returned the deal; the Negotiating step EXISTS only when a real negotiation record exists for that deal (server row linked to the deal, or a server-created draft in this chat); a deal in Pending payment (status approved) shows a current 'Pending payment' step instead of 'Ready to approve'. (4) ORB GREETING TTS: opening the orb now speaks a greeting through the gesture-unlocked shared audio element in the one locked voice — pure TTS that never waits for microphone permission; a failure surfaces the honest note + Retry inside the orb via the existing voiceNote path instead of being swallowed. Mic-blocked stays the honest BLOCKED state with the mute button hidden, as before.", de: "FIX: GÜNSTIGSTE ALS STANDARD + PENDING-TEXT + KUGEL-STATUS, 10. Dez. 2026 — der Live-Nachtest fiel beim Kauf weiter durch: Standard war Conrad 242,86 € statt des im Bericht als günstigstes gezeigten eBay-Angebots zu 159,99 €. URSACHE: Der vorherige Fix ließ pickBuyOffer Verkäufer mit RISIKO-Markierung still fallen, sobald ein vertrauenswürdiges Angebot existierte — eine ehrlich klingende Regel, die die klare Erwartung des Nutzers brach: Das günstigste kaufbare gezeigte Angebot IST der Kauf-Standard. JETZT: (1) KAUF-STANDARD = GÜNSTIGSTES KAUFBARES ANGEBOT, IMMER: pickBuyOffer sortiert die kaufbaren Angebote (geprüfte Produktseite + exakter Titel) nach echtem Gesamtpreis OHNE Vertrauens-Filter; eine Risiko-Markierung ändert an der Auswahl nichts. Die Karte warnt stattdessen laut — rotes Risiko-Panel mit den markierten Gründen („Prüfen Sie Bewertungen, Rückgaberecht und Käuferschutz, bevor Sie zahlen“) — und die anderen kaufbaren Angebote (Conrad inklusive) sind explizite „Wechseln zu …“-Buttons mit Vertrauens-/Risiko-Badge; die Auswahl des Nutzers (offerUrl) respektieren prepareBuy, buyDealForMe UND confirmDealBought, sodass die abgelegte Bestellung das Angebot ist, für das wirklich gezahlt wurde. Ein günstigeres Angebot wird NUR bei echter Nicht-Kaufbarkeit übersprungen (keine geprüfte Produktseite / Kategorie-Such-Ratgeber-Link, falsches Produkt oder falsche Generation oder eine Preisvergleichs-Seite, auf der man nicht zahlen kann), und prepareBuy meldet es in skippedCheaper samt Grund, den die Karte ausdruckt. (2) PENDING-TEXT FOLGT window.open: Die Karte verfolgt das echte Handle — null/blockiert zeigt „Ihr Browser hat den Tab blockiert, die Seite wurde NICHT geöffnet … tippen Sie auf Produktseite öffnen“; ein echtes Handle zeigt die Geöffnet-Formulierung; ein Deal, der beim Laden der Karte schon ausstand, nutzt neutrale Formulierung ohne Tab-Behauptung. Angelegt wird bis „Ich habe bezahlt“ in jedem Fall nichts, und unbekannter Versand heißt weiter „Preis + Versand im Checkout“. (3) KUGEL-SCHRITTE AUS ECHTEM STATUS: Die Kugel nutzt keinen linearen Suchen→Vergleichen→Verhandeln→Bereit-Index mehr (der Verhandeln gratis abhakte). Jeder Schritt trägt seinen eigenen Status aus dem Chat: Suchen/Vergleichen haken nur ab, wenn eine Suche wirklich lief und den Deal lieferte; der Schritt Verhandeln EXISTIERT nur, wenn ein echter Verhandlungs-Datensatz für diesen Deal existiert (Server-Zeile mit Deal-Verknüpfung oder ein server-erstellter Entwurf in diesem Chat); ein Deal mit Zahlung ausstehend (Status genehmigt) zeigt einen aktuellen Schritt „Zahlung ausstehend“ statt „Bereit zur Genehmigung“. (4) KUGEL-BEGRÜSSUNG PER TTS: Beim Öffnen spricht die Kugel jetzt eine Begrüßung über das in der Tipp-Geste entsperrte gemeinsame Audio-Element in der einen gesperrten Stimme — reine TTS, die nie auf die Mikrofon-Erlaubnis wartet; ein Fehler zeigt den ehrlichen Hinweis + Wiederholen in der Kugel über den bestehenden voiceNote-Pfad statt verschluckt zu werden. Mikrofon blockiert bleibt der ehrliche BLOCKIERT-Status mit verstecktem Stumm-Button wie bisher." },
   { status: "fixed", en: "LIVE HONESTY FAIL FIX, 10 Dec 2026 — the live retest PASSED search (Sony: eBay €159.99, Geizhals €211.89, Conrad €242.86) and Pending payment, but Buy still defaulted to Conrad, and seven honesty defects sat behind it. ROOT CAUSES + FIXES: (1) BUY PICK: the live link checker treated eBay's bot-wall redirect (/splashui/ etc.) as proof the /itm/ page was dead, downgraded the cheapest offer to a search link and silently removed it from the Buy pick — bot-wall redirects (splash/captcha/challenge/consent/sign-in) no longer count as dead, and the pick now also never defaults to a trust-flagged RISKY seller while a trusted eligible offer exists; Buy defaults to the cheapest eligible offer. The 'I bought this' form also defaulted to offers[0] (the scanned page leads its report — Conrad) and now defaults to the cheapest offer by true total. (2) TOTAL VERIFIED: the buy card ticked 'Exact product & total verified' even when delivery was unknown — the step is now ticked ONLY when delivery is known; otherwise it stays unticked and reads 'Exact product verified — the total is only final at checkout', with the total labelled price + delivery at checkout. (3) CHECKOUT CLAIM: 'Your checkout at {retailer} is open' was not true — approval opens the exact PRODUCT page (Amazon: the basket with the item). The pending copy now says exactly that and warns the shop may ask for sign-in or identity verification; the button reads 'Open the product page'. (4) BEST PRICE HEADER: 'Best price' was offers[0]'s price at save time and was OVERWRITTEN by buyDealForMe / confirmDealBought / approveDealPurchase with the selected offer's price — it is now always the minimum price across the offers the report shows, derived on read, and no buy action writes it again. (5) ADVICE MATHS: getPriceHistory compared the LAST recorded row (the most expensive offer, by insertion order) against the average of all rows and called the current price 'high' next to a far cheaper offer; dealInsights compared a first search against an average/lowest that contained itself. Both now share one maths (checkMinSeries): per-check minimums, latest = the newest check's best, and dealInsights' baseline EXCLUDES the deal's own check — a first search honestly reports no baseline. (6) 'FIND A PRODUCT' CHIP: tapping it sent the literal words as a search for 'a product'. The chip now asks 'Which product are you looking for?' in place and focuses the input; the server refuses the same generic phrase typed or spoken (and any classifier output whose 'product' is generic) with the same question, in all 8 languages. (7) GUIDE/BLOG OFFERS: review/test/guide pages could still surface as offers — NON_PRODUCT_URL now also rejects /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N and blog. paths; known content hosts (YouTube, Reddit, Wikipedia, chip.de, computerbild, test.de, WhatHiFi, TechRadar, RTINGS and peers) are non-product on any path; and a result whose own headline calls itself a review/test/buying guide is rejected in pass 1 and in the model's citable set. (8) ORB: the mute button is HIDDEN while the mic is blocked (there is no live mic to mute; Retry mic is the control), the stage steps use ONE done/current rule (the old special case left 'Negotiating' unfinished while 'Ready' already showed current), and the item card only ever renders a REAL product offer (verified product page + exact source title) — a search-link-only deal shows no item card, in chat, on-device storage and the orb alike.", de: "LIVE-EHRLICHKEITS-FIX, 10. Dez. 2026 — der Live-Nachtest BESTAND die Suche (Sony: eBay 159,99 €, Geizhals 211,89 €, Conrad 242,86 €) und „Zahlung ausstehend“, aber Kauf wählte weiter Conrad, und dahinter lagen sieben Ehrlichkeitsfehler. URSACHEN + FIXES: (1) KAUF-AUSWAHL: Die Live-Linkprüfung wertete eBays Bot-Wall-Weiterleitung (/splashui/ usw.) als Beweis, dass die /itm/-Seite tot sei, stufte das günstigste Angebot auf einen Suchlink herab und entfernte es still aus der Kauf-Auswahl — Bot-Wall-Weiterleitungen (Splash/Captcha/Challenge/Consent/Anmeldung) zählen nicht mehr als tot, und die Auswahl nimmt nie einen als RISKANT markierten Verkäufer als Standard, solange ein vertrauenswürdiges kaufbares Angebot existiert; Kauf startet mit dem günstigsten kaufbaren Angebot. Auch das Formular „Ich habe das gekauft“ startete bei offers[0] (die gescannte Seite führt ihren Bericht — Conrad) und startet jetzt beim günstigsten Angebot nach echtem Gesamtpreis. (2) GESAMTPREIS GEPRÜFT: Die Kaufkarte hakte „Exaktes Produkt & Gesamtpreis geprüft“ auch bei unbekanntem Versand ab — der Schritt ist jetzt NUR bei bekanntem Versand abgehakt; sonst bleibt er offen und lautet „Exaktes Produkt geprüft — der Gesamtpreis steht erst im Checkout fest“, mit dem Label „Preis + Versand im Checkout“. (3) CHECKOUT-BEHAUPTUNG: „Ihr Checkout bei {Händler} ist geöffnet“ stimmte nicht — die Genehmigung öffnet die exakte PRODUKTSEITE (Amazon: der Warenkorb mit dem Artikel). Der Text sagt jetzt genau das und weist darauf hin, dass der Shop eine Anmeldung oder Identitätsprüfung verlangen kann; der Button heißt „Produktseite öffnen“. (4) BESTPREIS-KOPF: „Bester Preis“ war beim Speichern der Preis von offers[0] und wurde von buyDealForMe / confirmDealBought / approveDealPurchase mit dem Preis des gewählten Angebots ÜBERSCHRIEBEN — er ist jetzt immer der Mindestpreis über die Angebote, die der Bericht zeigt, beim Lesen abgeleitet, und keine Kauf-Aktion schreibt ihn mehr. (5) RATGEBER-MATHEMATIK: getPriceHistory verglich die ZULETZT gespeicherte Zeile (das teuerste Angebot, nach Einfügereihenfolge) mit dem Durchschnitt aller Zeilen und nannte den aktuellen Preis „hoch“ — direkt neben einem viel günstigeren Angebot; dealInsights verglich eine erste Suche mit einem Durchschnitt/Tiefstwert, der sie selbst enthielt. Beide teilen jetzt EINE Mathematik (checkMinSeries): Mindestpreis pro Prüfung, „aktuell“ = Bester der neuesten Prüfung, und die Basis von dealInsights SCHLIESST die eigene Prüfung des Deals AUS — eine erste Suche meldet ehrlich „keine Basis“. (6) CHIP „EIN PRODUKT FINDEN“: Tippen sandte die Worte wörtlich als Suche nach „a product“. Der Chip fragt jetzt an Ort und Stelle „Welches Produkt suchen Sie?“ und fokussiert die Eingabe; der Server lehnt dieselbe generische Phrase getippt oder gesprochen ab (und jede Klassifikation, deren „Produkt“ generisch ist) — mit derselben Frage, in allen 8 Sprachen. (7) RATGEBER-/BLOG-ANGEBOTE: Test-/Guide-Seiten konnten weiter als Angebote auftauchen — NON_PRODUCT_URL lehnt jetzt auch /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N und blog.-Pfade ab; bekannte Content-Hosts (YouTube, Reddit, Wikipedia, chip.de, Computerbild, test.de, WhatHiFi, TechRadar, RTINGS u. a.) sind auf jedem Pfad kein Produkt; und ein Ergebnis, dessen eigene Überschrift es als Test/Review/Kaufberatung bezeichnet, wird in Pass 1 und in der zitierbaren Menge des Modells abgelehnt. (8) KUGEL: Der Stumm-Button ist VERSTECKT, solange das Mikrofon blockiert ist (es gibt kein aktives Mikrofon zum Stummschalten; „Mikrofon erneut versuchen“ ist die Kontrolle), die Schritte nutzen EINE Erledigt/Aktuell-Regel (der alte Sonderfall ließ „Verhandeln“ unfertig, während „Bereit“ schon aktuell zeigte), und die Artikelkarte rendert nur je ein ECHTES Produktangebot (geprüfte Produktseite + exakter Quelltitel) — ein Deal nur mit Suchlinks zeigt keine Artikelkarte, im Chat, im Geräte-Speicher und in der Kugel gleichermaßen." },
   { status: "fixed", en: "SEARCH PIPELINE + BUY + ORB + PASSPORT IDENTITY, 10 Dec 2026 — LIVE SEARCH ROOT CAUSE: every Tavily call sent the API key in the JSON body; Tavily only accepts it in the Authorization: Bearer header, so every call failed, callers swallowed the errors, evidence was empty and verdicts fell back to the default source list. Now: Bearer auth everywhere (search, extract, connection test); on auth/quota failure (401/403/429) — or with no key at all — the same call retries in Tavily keyless mode (X-Tavily-Access-Mode: keyless); provider failures are RECORDED (Admin → AI connections shows the last search-provider status) and an empty verdict carries the honest search-status note instead of silence. QUOTA: retailer domain groups are deduped (country shops first, defaults fill the rest — no shop is searched twice) and a search costs at most ~6 provider calls; the internal usage counter only gates KEYED calls and can no longer block a search outright — keyless takes over. CACHE: empty or price-less evidence is never cached, and Search again (Find deals + chat + Shop scan) sends forceFresh so a retry genuinely re-runs. SCAN LINK: the pasted product URL is now actually used — extracted first (Tavily extract, then a direct fetch parsing JSON-LD Product offers + og:price) so that retailer's exact offer leads, with comparison offers around it; the same direct-fetch fallback rescues price-less search results, and if the provider is down entirely, idealo/Geizhals search pages are fetched directly (exact product links with printed prices only — never category prices, never invented). Price parsing covers German formats (1.299,00 €, 212,– €, EUR 212.00) and JSON-LD prices; EANs are only accepted with a valid EAN-13 checksum. BUY: unknown delivery no longer dead-ends Approve — the buy proceeds with the total labelled 'Price + delivery at checkout' (never a fake all-in total); the standalone status-flip 'Approve' button on deal cards is gone (approving IS the buy flow), approved deals read 'Pending payment', and a popup-blocked checkout still lands on Pending payment with the Open checkout link in the card. ORB: one state source of truth — a denied/blocked mic is the BLOCKED state (red, 'Microphone blocked', Retry mic button inside the orb that re-asks for the mic), never 'Listening'; the item card always renders from the last real search (persisted on-device across chats/reloads) with photo, exact title, retailer logos/prices and stage steps. PASSPORT IDENTITY: My products are named with the exact brand product name/model from the retailer/manufacturer (the offer's source title — the Buy form defaults to it and follows the chosen offer; chat text never names a product), and the passport shows serial number (or the honest 'Serial not provided — add it from the receipt or the product box'), model number, EAN and MPN where the source page's structured data carries them — all editable, serial included. Chat suggestion chip 1 is now the generic 'Find a product'.", de: "SUCH-PIPELINE + KAUF + KUGEL + PASS-IDENTITÄT, 10. Dez. 2026 — LIVE-SUCH-URSACHE: Jeder Tavily-Aufruf schickte den API-Schlüssel im JSON-Body; Tavily akzeptiert ihn nur im Authorization-Bearer-Header, also scheiterte jeder Aufruf, die Fehler wurden verschluckt, die Belege waren leer und die Urteile fielen auf die Standard-Quellenliste zurück. Jetzt: Bearer-Auth überall (Suche, Extract, Verbindungstest); bei Auth-/Quota-Fehlern (401/403/429) — oder ganz ohne Schlüssel — läuft derselbe Aufruf im Tavily-Keyless-Modus (X-Tavily-Access-Mode: keyless); Anbieterfehler werden PROTOKOLLIERT (Admin → KI-Verbindungen zeigt den letzten Such-Anbieterstatus) und ein leeres Urteil trägt den ehrlichen Suchstatus statt Schweigen. QUOTA: Händler-Domain-Gruppen sind dedupliziert (Landesshops zuerst, Standard füllt auf — kein Shop wird doppelt gesucht), eine Suche kostet höchstens ~6 Anbieter-Aufrufe; der interne Zähler sperrt nur KEYED-Aufrufe und kann eine Suche nicht mehr komplett blockieren — Keyless übernimmt. CACHE: Leere oder preislose Belege werden nie gecacht, und „Erneut suchen“ (Angebote finden + Chat + Shop-Scan) sendet forceFresh, sodass ein Retry wirklich neu läuft. SCAN-LINK: Die eingefügte Produkt-URL wird jetzt wirklich genutzt — zuerst extrahiert (Tavily Extract, dann Direktabruf mit JSON-LD-Produktangeboten + og:price), sodass das exakte Angebot dieses Händlers führt, mit Vergleichsangeboten darum; derselbe Direktabruf rettet preislose Suchergebnisse, und bei komplettem Anbieter-Ausfall werden idealo-/Geizhals-Suchseiten direkt gelesen (nur exakte Produktlinks mit gedruckten Preisen — nie Kategoriepreise, nie erfunden). Preis-Parsen deckt deutsche Formate (1.299,00 €, 212,– €, EUR 212.00) und JSON-LD-Preise ab; EANs werden nur mit gültiger EAN-13-Prüfsumme akzeptiert. KAUF: Unbekannter Versand blockiert Genehmigen nicht mehr — der Kauf läuft mit dem ehrlichen Label „Preis + Versand im Checkout“ (nie ein falscher Gesamtpreis); der eigenständige Status-Kipp-Button „Genehmigen“ auf Deal-Karten ist weg (Genehmigen IST der Kaufablauf), genehmigte Deals heißen „Zahlung ausstehend“, und ein popup-blockierter Checkout landet trotzdem auf Zahlung ausstehend mit Checkout-Link in der Karte. KUGEL: Eine einzige Zustands-Wahrheit — ein blockiertes Mikrofon ist der Zustand BLOCKIERT (rot, „Mikrofon blockiert“, Button „Mikrofon erneut versuchen“ IN der Kugel, der das Mikrofon erneut anfragt), nie „Ich höre zu“; die Artikelkarte rendert immer aus der letzten echten Suche (geräte-lokal über Chats/Reloads gespeichert) mit Foto, exaktem Titel, Händler-Logos/Preisen und Schritten. PASS-IDENTITÄT: Meine Produkte tragen den exakten Marken-Produktnamen/das Modell von Händler/Hersteller (der Quelltitel des Angebots — das Kaufformular startet damit und folgt dem gewählten Angebot; Chat-Text benennt nie ein Produkt), und der Pass zeigt Seriennummer (oder ehrlich „Seriennummer nicht angegeben — vom Kassenbon oder der Verpackung eintragen“), Modellnummer, EAN und MPN, wo die strukturierten Daten der Quellseite sie tragen — alles editierbar, Seriennummer inklusive. Chat-Vorschlag 1 ist jetzt das generische „Ein Produkt finden“." },
