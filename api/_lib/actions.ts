@@ -386,13 +386,46 @@ const RETAILER_DOMAINS: [string, string][] = [
   ["zalando.", "Zalando"], ["coolblue.", "Coolblue"], ["notebooksbilliger.", "notebooksbilliger.de"],
   ["expert.", "expert"], ["euronics.", "EURONICS"], ["check24.", "CHECK24"], ["billiger.", "billiger.de"],
   ["conrad.", "Conrad"], ["reichelt.", "reichelt"], ["mindfactory.", "Mindfactory"], ["caseking.", "Caseking"],
+  ["alibaba.", "Alibaba"], ["aliexpress.", "AliExpress"],
+  // The per-country shops from COUNTRY_DOMAINS below: every site the
+  // deal search deliberately queries gets a proper display name here
+  // (never a bare hostname), and the client maps each name to that
+  // shop's exact brand logo — a comparison price is never text-only.
+  ["digitec.", "digitec"], ["brack.", "brack.ch"], ["microspot.", "microspot.ch"],
+  ["bol.", "bol.com"], ["wehkamp.", "wehkamp"], ["fnac.", "Fnac"], ["darty.", "Darty"],
+  ["cdiscount.", "Cdiscount"], ["boulanger.", "Boulanger"], ["ldlc.", "LDLC"],
+  ["pccomponentes.", "PcComponentes"], ["elcorteingles.", "El Corte Inglés"],
+  ["mediaworld.", "MediaWorld"], ["unieuro.", "Unieuro"], ["monclick.", "Monclick"],
+  ["allegro.", "Allegro"], ["mediaexpert.", "Media Expert"], ["x-kom.", "x-kom"],
+  ["euro.com.pl", "RTV Euro AGD"], ["currys.", "Currys"], ["argos.", "Argos"],
+  ["johnlewis.", "John Lewis"], ["harveynorman.", "Harvey Norman"], ["bestbuy.", "Best Buy"],
+  ["walmart.", "Walmart"], ["target.", "Target"], ["hepsiburada.", "Hepsiburada"],
+  ["trendyol.", "Trendyol"], ["teknosa.", "Teknosa"], ["noon.", "noon"],
+  ["sharafdg.", "Sharaf DG"], ["carrefour", "Carrefour"], ["extra.", "eXtra"],
+  ["jarir.", "Jarir"], ["jumia.", "Jumia"], ["shpock.", "Shpock"],
+  ["backmarket.", "Back Market"], ["refurbed.", "refurbed"],
 ];
+// Marketplaces whose sellers can actually chat and haggle — the
+// only places a negotiation pack or draft may target. Removed:
+// Back Market and refurbed (fixed-price refurb shops, no seller
+// chat), momox and rebuy (fixed buyback quotes, no chat) and
+// Kaufland Marketplace (checkout marketplace, no haggle chat).
+const SELLER_CHAT_MARKETPLACE_RE =
+  /ebay|kleinanzeigen|alibaba|aliexpress|vinted|facebook|depop|wallapop|marktplaats|willhaben|shpock/i;
+
 function retailerFromUrl(url: string | null): string {
   if (!url) return "Online shop";
   try {
     const host = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
-    for (const [frag, name] of RETAILER_DOMAINS) if (host.includes(frag)) return name;
-    return host;
+    // Longest fragment wins: "mediaexpert.pl" must resolve to Media
+    // Expert, not to the shorter "expert." fragment it also contains
+    // (and "boulanger." must beat nothing shorter inside it).
+    let best: string | null = null;
+    let bestLen = 0;
+    for (const [frag, name] of RETAILER_DOMAINS) {
+      if (host.includes(frag) && frag.length > bestLen) { best = name; bestLen = frag.length; }
+    }
+    return best ?? host;
   } catch {
     return "Online shop";
   }
@@ -2263,7 +2296,7 @@ async function searchOffers(
     offers = offers
       .map((o) => {
         const delivery = parseDeliveryCents(o.note);
-        const sellerType = AGG.has(o.retailer) ? "aggregator" : /ebay|kaufland/i.test(o.retailer) || /marketplace/i.test(o.retailer) ? "marketplace" : "retailer";
+        const sellerType = AGG.has(o.retailer) ? "aggregator" : SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) || /marketplace/i.test(o.retailer) ? "marketplace" : "retailer";
         const totalCents = o.priceCents + (delivery ?? 0);
         let score = 70;
         if (delivery === 0) score += 10;
@@ -3243,7 +3276,7 @@ export const Actions = {
   draftNegotiation: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Drafts a polite, editable negotiation message to the cheapest seller in a deal report and saves it on the report.",
+      "Drafts a polite, editable negotiation message to the cheapest marketplace seller in a deal report (eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, …) and saves it on the report. Shops and comparison sites don't haggle, so a report without a marketplace offer gets an honest error instead of a fake draft.",
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), language: z.string().trim().max(10).optional() }),
     response: z.object({ message: z.string() }),
     async handler(ctx, args) {
@@ -3256,9 +3289,15 @@ export const Actions = {
       const deal = rows[0];
       if (!deal) throw new Error("Deal report not found.");
       const parsed = toDeal(deal);
-      const best = parsed.offers[0];
+      // Offers are price-sorted: the first marketplace offer is the
+      // cheapest seller who can actually chat back.
+      const best = parsed.offers.find((o) => o.sellerType === "marketplace" || SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
       if (!best) {
-        throw new Error("This report has no priced offer to negotiate on yet.");
+        throw new Error(
+          parsed.offers.length === 0
+            ? "This report has no priced offer to negotiate on yet."
+            : "Negotiating needs a seller you can chat with — this report only lists shops and comparison sites, which don't haggle. Find the same product on eBay, Kleinanzeigen, Alibaba or AliExpress and Owlget will draft the message there.",
+        );
       }
       const target =
         parsed.budgetCents != null && parsed.budgetCents < best.priceCents
@@ -4529,6 +4568,12 @@ export const Actions = {
   }),
 
   // ---------- Negotiations ----------
+  // Negotiating only works where a real seller can chat back:
+  // marketplace sellers on eBay, Kleinanzeigen, Alibaba, AliExpress,
+  // Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats,
+  // willhaben, the refurb marketplaces and Kaufland Marketplace.
+  // Corporate shops (Amazon, MediaMarkt, OTTO, …) don't haggle —
+  // for them the price-match ask is the tool, never a fake haggle.
   createNegotiation: defineAction({
     privileged: [privileged.readEnv],
     description:
@@ -4545,6 +4590,15 @@ export const Actions = {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
       const { lang } = await profileLocale(ctx);
+      // Seller-chat marketplaces only (group buys are exempt: a group
+      // negotiates a bulk discount with a shop as one buyer). A haggle
+      // pack for a corporate retailer would promise a conversation
+      // that cannot happen.
+      if (!args.groupBuyId && !SELLER_CHAT_MARKETPLACE_RE.test(args.retailer)) {
+        throw new Error(
+          "Negotiating only works with a marketplace seller you can chat with — eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, willhaben or Shpock. Shops like Amazon or MediaMarkt don't haggle; for them, use the price-match ask instead.",
+        );
+      }
       // Leverage: verified offers only — from the deal report when one
       // is attached, otherwise a fresh live search.
       let offers: Offer[] = [];
@@ -5374,7 +5428,7 @@ export const Actions = {
       const historyText = args.history
         .map((m) => `${m.role === "user" ? "User" : "Owlget"}: ${m.content}`)
         .join("\n");
-      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets marketplace sellers (eBay, Kleinanzeigen, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben) — corporate retailers don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.
+      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets ONLY marketplace sellers the user can chat with (eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben, Shpock) — corporate retailers and comparison sites don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.
 - intent "protect": user asks about price protection — whether something they already bought got cheaper, or a refund/price-drop claim. Extract the owned product name if they name one, else null. NEVER classify "negotiate with the seller" as protect or sell.
 - intent "sell": user wants to sell or resell something THEY own (they are the seller). Extract the product. A message about talking TO a seller is "negotiate", never "sell".\n- intent "data_question": user asks about their own saved things. topic: warranties (warranty expiry), money (spending/budget/subscriptions), reminders (what's due/reminders), owned (what they own / their library), wishlist (their wishlist), savings (how much saved).\n- intent "general": anything else — greetings, how Owlget works, advice. Write a helpful, short reply (max 3 sentences, plain language). For the other intents, reply is one short friendly sentence saying what you are doing, e.g. "Searching for headphones under €250 now…".
 - NEVER quote, repeat or read back the user's own message in "reply" — replies may be spoken aloud, and hearing their own words read back annoys users. Refer to the product by a short natural name only when needed; never copy the user's sentence.\n- ALWAYS write "reply" in the user's selected language (see below), even when the user wrote in a different language — but keep brand and model names exactly as written.\n- Never promise to buy anything: Owlget only searches and the user always approves before buying.\n\nConversation so far:\n${historyText || "(new conversation)"}\n\nNewest user message: "${args.message}"`;
@@ -6170,7 +6224,10 @@ export const Actions = {
   createListing: defineAction({
     privileged: [privileged.readEnv],
     description: "Creates a seller listing (optionally from an owned library item) with one channel row per chosen marketplace.",
-    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "facebook", "vinted", "depop", "wallapop", "marktplaats", "willhaben", "other"])).min(1).max(9) }),
+    // eBay only: it is the one sell platform with a working API
+    // connection (the owner's eBay developer app + OAuth). The other
+    // marketplaces publish no public seller API and were removed.
+    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay"])).min(1).max(1) }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -6281,17 +6338,14 @@ export const Actions = {
         } catch { /* ignore */ }
       }
       const ebayState = tokenRaw ? "connected" as const : credsRaw ? "ready" as const : "not_configured" as const;
+      // Only eBay is listed: it is the one marketplace with a real
+      // connect flow. The rest publish no public seller API (and
+      // Amazon is not a sell channel here at all), so their dead-end
+      // rows were removed — the Sell page carries one manual-tracking
+      // note for them instead.
       return {
         accounts: [
           { platform: "ebay", state: ebayState, clientIdMasked },
-          { platform: "amazon", state: "partner_gated" as const, clientIdMasked: null },
-          { platform: "facebook", state: "partner_gated" as const, clientIdMasked: null },
-          { platform: "kleinanzeigen", state: "no_api" as const, clientIdMasked: null },
-          { platform: "vinted", state: "no_api" as const, clientIdMasked: null },
-          { platform: "depop", state: "no_api" as const, clientIdMasked: null },
-          { platform: "wallapop", state: "no_api" as const, clientIdMasked: null },
-          { platform: "marktplaats", state: "no_api" as const, clientIdMasked: null },
-          { platform: "willhaben", state: "no_api" as const, clientIdMasked: null },
         ],
       };
     },
