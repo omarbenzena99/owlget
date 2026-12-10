@@ -6223,11 +6223,18 @@ export const Actions = {
 
   createListing: defineAction({
     privileged: [privileged.readEnv],
-    description: "Creates a seller listing (optionally from an owned library item) with one channel row per chosen marketplace.",
-    // eBay only: it is the one sell platform with a working API
-    // connection (the owner's eBay developer app + OAuth). The other
-    // marketplaces publish no public seller API and were removed.
-    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay"])).min(1).max(1) }),
+    description: "Creates a seller listing (optionally from an owned library item) with one channel row per chosen marketplace or shop channel.",
+    // Eight verified channels (see getConnectedAccounts for the
+    // honest status of each): eBay is live by API; Kleinanzeigen
+    // (via the clasify partner route + a PRO package), Vinted Pro
+    // Integrations (allowlisted Pro only), Facebook Marketplace
+    // (Partner Program only) and Amazon Seller (SP-API, approved
+    // developer + Professional account) are partner-ready; Etsy
+    // (Open API v3), Shopify (Admin API) and WooCommerce (REST API)
+    // connect a seller's OWN shop/store with its own credentials.
+    // Channels without a completed connection are tracked manually
+    // (link + stats entered by the user) — never faked as synced.
+    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "vinted", "facebook", "etsy", "shopify", "woocommerce", "amazon"])).min(1).max(8) }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -6312,20 +6319,33 @@ export const Actions = {
   }),
 
   // --------------------------------------------- Connected marketplace accounts
-  // Honest connection states only. eBay is the one marketplace with a
-  // public OAuth flow a user can complete with their OWN free eBay
-  // developer app: credentials + tokens live server-side in settings
-  // (never returned, client id shown masked to last 4). Amazon and
-  // Facebook Marketplace messaging/selling APIs are partner-gated;
-  // Kleinanzeigen and Vinted publish no public seller API — those stay
-  // "manual" forever until a real partnership exists. Nothing here
-  // fakes a connection.
+  // Honest connection states only, one row per verified sell channel:
+  // - eBay: the one marketplace with a public OAuth flow a user can
+  //   complete with their OWN free eBay developer app: credentials +
+  //   tokens live server-side in settings (never returned, client id
+  //   shown masked to last 4) — state is connected/ready/not_configured.
+  // - partner_gated: a real programme exists and approval/contact is
+  //   the missing step — Kleinanzeigen via clasify Business (a
+  //   Kleinanzeigen-coordinated partner; needs a Kleinanzeigen PRO
+  //   package + clasify Pro), Vinted Pro Integrations (official API,
+  //   allowlisted Pro businesses only), Facebook Marketplace Partner
+  //   Program (approved classifieds partners publish via Meta's
+  //   Product Item / Seller APIs; no personal-seller API), Amazon
+  //   Seller via SP-API (Amazon-approved developer profile + roles,
+  //   Professional seller account).
+  // - api_available: a public API exists for the seller's OWN
+  //   shop/store and the seller brings its credentials — Etsy Open
+  //   API v3 (own app key + shop OAuth), Shopify Admin API (own
+  //   store app token), WooCommerce REST API v3 (own store consumer
+  //   key/secret). Owlget does not store those credentials yet, so
+  //   the state stays api_available until a real connect flow lands;
+  //   nothing here fakes a connection.
   getConnectedAccounts: defineAction({
     privileged: [privileged.readEnv],
-    description: "Returns the honest connection state of each marketplace account (eBay OAuth with the user's own developer app; Amazon/Facebook partner-gated; Kleinanzeigen/Vinted no public API). Secrets are never returned.",
+    description: "Returns the honest connection state of each verified sell channel: eBay OAuth with the user's own developer app (connected/ready/not configured), Kleinanzeigen via clasify, Vinted Pro, Facebook Marketplace and Amazon Seller as partner-gated (apply/contact), and Etsy, Shopify and WooCommerce as API-available for the seller's own shop/store. Secrets are never returned.",
     request: z.object({ sessionToken: optSessionToken }),
     response: z.object({
-      accounts: z.array(z.object({ platform: z.string(), state: z.enum(["connected", "ready", "not_configured", "partner_gated", "no_api"]), clientIdMasked: z.string().nullable() })),
+      accounts: z.array(z.object({ platform: z.string(), state: z.enum(["connected", "ready", "not_configured", "partner_gated", "api_available", "no_api"]), clientIdMasked: z.string().nullable() })),
     }),
     async handler(ctx) {
       const credsRaw = await getSettingValue(ctx, "mp_cred_ebay");
@@ -6338,14 +6358,16 @@ export const Actions = {
         } catch { /* ignore */ }
       }
       const ebayState = tokenRaw ? "connected" as const : credsRaw ? "ready" as const : "not_configured" as const;
-      // Only eBay is listed: it is the one marketplace with a real
-      // connect flow. The rest publish no public seller API (and
-      // Amazon is not a sell channel here at all), so their dead-end
-      // rows were removed — the Sell page carries one manual-tracking
-      // note for them instead.
       return {
         accounts: [
           { platform: "ebay", state: ebayState, clientIdMasked },
+          { platform: "kleinanzeigen", state: "partner_gated" as const, clientIdMasked: null },
+          { platform: "vinted", state: "partner_gated" as const, clientIdMasked: null },
+          { platform: "facebook", state: "partner_gated" as const, clientIdMasked: null },
+          { platform: "etsy", state: "api_available" as const, clientIdMasked: null },
+          { platform: "shopify", state: "api_available" as const, clientIdMasked: null },
+          { platform: "woocommerce", state: "api_available" as const, clientIdMasked: null },
+          { platform: "amazon", state: "partner_gated" as const, clientIdMasked: null },
         ],
       };
     },
