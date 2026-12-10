@@ -109,6 +109,62 @@ import wallapopLogo from "./assets/logos/wallapop.svg";
 import marktplaatsLogo from "./assets/logos/marktplaats.png";
 import willhabenLogo from "./assets/logos/willhaben.svg";
 import facebookLogo from "./assets/logos/facebook.svg";
+import idealoLogo from "./assets/logos/idealo.png";
+import geizhalsLogo from "./assets/logos/geizhals.png";
+import galaxusLogo from "./assets/logos/galaxus.png";
+import kauflandLogo from "./assets/logos/kaufland.png";
+import alternateLogo from "./assets/logos/alternate.png";
+import cyberportLogo from "./assets/logos/cyberport.png";
+import sonyLogo from "./assets/logos/sony.png";
+import coolblueLogo from "./assets/logos/coolblue.png";
+import notebooksbilligerLogo from "./assets/logos/notebooksbilliger.png";
+import expertLogo from "./assets/logos/expert.png";
+import euronicsLogo from "./assets/logos/euronics.png";
+import check24Logo from "./assets/logos/check24.png";
+import billigerLogo from "./assets/logos/billiger.png";
+import conradLogo from "./assets/logos/conrad.png";
+import reicheltLogo from "./assets/logos/reichelt.svg";
+import mindfactoryLogo from "./assets/logos/mindfactory.png";
+import casekingLogo from "./assets/logos/caseking.png";
+import alibabaLogo from "./assets/logos/alibaba.png";
+import aliexpressLogo from "./assets/logos/aliexpress.png";
+import digitecLogo from "./assets/logos/digitec.png";
+import microspotLogo from "./assets/logos/microspot.png";
+import bolLogo from "./assets/logos/bol.svg";
+import wehkampLogo from "./assets/logos/wehkamp.png";
+import fnacLogo from "./assets/logos/fnac.svg";
+import dartyLogo from "./assets/logos/darty.svg";
+import cdiscountLogo from "./assets/logos/cdiscount.png";
+import boulangerLogo from "./assets/logos/boulanger.svg";
+import ldlcLogo from "./assets/logos/ldlc.webp";
+import pccomponentesLogo from "./assets/logos/pccomponentes.jpg";
+import elcorteinglesLogo from "./assets/logos/elcorteingles.svg";
+import mediaworldLogo from "./assets/logos/mediaworld.png";
+import unieuroLogo from "./assets/logos/unieuro.png";
+import monclickLogo from "./assets/logos/monclick.jpg";
+import allegroLogo from "./assets/logos/allegro.svg";
+import mediaexpertLogo from "./assets/logos/mediaexpert.png";
+import xkomLogo from "./assets/logos/xkom.png";
+import euroagdLogo from "./assets/logos/euroagd.png";
+import currysLogo from "./assets/logos/currys.jpg";
+import argosLogo from "./assets/logos/argos.png";
+import johnlewisLogo from "./assets/logos/johnlewis.svg";
+import harveynormanLogo from "./assets/logos/harveynorman.png";
+import bestbuyLogo from "./assets/logos/bestbuy.svg";
+import walmartLogo from "./assets/logos/walmart.svg";
+import targetLogo from "./assets/logos/target.svg";
+import hepsiburadaLogo from "./assets/logos/hepsiburada.svg";
+import trendyolLogo from "./assets/logos/trendyol.svg";
+import teknosaLogo from "./assets/logos/teknosa.svg";
+import noonLogo from "./assets/logos/noon.webp";
+import sharafdgLogo from "./assets/logos/sharafdg.png";
+import carrefourLogo from "./assets/logos/carrefour.svg";
+import extraLogo from "./assets/logos/extra.webp";
+import jarirLogo from "./assets/logos/jarir.webp";
+import jumiaLogo from "./assets/logos/jumia.png";
+import shpockLogo from "./assets/logos/shpock.svg";
+import backmarketLogo from "./assets/logos/backmarket.png";
+import refurbedLogo from "./assets/logos/refurbed.png";
 import appStoreBadge from "./assets/app-store-badge.svg";
 import googlePlayBadge from "./assets/google-play-badge.png";
 import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
@@ -1036,14 +1092,20 @@ function DealCard({ deal }: { deal: Deal }) {
                       {o.sellerType === "aggregator" && (
                         <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("deals.aggregator")}</span>
                       )}
-                      <button
-                        type="button"
-                        className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 text-[11px] font-bold text-[var(--text)]"
-                        disabled={negotiateOffer.isPending}
-                        onClick={() => negotiateOffer.mutate(o)}
-                      >
-                        <MessagesSquare className="h-3 w-3" aria-hidden /> {t("deals.negotiate")}
-                      </button>
+                      {/* Negotiate only where a seller can chat back:
+                          seller-chat marketplaces (eBay, Kleinanzeigen,
+                          Alibaba, AliExpress, Vinted, …). Shops and
+                          comparison sites get no haggle button. */}
+                      {MARKETPLACE_RE.test(o.retailer) && (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 text-[11px] font-bold text-[var(--text)]"
+                          disabled={negotiateOffer.isPending}
+                          onClick={() => negotiateOffer.mutate(o)}
+                        >
+                          <MessagesSquare className="h-3 w-3" aria-hidden /> {t("deals.negotiate")}
+                        </button>
+                      )}
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right font-semibold text-[var(--text)]">
@@ -1162,15 +1224,17 @@ function DealCard({ deal }: { deal: Deal }) {
             >
               <Check className="h-4 w-4" aria-hidden /> {t("deal.approve")}
             </button>
-            <button
-              type="button"
-              className={btnGhost}
-              onClick={() => negotiate.mutate()}
-              disabled={negotiate.isPending}
-            >
-              <MessagesSquare className="h-4 w-4" aria-hidden />
-              {negotiate.isPending ? t("deal.drafting") : t("deal.negotiate")}
-            </button>
+            {deal.offers.some((o) => MARKETPLACE_RE.test(o.retailer)) && (
+              <button
+                type="button"
+                className={btnGhost}
+                onClick={() => negotiate.mutate()}
+                disabled={negotiate.isPending}
+              >
+                <MessagesSquare className="h-4 w-4" aria-hidden />
+                {negotiate.isPending ? t("deal.drafting") : t("deal.negotiate")}
+              </button>
+            )}
           </>
         )}
         {deal.status !== "bought" && best && (
@@ -1970,11 +2034,11 @@ function GiftWallet({ part }: { part: "cards" | "coupons" }) {
         {data.data && <p className="mt-1 text-sm font-bold text-[var(--text)]">{t("gift.total")}: {fmt(data.data.giftTotalCents)}</p>}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {(data.data?.giftCards ?? []).map((g) => (
-            <div key={g.id} className="rounded-[20px] bg-gradient-to-br from-[#3d2320] to-[#5a342e] p-4 text-white">
+            <div key={g.id} className="hero-surface rounded-[20px] p-4 text-[var(--hero-text)]">
               <p className="font-display text-base font-extrabold">{g.store}</p>
               <p className="mt-1 font-display text-2xl font-black">{fmt(g.balanceCents)}</p>
-              <p className="mt-1 text-xs text-white/70">{g.codeHint ? `•••• ${g.codeHint}` : ""}{g.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(g.expiryDate) })}` : ""}</p>
-              <button type="button" className="mt-2 text-xs font-bold text-[#ff9d87]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
+              <p className="mt-1 text-xs text-[var(--hero-sub)]">{g.codeHint ? `•••• ${g.codeHint}` : ""}{g.expiryDate ? ` · ${t("gift.expiring", { date: fmtDate(g.expiryDate) })}` : ""}</p>
+              <button type="button" className="mt-2 text-xs font-bold text-[var(--accent)]" onClick={() => delCard.mutate(g.id)} aria-label={`${t("loy.delete")}: ${g.store}`}>{t("loy.delete")}</button>
             </div>
           ))}
           {(data.data?.giftCards ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gift.emptyCards")}</p>}
@@ -3777,9 +3841,13 @@ const RETAILER_LOGOS: { name: string; src: string }[] = [
 
 function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }) {
   useLang();
-  // One slim white bar, one logo row. The logos in the scrolling track
-  // are themselves the tappable retailer searches (the duplicated loop
-  // copy is decorative only, so there is exactly one row of controls).
+  // One slim themed bar, one logo row: the band colour and the logo
+  // knockout come from the --marquee-* tokens, so the strip flips
+  // with the theme (white band, black logos in dark mode; deep-plum
+  // band, white logos in light mode). The logos in the scrolling
+  // track are themselves the tappable retailer searches (the
+  // duplicated loop copy is decorative only, so there is exactly one
+  // row of controls).
   const row = (interactive: boolean) => (
     <div className="flex shrink-0 items-center" aria-hidden={interactive ? undefined : true}>
       {RETAILER_LOGOS.map(({ name, src }) =>
@@ -3816,7 +3884,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
   );
   return (
     <div
-      className="marquee overflow-x-auto bg-white py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&_img]:brightness-0"
+      className="marquee overflow-x-auto py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       dir="ltr"
       aria-label={t("retailers.aria")}
     >
@@ -4065,12 +4133,12 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
         <div aria-hidden className="absolute -right-[0.75cqw] top-[49cqw] h-[21cqw] w-[1cqw] rounded-r-md bg-[#6a6a72]" />
         <div aria-hidden className="absolute -right-[0.55cqw] top-[97cqw] h-[15cqw] w-[0.7cqw] rounded-r-md bg-[#43434b]" />
         <div className="rounded-[12.3cqw] bg-black p-[2.1cqw]">
-          <div className="relative flex flex-col overflow-hidden rounded-[10.4cqw] bg-white text-[#171321]" style={{ aspectRatio: "1320 / 2868" }}>
+          <div className="relative flex flex-col overflow-hidden rounded-[10.4cqw] bg-[var(--surface)] text-[var(--text)]" style={{ aspectRatio: "1320 / 2868" }}>
             <div aria-hidden className="absolute left-1/2 top-[2.1cqw] z-20 flex h-[5.4cqw] w-[23.5cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.2cqw]">
               <span className="block h-[1.9cqw] w-[1.9cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
             </div>
             <div aria-hidden className="pointer-events-none absolute inset-0 z-30 bg-gradient-to-br from-white/10 via-transparent to-transparent" />
-            <div className="relative z-10 flex items-center justify-between pl-[10cqw] pr-[8.5cqw] pt-[4.1cqw] text-[4.4cqw] font-bold leading-none text-black">
+            <div className="relative z-10 flex items-center justify-between pl-[10cqw] pr-[8.5cqw] pt-[4.1cqw] text-[4.4cqw] font-bold leading-none text-[var(--text)]">
               <span>9:41</span>
               <StatusBarIcons />
             </div>
@@ -4108,8 +4176,8 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
                 real total appears in the profile once signed in), so
                 the screen carries the EXAMPLE tag where everyone can
                 see it. */}
-            <p className="mt-[2.5cqw]"><span className="rounded-full bg-black/[0.06] px-[2.2cqw] py-[0.7cqw] text-[2.9cqw] font-extrabold uppercase tracking-[0.14em] text-black/45">{t("show.example")}</span></p>
-            <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[4.5cqw]">
+            <p className="mt-[2.5cqw]"><span className="rounded-full bg-[var(--surface-2)] px-[2.2cqw] py-[0.7cqw] text-[2.9cqw] font-extrabold uppercase tracking-[0.14em] text-[var(--dim)]">{t("show.example")}</span></p>
+            <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[4.5cqw] text-[#171321]">
               <p className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</p>
               <p className="font-display mt-[1cqw] text-[9.2cqw] font-black leading-none">
                 <CountUpMoney cents={savedCents} />
@@ -4120,36 +4188,37 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
               <img src={espressoImg} alt="" className="h-[11.5cqw] w-[11.5cqw] shrink-0 rounded-[3.2cqw] object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[3.5cqw] text-black/60">{t("home.coffee")} · {fmt(44900)}</p>
+                <p className="truncate text-[3.5cqw] text-[var(--dim)]">{t("home.coffee")} · {fmt(44900)}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-[#ffe3e0] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[#c93a22]">-18%</span>
-              <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-black/40" aria-hidden />
+              <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[var(--danger)]">-18%</span>
+              <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-[var(--dim)]" aria-hidden />
             </div>
-            <div className="mt-[5cqw] border-t border-black/5 pt-[4cqw]">
-              <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-black/40">{t("hero.trackedForYou")}</p>
+            <div className="mt-[5cqw] border-t border-[var(--border)] pt-[4cqw]">
+              <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-[var(--dim)]">{t("hero.trackedForYou")}</p>
               <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
                 <img src={headphonesImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
                 <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.headphones")}</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[#c93a22]">−15%</span></span>
+                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[var(--danger)]">−15%</span></span>
               </div>
               <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
                 <img src={laptopImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
                 <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.laptop")}</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(119900)} <span className="text-[#c93a22]">−10%</span></span>
+                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(119900)} <span className="text-[var(--danger)]">−10%</span></span>
               </div>
             </div>
-            <div className="mt-[5cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[#f2f8d8] p-[3.8cqw]">
+            <div className="mt-[5cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.8cqw]">
               <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><MessagesSquare className="h-[4.8cqw] w-[4.8cqw]" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("pillar.negotiate")}</p>
-                <p className="text-[3.5cqw] leading-snug text-black/60">{t("prod.headphones")} · {fmt(21200)}</p>
+                <p className="text-[3.5cqw] leading-snug text-[var(--dim)]">{t("prod.headphones")} · {fmt(21200)}</p>
+
               </div>
               <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
             </div>
             <div className="flex-1" />
-            <div aria-hidden className="mt-[4cqw] border-t border-black/5 pt-[2.8cqw]">
-              <div className="flex items-start justify-around text-black/35">
-                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw] text-black">
+            <div aria-hidden className="mt-[4cqw] border-t border-[var(--border)] pt-[2.8cqw]">
+              <div className="flex items-start justify-around text-[var(--dim)]">
+                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw] text-[var(--text)]">
                   <Home className="h-[5.6cqw] w-[5.6cqw]" />
                   <span className="text-[2.7cqw] font-semibold leading-none">{t("nav.home")}</span>
                 </span>
@@ -4169,7 +4238,7 @@ function PhoneMockup({ savedCents }: { savedCents: number | null }) {
                   <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.own")}</span>
                 </span>
               </div>
-              <span className="mx-auto mt-[2.6cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-black/85" />
+              <span className="mx-auto mt-[2.6cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-[var(--text)]" />
             </div>
           </div>
         </IPhoneFrame>
@@ -4554,7 +4623,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
                 )}
               </div>
             )}
-            {card.note && <span className="mt-2.5 inline-block rounded-full bg-[#171321] px-3 py-1 text-xs font-extrabold text-white">{card.note}</span>}
+            {card.note && <span className="mt-2.5 inline-block rounded-full bg-[#171321] px-3 py-1 text-xs font-extrabold text-white ring-1 ring-black/10">{card.note}</span>}
           </div>
         </div>
       </article>
@@ -4846,20 +4915,20 @@ function SiteTour({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={t("tour.title")} onClick={onClose}>
-      <div className="w-full max-w-2xl overflow-hidden rounded-t-[28px] bg-[#1d1220] text-white shadow-2xl ring-1 ring-white/15 sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-2xl overflow-hidden rounded-t-[28px] bg-[var(--surface)] text-[var(--text)] shadow-2xl ring-1 ring-[var(--border)] sm:rounded-[28px]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 px-5 pb-1 pt-4">
           <p className="font-display min-w-0 flex-1 truncate text-lg font-extrabold">{t("tour.title")}</p>
-          <button type="button" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={t("tour.cc")} className={`flex h-10 w-10 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${captions ? "bg-[#cdf463] text-black ring-black/10" : "bg-white/10 text-white ring-white/15"}`}>
+          <button type="button" onClick={() => setCaptions((c) => !c)} aria-pressed={captions} aria-label={t("tour.cc")} className={`flex h-10 w-10 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${captions ? "bg-[#cdf463] text-black ring-black/10" : "bg-[var(--surface-2)] text-[var(--text)] ring-[var(--border)]"}`}>
             <Captions className="h-5 w-5" aria-hidden />
           </button>
-          <button type="button" onClick={onClose} aria-label={t("tour.close")} autoFocus className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white ring-1 ring-white/15 transition-transform active:scale-95">
+          <button type="button" onClick={onClose} aria-label={t("tour.close")} autoFocus className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
         {/* Chapter segments */}
         <div className="flex gap-1.5 px-5 pt-2" aria-hidden>
           {Array.from({ length: TOUR_CHAPTERS }, (_, i) => (
-            <span key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+            <span key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-2)]">
               {i < chapter && <span className="block h-full w-full rounded-full bg-[#cdf463]" />}
               {i === chapter && (playing
                 ? <span key={cycle} className="tour-fill block h-full w-full rounded-full bg-[#cdf463]" />
@@ -4875,12 +4944,12 @@ function SiteTour({ onClose }: { onClose: () => void }) {
         {/* Captions */}
         <div className="px-5 pt-4" aria-live="polite">
           <p className="font-display text-xl font-extrabold leading-tight">{t(`tour.s${chapter + 1}t`)}</p>
-          {captions && <p className="mt-1 text-sm leading-relaxed text-white/75">{t(`tour.s${chapter + 1}c`)}</p>}
-          <p className="mt-2 text-xs font-medium text-white/45">{t("tour.soundNote")}</p>
+          {captions && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t(`tour.s${chapter + 1}c`)}</p>}
+          <p className="mt-2 text-xs font-medium text-[var(--dim)]">{t("tour.soundNote")}</p>
         </div>
         {/* Controls */}
         <div className="flex items-center gap-2 px-5 pb-5 pt-3">
-          <button type="button" onClick={() => jump(chapter - 1)} disabled={chapter === 0} aria-label={t("tour.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-35">
+          <button type="button" onClick={() => jump(chapter - 1)} disabled={chapter === 0} aria-label={t("tour.prev")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-35">
             <ChevronLeft className="h-5 w-5 rtl:rotate-180" aria-hidden />
           </button>
           {last && !playing ? (
@@ -4892,7 +4961,7 @@ function SiteTour({ onClose }: { onClose: () => void }) {
               {playing ? <Pause className="h-5 w-5 fill-black" aria-hidden /> : <Play className="ms-0.5 h-5 w-5 fill-black" aria-hidden />} {playing ? t("tour.pause") : t("tour.play")}
             </button>
           )}
-          <button type="button" onClick={() => jump(chapter + 1)} disabled={last} aria-label={t("tour.next")} className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-35">
+          <button type="button" onClick={() => jump(chapter + 1)} disabled={last} aria-label={t("tour.next")} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-35">
             <ChevronRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
           </button>
         </div>
@@ -4926,18 +4995,18 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
     { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, bg: "bg-[#ffb59d]", action: () => go("messages") },
   ];
   return (
-    <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[28px] bg-[#171321] p-4 text-white shadow-[var(--shadow-card)] ring-1 ring-white/10 sm:p-6">
+    <section aria-label={t("fx.title")} className="relative overflow-hidden rounded-[28px] bg-[var(--surface)] p-4 text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-6">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#cdf463] via-[#ff9d87] to-[#e3d7ff]" />
       <div className="relative">
         <Reveal>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest ring-1 ring-white/20">
+              <p className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3 py-1 text-[11px] font-extrabold uppercase tracking-widest ring-1 ring-[var(--border)]">
                 <span className="relative flex h-2 w-2"><span className="absolute h-full w-full animate-ping rounded-full bg-[#cdf463] opacity-70" aria-hidden /><span className="h-2 w-2 rounded-full bg-[#cdf463]" aria-hidden /></span>
                 {t("fx.live")}
               </p>
               <h2 className="font-display mt-2 max-w-md text-[22px] font-black leading-tight tracking-tight sm:text-[28px]">{t("fx.title")}</h2>
-              <p className="mt-1.5 max-w-md text-sm font-medium leading-relaxed text-white/75">{t("fx.sub")}</p>
+              <p className="mt-1.5 max-w-md text-sm font-medium leading-relaxed text-[var(--dim)]">{t("fx.sub")}</p>
             </div>
           </div>
         </Reveal>
@@ -4957,7 +5026,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
             <ul className="mt-4 grid gap-2">
               {found.slice(0, 2).map((o) => (
                 <li key={`f-${o.id}`}>
-                  <button type="button" onClick={() => go("library")} className="flex w-full items-center gap-3 rounded-[20px] bg-white/[0.08] px-4 py-3 text-left ring-1 ring-white/12 backdrop-blur transition-transform active:scale-[0.99]">
+                  <button type="button" onClick={() => go("library")} className="flex w-full items-center gap-3 rounded-[20px] bg-[var(--surface-2)] px-4 py-3 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><TrendingDown className="h-4.5 w-4.5" aria-hidden /></span>
                     <span className="min-w-0 flex-1 truncate text-sm font-bold">{o.name}</span>
                     <span className="shrink-0 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-black text-black">−{fmt(o.pricePaidCents - (o.protectionBestCents ?? o.pricePaidCents))}</span>
@@ -4966,7 +5035,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
               ))}
               {drops.slice(0, 2).map((w) => (
                 <li key={`w-${w.id}`}>
-                  <button type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-3 rounded-[20px] bg-white/[0.08] px-4 py-3 text-left ring-1 ring-white/12 backdrop-blur transition-transform active:scale-[0.99]">
+                  <button type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-3 rounded-[20px] bg-[var(--surface-2)] px-4 py-3 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.99]">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e3d7ff] text-black"><Heart className="h-4.5 w-4.5" aria-hidden /></span>
                     <span className="min-w-0 flex-1 truncate text-sm font-bold">{w.name}</span>
                     <span className="shrink-0 font-display text-base font-black">{fmt(w.currentPriceCents)}</span>
@@ -4976,7 +5045,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
             </ul>
           </Reveal>
         )}
-        <p className="mt-4 text-xs font-medium text-white/50">{t("fx.watching", { n: String(watching.length) })}</p>
+        <p className="mt-4 text-xs font-medium text-[var(--dim)]">{t("fx.watching", { n: String(watching.length) })}</p>
       </div>
     </section>
   );
@@ -5050,7 +5119,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         </div>
       </section>
 
-      {/* Retailer strip: one white band of black brand logos,
+      {/* Retailer strip: one themed band of monochrome brand logos,
           scrolling right → left, directly under the hero. Each logo
           tap searches THAT retailer only — the retailer-specific
           "Compare prices at {name}" prompt for the tapped brand.
@@ -5196,14 +5265,14 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               <IPhoneFrame>
                 <div className="flex min-h-0 flex-1 flex-col items-center px-[6cqw] pt-[7cqw] text-center">
                   <p className="font-display text-[15cqw] font-black leading-none tracking-tight">9:41</p>
-                  <div className="mt-[9cqw] w-full rounded-[5.5cqw] bg-[#f7f3ec] p-[3.8cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.14)]">
+                  <div className="mt-[9cqw] w-full rounded-[5.5cqw] bg-[var(--surface-2)] p-[3.8cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.14)]">
                     <div className="flex items-center gap-[2.2cqw]">
                       <span className="flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] bg-[#cdf463]"><OwlMark size={17} beak="#3d2320" /></span>
-                      <span className="text-[3.5cqw] font-bold uppercase tracking-[0.08em] text-black/45">Owlget</span>
-                      <span className="ms-auto shrink-0 text-[3.5cqw] text-black/45">{t("home.justNow")}</span>
+                      <span className="text-[3.5cqw] font-bold uppercase tracking-[0.08em] text-[var(--dim)]">Owlget</span>
+                      <span className="ms-auto shrink-0 text-[3.5cqw] text-[var(--dim)]">{t("home.justNow")}</span>
                     </div>
                     <p className="mt-[2cqw] text-[4.2cqw] font-bold leading-snug">{t("home.priceDropNotif", { name: t("home.coffee") })}</p>
-                    <p className="mt-[0.6cqw] text-[3.9cqw] text-black/55">{fmt(44900)} · −18%</p>
+                    <p className="mt-[0.6cqw] text-[3.9cqw] text-[var(--dim)]">{fmt(44900)} · −18%</p>
                   </div>
                   {/* The rest of the Owlget notification family, same
                       lock-screen treatment: negotiation reply,
@@ -5213,10 +5282,10 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                     { icon: <ShieldCheck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[#e3d7ff]", text: t("home.notifWarranty"), time: "3h" },
                     { icon: <Truck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[#cdf463]", text: t("home.notifDelivery"), time: "5h" },
                   ].map((n) => (
-                    <div key={n.text} className="mt-[3cqw] flex w-full items-center gap-[2.6cqw] rounded-[5.5cqw] bg-[#f7f3ec]/90 p-[3.2cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.12)]">
+                    <div key={n.text} className="mt-[3cqw] flex w-full items-center gap-[2.6cqw] rounded-[5.5cqw] bg-[var(--surface-2)] p-[3.2cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.12)]">
                       <span className={`flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] text-[#171321] ${n.bg}`}>{n.icon}</span>
-                      <span className="min-w-0 flex-1 text-[3.9cqw] font-bold leading-snug text-black/80">{n.text}</span>
-                      <span className="shrink-0 text-[3.3cqw] text-black/45">{n.time}</span>
+                      <span className="min-w-0 flex-1 text-[3.9cqw] font-bold leading-snug text-[var(--text)]">{n.text}</span>
+                      <span className="shrink-0 text-[3.3cqw] text-[var(--dim)]">{n.time}</span>
                     </div>
                   ))}
                 </div>
@@ -5253,10 +5322,15 @@ type ChatMsg = {
 };
 
 // Marketplace sellers (people, not corporate retailers) are the ones
-// Owlget actually negotiates with — eBay, Kleinanzeigen, Vinted,
-// Facebook Marketplace, Depop, Wallapop, Marktplaats, willhaben and
-// resale shops. Corporate retailers get a price-match ask instead.
-export const MARKETPLACE_RE = /ebay|kleinanzeigen|facebook|vinted|depop|wallapop|marktplaats|willhaben|back\s?market|refurbed|momox|rebuy|shpock/i;
+// Owlget actually negotiates with — and ONLY where the buyer can
+// really chat with the seller: eBay, Kleinanzeigen, Alibaba,
+// AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop,
+// Marktplaats, willhaben and Shpock. Fixed-price shops with no
+// seller chat (Back Market, refurbed), buyback counters with fixed
+// quotes (momox, rebuy) and checkout marketplaces with no haggle
+// chat (Kaufland) were removed — there is nobody to negotiate with
+// there. Corporate retailers get a price-match ask instead.
+export const MARKETPLACE_RE = /ebay|kleinanzeigen|alibaba|aliexpress|facebook|vinted|depop|wallapop|marktplaats|willhaben|shpock/i;
 
 // ------------------------------------------------- Never read the user back
 // Omar's rule: the voice speaks ONLY Owlget's own replies — never the
@@ -5403,7 +5477,7 @@ function BuyApprovalCard({ msg, onBought }: { msg: ChatMsg; onBought: (res: ApiR
         <p className="flex items-center gap-2 font-display text-base font-extrabold"><CheckCircle2 className="h-5 w-5 text-[#7cb518]" aria-hidden /> {t("chat.buyDoneTitle")}</p>
         <p className="mt-1 text-sm leading-relaxed">{t("chat.buyDoneBody", { retailer: res.retailer, total: fmt(res.totalCents), date: fmtDate(res.protectionUntil) })}</p>
         {res.checkoutUrl && (
-          <a href={res.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#171321] px-4 text-sm font-bold text-white transition-transform active:scale-95">
+          <a href={res.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
             {t("chat.buyFinish")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
           </a>
         )}
@@ -5720,14 +5794,14 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   const replyCaption = stripUserEcho(latestReply, youSaid);
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-[#0a0612] text-white" role="dialog" aria-modal="true" aria-label={t("live.title")}>
+    <div className="fixed inset-0 z-[70] flex flex-col bg-[var(--bg)] text-[var(--text)]" role="dialog" aria-modal="true" aria-label={t("live.title")}>
       <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(60% 45% at 50% 38%, rgba(124,92,214,0.28), transparent 70%), radial-gradient(45% 35% at 50% 85%, rgba(205,244,99,0.10), transparent 70%)" }} />
       <div className="relative flex items-center justify-between px-4 pt-4">
-        <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-bold ring-1 ring-white/15">
+        <span className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3.5 py-1.5 text-xs font-bold ring-1 ring-[var(--border)]">
           <span className={`h-2 w-2 rounded-full ${liveState === "muted" ? "bg-[#ff8a9a]" : "bg-[#cdf463] animate-pulse"}`} aria-hidden />
           {stateLabel}
         </span>
-        <span className="flex items-center gap-1.5 text-xs font-bold text-white/60"><OwlMark size={16} beak="#cdf463" /> {t("live.title")}</span>
+        <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]"><OwlMark size={16} beak="#cdf463" /> {t("live.title")}</span>
       </div>
 
       <div className="relative flex flex-1 flex-col items-center justify-center px-6">
@@ -5752,18 +5826,18 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           </button>
         </div>
         <p className="mt-8 text-center font-display text-xl font-extrabold" aria-live="polite">{stateLabel}</p>
-        <p className="mt-1 text-center text-sm text-white/55">{speaking ? t("live.tapInterrupt") : liveState === "listening" ? t("live.justTalk") : ""}</p>
+        <p className="mt-1 text-center text-sm text-[var(--dim)]">{speaking ? t("live.tapInterrupt") : liveState === "listening" ? t("live.justTalk") : ""}</p>
 
         <div className="mt-6 w-full max-w-md space-y-2 text-center" aria-live="polite">
           {(caption || youSaid) && (
-            <p className="rounded-3xl bg-white/8 px-4 py-2.5 text-[15px] leading-relaxed text-white/90 ring-1 ring-white/10">
-              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[#cdf463]">{t("live.you")}</span>
+            <p className="rounded-3xl bg-[var(--surface-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text)] ring-1 ring-[var(--border)]">
+              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[#7cb518]">{t("live.you")}</span>
               {caption || youSaid}
             </p>
           )}
           {replyCaption && liveState !== "listening" && (
-            <p className="rounded-3xl bg-white/8 px-4 py-2.5 text-[15px] leading-relaxed text-white/90 ring-1 ring-white/10">
-              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[#ffb59d]">Owlget</span>
+            <p className="rounded-3xl bg-[var(--surface-2)] px-4 py-2.5 text-[15px] leading-relaxed text-[var(--text)] ring-1 ring-[var(--border)]">
+              <span className="mb-0.5 block text-[10px] font-extrabold uppercase tracking-widest text-[var(--accent)]">Owlget</span>
               {replyCaption.length > 220 ? `${replyCaption.slice(0, 220)}…` : replyCaption}
             </p>
           )}
@@ -5772,14 +5846,14 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
       </div>
 
       <div className="relative flex items-center justify-center gap-5 px-6 pb-safe pt-2" style={{ paddingBottom: "max(1.75rem, env(safe-area-inset-bottom))" }}>
-        <button type="button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? t("live.unmute") : t("live.mute")} className={`flex h-14 w-14 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${muted ? "bg-[#ff8a9a] text-black ring-transparent" : "bg-white/10 text-white ring-white/20"}`}>
+        <button type="button" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? t("live.unmute") : t("live.mute")} className={`flex h-14 w-14 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 ${muted ? "bg-[#ff8a9a] text-black ring-transparent" : "bg-[var(--surface-2)] text-[var(--text)] ring-[var(--border)]"}`}>
           {muted ? <MicOff className="h-6 w-6" aria-hidden /> : <Mic className="h-6 w-6" aria-hidden />}
         </button>
         <button type="button" onClick={endSession} aria-label={t("live.end")} className="flex h-14 min-w-32 items-center justify-center gap-2 rounded-full bg-[#e5484d] px-6 font-display text-base font-extrabold text-white shadow-lg transition-transform active:scale-95">
           <X className="h-5 w-5" aria-hidden /> {t("live.end")}
         </button>
         <span className="flex h-14 w-14 items-center justify-center" aria-hidden>
-          <Captions className="h-6 w-6 text-[#cdf463]" />
+          <Captions className="h-6 w-6 text-[#7cb518]" />
         </span>
       </div>
     </div>
@@ -6011,36 +6085,43 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           ? ownedItems.find((i) => i.name.toLowerCase().includes(wanted) || wanted.includes(i.name.toLowerCase()))
           : undefined;
         if (orderItem) {
-          const { negotiation: pack } = await api.createNegotiation({
-            productName: orderItem.name,
-            retailer: orderItem.retailer ?? "Seller",
-            ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : {}),
-          });
-          queryClient.invalidateQueries();
-          const opener = pack.log.find((l) => l.kind === "draft_opener");
-          push(
-            "assistant",
-            t("chat.ans.negOrder", {
-              name: orderItem.name,
-              retailer: pack.retailer,
-              opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
-            }),
-            opener ? { draft: opener.text, negId: pack.id } : undefined,
-          );
+          // Negotiating works only with a marketplace seller who can
+          // chat back — an owned item bought from a shop has no seller
+          // to haggle with, so say so instead of faking a pack.
+          if (!orderItem.retailer || !MARKETPLACE_RE.test(orderItem.retailer)) {
+            push("assistant", t("chat.ans.negMarketplaceOnly"));
+          } else {
+            const { negotiation: pack } = await api.createNegotiation({
+              productName: orderItem.name,
+              retailer: orderItem.retailer,
+              ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : {}),
+            });
+            queryClient.invalidateQueries();
+            const opener = pack.log.find((l) => l.kind === "draft_opener");
+            push(
+              "assistant",
+              t("chat.ans.negOrder", {
+                name: orderItem.name,
+                retailer: pack.retailer,
+                opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
+              }),
+              opener ? { draft: opener.text, negId: pack.id } : undefined,
+            );
+          }
         } else {
           const { deals } = await api.listDealRequests({ limit: 10 });
-          // Marketplace sellers first — they're the ones who can
-          // actually say yes to an offer. Corporate retailers are the
-          // fallback and get a price-match ask, not a haggle.
+          // Negotiate ONLY where a seller can chat back: a deal counts
+          // as a target only when one of its offers is a seller-chat
+          // marketplace (eBay, Kleinanzeigen, Alibaba, AliExpress,
+          // Vinted, …). Shops and comparison sites never get a pack.
+          const hasMkt = (d: (typeof deals)[number]) => d.offers.some((o) => MARKETPLACE_RE.test(o.retailer));
           const target =
-            deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted) && d.offers.some((o) => MARKETPLACE_RE.test(o.retailer))) ??
-            deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted)) ??
-            deals.find((d) => d.offers.length > 0 && d.offers.some((o) => MARKETPLACE_RE.test(o.retailer))) ??
-            deals.find((d) => d.offers.length > 0);
+            deals.find((d) => d.offers.length > 0 && wanted && d.query.toLowerCase().includes(wanted) && hasMkt(d)) ??
+            deals.find((d) => d.offers.length > 0 && hasMkt(d));
           if (!target) {
-            push("assistant", t("chat.ans.negNone"));
+            push("assistant", deals.length > 0 ? t("chat.ans.negMarketplaceOnly") : t("chat.ans.negNone"));
           } else {
-            const bestOffer = target.offers.find((o) => MARKETPLACE_RE.test(o.retailer)) ?? target.offers[0]!;
+            const bestOffer = target.offers.find((o) => MARKETPLACE_RE.test(o.retailer))!;
             const { negotiation: pack } = await api.createNegotiation({
               productName: target.query,
               retailer: bestOffer.retailer,
@@ -6049,15 +6130,14 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             });
             queryClient.invalidateQueries();
             const opener = pack.log.find((l) => l.kind === "draft_opener");
-            const packText = t("chat.ans.negPack", {
-              retailer: pack.retailer,
-              opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
-              landing: pack.landingLowCents != null && pack.landingHighCents != null ? `${fmt(pack.landingLowCents)} – ${fmt(pack.landingHighCents)}` : "—",
-              best: pack.bestVerifiedCents != null ? fmt(pack.bestVerifiedCents) : "—",
-            });
             push(
               "assistant",
-              MARKETPLACE_RE.test(pack.retailer) ? packText : `${packText} ${t("chat.ans.negCorporate")}`,
+              t("chat.ans.negPack", {
+                retailer: pack.retailer,
+                opening: pack.openingCents != null ? fmt(pack.openingCents) : "—",
+                landing: pack.landingLowCents != null && pack.landingHighCents != null ? `${fmt(pack.landingLowCents)} – ${fmt(pack.landingHighCents)}` : "—",
+                best: pack.bestVerifiedCents != null ? fmt(pack.bestVerifiedCents) : "—",
+              }),
               opener ? { draft: opener.text, negId: pack.id } : undefined,
             );
           }
@@ -6176,13 +6256,13 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
 
       <div ref={listRef} onScroll={(e) => { try { window.sessionStorage.setItem("modo-chat-scroll", String(e.currentTarget.scrollTop)); } catch { /* ignore */ } }} className="mx-auto w-full max-w-3xl flex-1 space-y-3 overflow-y-auto px-4 py-5" aria-live="polite">
         {messages.length <= 1 && (
-          <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)]">
+          <div className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
             <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/20" />
             <div aria-hidden className="pointer-events-none absolute -bottom-14 right-24 h-32 w-32 rounded-full bg-[#ff9d87]/20" />
             <div className="relative">
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><OwlMark size={26} beak="#3d2320" /></span>
               <p className="font-display mt-3 text-2xl font-black leading-tight">{t("chat.title")}</p>
-              <p className="mt-1 text-sm font-medium text-white/80">{t("chat.sub")}</p>
+              <p className="mt-1 text-sm font-medium text-[var(--hero-sub)]">{t("chat.sub")}</p>
               <div className="mt-4 grid grid-cols-2 gap-2" aria-label={t("chat.suggestAria")}>
                 {[
                   { text: t("chat.chip1"), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
@@ -7454,13 +7534,13 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
-      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#171321] via-[#3d2320] to-[#5a342e] p-6 text-white shadow-[0_24px_60px_rgba(0,0,0,0.25)]">
+      <section className="hero-surface relative overflow-hidden rounded-[28px] p-6 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
         <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative">
           <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Crown className="h-6 w-6" aria-hidden /></span>
           <h2 className="font-display mt-3 text-3xl font-black tracking-tight">{t("premium.title")}</h2>
-          <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-white/85">{t("premium.intro")}</p>
+          <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-[var(--hero-sub)]">{t("premium.intro")}</p>
         </div>
       </section>
       <section className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
@@ -8059,7 +8139,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
       <button type="button" onClick={() => go("profile")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("conn.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("conn.back")}
       </button>
-      <div className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-6 text-white shadow-[0_24px_60px_rgba(0,0,0,0.22)]">
+      <div className="hero-surface relative overflow-hidden rounded-[28px] p-6 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
         <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative flex items-center gap-3.5">
@@ -8068,9 +8148,9 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
         </div>
         {d && (
           <div className="relative mt-4 flex flex-wrap gap-2 text-xs font-bold">
-            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statSaved")}: {fmt(d.totalSavedCents)}</span>
-            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statDeals")}: {d.dealCount}</span>
-            <span className="rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/20">{t("prof.statOwned")}: {d.ownedCount}</span>
+            <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statSaved")}: {fmt(d.totalSavedCents)}</span>
+            <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statDeals")}: {d.dealCount}</span>
+            <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statOwned")}: {d.ownedCount}</span>
             {wlQ.data && wlQ.data.count > 0 && <span className="rounded-full bg-[#cdf463] px-3 py-1.5 text-black">{t("premium.count", { n: String(wlQ.data.count) })}</span>}
           </div>
         )}
@@ -8371,10 +8451,10 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
   }
   return (
     <>
-      <section aria-label={t("share.cardBtn")} className="rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)]">
+      <section aria-label={t("share.cardBtn")} className="hero-surface rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
         <p className="owlget-logo font-display flex items-center gap-2 text-xl leading-none"><OwlMark size={22} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-        <p className="font-display mt-4 text-4xl font-black tracking-tight text-[#cdf463]">{savedCents != null ? fmt(savedCents) : "—"}</p>
-        <p className="mt-1 text-sm font-semibold text-white/75">{t("share.cardBody")}</p>
+        <p className="font-display mt-4 text-4xl font-black tracking-tight text-[var(--accent)]">{savedCents != null ? fmt(savedCents) : "—"}</p>
+        <p className="mt-1 text-sm font-semibold text-[var(--hero-sub)]">{t("share.cardBody")}</p>
         <button
           type="button"
           className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#cdf463] px-5 text-sm font-extrabold text-black transition-transform active:scale-95"
@@ -8429,7 +8509,7 @@ function ReferralCard() {
       <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("ref.body")}</p>
       <div className="mt-4 flex flex-wrap gap-2">
         {canShare && (
-          <button type="button" onClick={() => { void navigator.share({ title: "OWLGET.", text }).catch(() => undefined); }} className={`${btnCls} bg-[#171321] text-white`}>
+          <button type="button" onClick={() => { void navigator.share({ title: "OWLGET.", text }).catch(() => undefined); }} className={`${btnCls} bg-[var(--text)] text-[var(--bg)]`}>
             <Share2 className="h-4 w-4" aria-hidden /> {t("ref.cta")}
           </button>
         )}
@@ -8459,24 +8539,24 @@ function ShareSavingsCard({ savedCents, dealCount, ownedCount }: { savedCents: n
   };
   const btnCls = "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-extrabold transition-transform active:scale-95";
   return (
-    <section aria-label={t("share.title")} className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3d2320] to-[#2a1620] p-5 text-white shadow-[var(--shadow-card)] sm:p-6">
+    <section aria-label={t("share.title")} className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)] sm:p-6">
       <div className="flex items-center justify-between gap-3">
         <p className="owlget-logo font-display flex items-center gap-2 text-lg leading-none"><OwlMark size={22} beak="#b8e62e" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-        <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold ring-1 ring-white/20">{t("footer.slogan")}</span>
+        <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 text-xs font-bold ring-1 ring-[var(--border)]">{t("footer.slogan")}</span>
       </div>
-      <p className="mt-5 text-xs font-extrabold uppercase tracking-widest text-white/60">{t("share.title")}</p>
+      <p className="mt-5 text-xs font-extrabold uppercase tracking-widest text-[var(--hero-sub)]">{t("share.title")}</p>
       <p className="font-display mt-1 text-[42px] font-black leading-none tabular-nums">{fmt(savedCents)}</p>
-      <p className="mt-2 text-sm font-medium text-white/75">{t("share.sub", { deals: String(dealCount), owned: String(ownedCount) })}</p>
+      <p className="mt-2 text-sm font-medium text-[var(--hero-sub)]">{t("share.sub", { deals: String(dealCount), owned: String(ownedCount) })}</p>
       <div className="mt-5 flex flex-wrap gap-2">
         {canShare && (
           <button type="button" onClick={share} className={`${btnCls} bg-[#cdf463] text-black shadow-lg`}>
             <Share2 className="h-4 w-4" aria-hidden /> {t("share.cta")}
           </button>
         )}
-        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp — ${t("share.cta")}`} className={`${btnCls} bg-white/10 text-white ring-1 ring-white/25`}>
+        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp — ${t("share.cta")}`} className={`${btnCls} bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]`}>
           <WhatsAppIcon className="h-5 w-5" /> WhatsApp
         </a>
-        <button type="button" onClick={copy} className={`${btnCls} bg-white/10 text-white ring-1 ring-white/25`}>
+        <button type="button" onClick={copy} className={`${btnCls} bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]`}>
           {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />} {copied ? t("share.copied") : t("share.copy")}
         </button>
       </div>
@@ -8860,19 +8940,19 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 // Info-page copy lives in the i18n dictionary (info.<page>.title /
 // info.<page>.body, paragraphs separated by newlines) so every page is
 // translated in all 9 languages with no AI quota.
-const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; icon: ReactNode }> = {
+const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; brand?: boolean; icon: ReactNode }> = {
   features: { gradient: "bg-gradient-to-br from-[#ffb59d] to-[#e3d7ff]", darkText: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  about: { gradient: "bg-gradient-to-br from-[#3d2320] to-[#5a342e]", icon: <OwlMark size={26} beak="#cdf463" /> },
+  about: { gradient: "", brand: true, icon: <OwlMark size={26} beak="#cdf463" /> },
   careers: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <Users className="h-6 w-6" aria-hidden /> },
   contact: { gradient: "bg-gradient-to-br from-[#ff9d87] to-[#ff9d87]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
   help: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <LifeBuoy className="h-6 w-6" aria-hidden /> },
   trust: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
   privacy: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#cdf463]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
   terms: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#ffb59d]", darkText: true, icon: <ListChecks className="h-6 w-6" aria-hidden /> },
-  app: { gradient: "bg-gradient-to-br from-[#171321] to-[#3d2320]", icon: <Download className="h-6 w-6" aria-hidden /> },
+  app: { gradient: "", brand: true, icon: <Download className="h-6 w-6" aria-hidden /> },
   affiliate: { gradient: "bg-gradient-to-br from-[#f5b04c] to-[#ff9d87]", darkText: true, icon: <HandCoins className="h-6 w-6" aria-hidden /> },
   imprint: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#e3d7ff]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
-  deploy: { gradient: "bg-gradient-to-br from-[#171321] to-[#2a1620]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  deploy: { gradient: "", brand: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
   status: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <ClipboardCheck className="h-6 w-6" aria-hidden /> },
 };
 
@@ -8947,11 +9027,11 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
-      <div className={`relative overflow-hidden rounded-[28px] ${art.gradient} ${art.darkText ? "text-[#171321]" : "text-white"} p-6 shadow-[0_24px_60px_rgba(0,0,0,0.22)]`}>
+      <div className={`relative overflow-hidden rounded-[28px] ${art.brand ? "hero-surface" : art.gradient} ${art.brand ? "text-[var(--hero-text)]" : art.darkText ? "text-[#171321]" : "text-white"} p-6 shadow-[var(--shadow-card)]`}>
         <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/15" />
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative flex items-center gap-3.5">
-          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${art.darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{art.icon}</span>
+          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${art.brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : art.darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{art.icon}</span>
           <h2 className="font-display text-[26px] font-black tracking-tight">{title}</h2>
         </div>
       </div>
@@ -9125,8 +9205,6 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
         <span className={`${rowLabel} shrink-0`}>{t("show.listedOn")}</span>
         <span className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5">
           <img src={ebayLogo} alt="eBay" className="h-3.5 w-auto max-w-[44px] shrink-0 object-contain" loading="lazy" />
-          <img src={kleinanzeigenLogo} alt="Kleinanzeigen" className="h-3.5 w-auto max-w-[64px] shrink-0 object-contain" loading="lazy" />
-          <img src={vintedLogo} alt="Vinted" className="h-3.5 w-auto max-w-[44px] shrink-0 object-contain" loading="lazy" />
         </span>
       </div>
       <div className="mt-2 flex items-center gap-4 text-[12px] font-bold">
@@ -9154,19 +9232,26 @@ export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
 // brand-palette gradient, a big display headline, a clean UI
 // showcase panel of the section's own screen, tappable action chips and —
 // on the personal sections — a live "Ask Owlget" text box that hands
-// the typed request straight to the chat. Fixed brand colours (like
-// the home hero), so it looks identical in dark and light mode, and
-// the entrance reuses the site's one .hero-in fade-rise sequence.
+// the typed request straight to the chat. The vivid colour banners
+// are fixed brand colours in both themes; the neutral brown-plum
+// banners (Shop, Messages) pass tone="brand" instead and wear the
+// themed hero surface, flipping with dark/light like the home hero.
+// The entrance reuses the site's one .hero-in fade-rise sequence.
 export const HERO_PASTELS = ["#cdf463", "#e3d7ff", "#ffb59d", "#fdeeda", "#e3d7ff", "#ffb59d"];
 
 function SectionHero({
-  badge, title, sub, gradient, darkText = false, icon, panel, ask, chips, children,
+  badge, title, sub, gradient, darkText = false, tone, icon, panel, ask, chips, children,
 }: {
   badge: string;
   title: string;
   sub: string;
   gradient: string;
   darkText?: boolean;
+  // "brand": the banner wears the themed hero surface (deep
+  // brown-plum in dark mode, warm tan in light mode) with hero text
+  // tokens, exactly like the homepage hero — for the sections whose
+  // banner is a neutral brand band rather than a vivid colour.
+  tone?: "brand";
   icon: ReactNode;
   panel?: UiPanelKind;
   ask?: (text: string) => void;
@@ -9176,10 +9261,11 @@ function SectionHero({
   useLang();
   const [text, setText] = useState("");
   const askId = `hero-ask-${badge.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
-  const ink = darkText ? "text-[#171321]" : "text-white";
-  const subInk = darkText ? "text-[#171321]/70" : "text-white/85";
+  const brand = tone === "brand";
+  const ink = brand ? "text-[var(--hero-text)]" : darkText ? "text-[#171321]" : "text-white";
+  const subInk = brand ? "text-[var(--hero-sub)]" : darkText ? "text-[#171321]/70" : "text-white/85";
   return (
-    <section className={`relative overflow-hidden rounded-[22px] ${gradient} ${ink} shadow-[0_14px_36px_rgba(0,0,0,0.18)]`}>
+    <section className={`relative overflow-hidden rounded-[22px] ${brand ? "hero-surface" : gradient} ${ink} shadow-[0_14px_36px_rgba(0,0,0,0.18)]`}>
       <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-white/15" />
       <div aria-hidden className="pointer-events-none absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-black/10" />
       <span aria-hidden className="pointer-events-none absolute -bottom-7 right-2 opacity-[0.09]"><OwlMark size={72} beak="#cdf463" /></span>
@@ -9187,9 +9273,9 @@ function SectionHero({
         <div className={`grid items-start gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
           <div className="min-w-0">
             <div className="flex items-start gap-2.5">
-              <span className={`hero-in flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
+              <span className={`hero-in flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
               <div className="min-w-0">
-                <p className={`hero-in inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest ${darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
+                <p className={`hero-in inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
                 <h2 className="hero-in font-display mt-1.5 text-[19px] font-black leading-tight tracking-tight sm:text-[22px]" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
                 <p className={`hero-in mt-0.5 line-clamp-2 max-w-lg text-[13px] font-medium leading-snug ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
               </div>
@@ -9210,7 +9296,7 @@ function SectionHero({
                   onChange={(e) => setText(e.target.value)}
                   autoComplete="off"
                 />
-                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full bg-[#171321] text-white shadow-md transition-transform active:scale-95 disabled:opacity-40">
+                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full shadow-md transition-transform active:scale-95 disabled:opacity-40 ${brand ? "bg-[var(--hero-text)] text-[var(--hero-bg)]" : "bg-[#171321] text-white"}`}>
                   <Send className="h-4.5 w-4.5" aria-hidden />
                 </button>
               </form>
@@ -9218,7 +9304,7 @@ function SectionHero({
             {chips && chips.length > 0 && (
               <div className="hero-in mt-2.5 flex flex-wrap gap-1.5" style={{ "--hero-delay": "410ms" } as CSSProperties}>
                 {chips.map((c) => (
-                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold shadow-sm transition-transform active:scale-95 ${darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
+                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold shadow-sm transition-transform active:scale-95 ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
                     {c.icon} {c.label}
                   </button>
                 ))}
@@ -9371,6 +9457,71 @@ const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
   { name: "eBay", src: ebayLogo, match: /ebay/ },
   { name: "Zalando", src: zalandoLogo, match: /zalando/ },
   { name: "IKEA", src: ikeaMonoLogo, match: /ikea/ },
+  // Every shop in the server's per-country search lists (COUNTRY_
+  // DOMAINS) carries its exact brand logo too — digitec, bol, Fnac,
+  // Allegro, Currys, Best Buy, noon and the rest are real comparison
+  // sources for non-German markets, never bare text. (Media Expert
+  // sits before the generic "expert" entry below so the Polish
+  // retailer's own logo wins over the German expert chain's.)
+  { name: "digitec", src: digitecLogo, match: /digitec/ },
+  { name: "microspot.ch", src: microspotLogo, match: /microspot/ },
+  { name: "bol.com", src: bolLogo, match: /\bbol\b/ },
+  { name: "wehkamp", src: wehkampLogo, match: /wehkamp/ },
+  { name: "Fnac", src: fnacLogo, match: /fnac/ },
+  { name: "Darty", src: dartyLogo, match: /darty/ },
+  { name: "Cdiscount", src: cdiscountLogo, match: /cdiscount/ },
+  { name: "Boulanger", src: boulangerLogo, match: /boulanger/ },
+  { name: "LDLC", src: ldlcLogo, match: /ldlc/ },
+  { name: "PcComponentes", src: pccomponentesLogo, match: /pccomponentes/ },
+  { name: "El Corte Inglés", src: elcorteinglesLogo, match: /corte\s?ingl/ },
+  { name: "MediaWorld", src: mediaworldLogo, match: /media\s?world/ },
+  { name: "Unieuro", src: unieuroLogo, match: /unieuro/ },
+  { name: "Monclick", src: monclickLogo, match: /monclick/ },
+  { name: "Allegro", src: allegroLogo, match: /allegro/ },
+  { name: "Media Expert", src: mediaexpertLogo, match: /media\s?expert/ },
+  { name: "x-kom", src: xkomLogo, match: /x-kom|xkom/ },
+  { name: "RTV Euro AGD", src: euroagdLogo, match: /rtv|euro\.com/ },
+  { name: "Currys", src: currysLogo, match: /currys/ },
+  { name: "Argos", src: argosLogo, match: /argos/ },
+  { name: "John Lewis", src: johnlewisLogo, match: /john\s?lewis/ },
+  { name: "Harvey Norman", src: harveynormanLogo, match: /harvey\s?norman/ },
+  { name: "Best Buy", src: bestbuyLogo, match: /best\s?buy/ },
+  { name: "Walmart", src: walmartLogo, match: /walmart/ },
+  { name: "Target", src: targetLogo, match: /target/ },
+  { name: "Hepsiburada", src: hepsiburadaLogo, match: /hepsiburada/ },
+  { name: "Trendyol", src: trendyolLogo, match: /trendyol/ },
+  { name: "Teknosa", src: teknosaLogo, match: /teknosa/ },
+  { name: "noon", src: noonLogo, match: /noon/ },
+  { name: "Sharaf DG", src: sharafdgLogo, match: /sharaf/ },
+  { name: "Carrefour", src: carrefourLogo, match: /carrefour/ },
+  { name: "eXtra", src: extraLogo, match: /^extra$/ },
+  { name: "Jarir", src: jarirLogo, match: /jarir/ },
+  { name: "Jumia", src: jumiaLogo, match: /jumia/ },
+  { name: "Shpock", src: shpockLogo, match: /shpock/ },
+  { name: "Back Market", src: backmarketLogo, match: /back\s?market/ },
+  { name: "refurbed", src: refurbedLogo, match: /refurbed/ },
+  // Every comparison site the deal search can return (the server's
+  // canonical RETAILER_DOMAINS list) carries its exact brand logo —
+  // a price from one of these sites is never shown as bare text.
+  { name: "idealo", src: idealoLogo, match: /idealo/ },
+  { name: "Geizhals", src: geizhalsLogo, match: /geizhals/ },
+  { name: "Galaxus", src: galaxusLogo, match: /galaxus/ },
+  { name: "Kaufland", src: kauflandLogo, match: /kaufland/ },
+  { name: "Alternate", src: alternateLogo, match: /alternate/ },
+  { name: "Cyberport", src: cyberportLogo, match: /cyberport/ },
+  { name: "Sony Store", src: sonyLogo, match: /sony/ },
+  { name: "Coolblue", src: coolblueLogo, match: /coolblue/ },
+  { name: "notebooksbilliger.de", src: notebooksbilligerLogo, match: /notebooksbilliger/ },
+  { name: "expert", src: expertLogo, match: /\bexpert\b/ },
+  { name: "EURONICS", src: euronicsLogo, match: /euronics/ },
+  { name: "CHECK24", src: check24Logo, match: /check24/ },
+  { name: "billiger.de", src: billigerLogo, match: /billiger/ },
+  { name: "Conrad", src: conradLogo, match: /conrad/ },
+  { name: "reichelt", src: reicheltLogo, match: /reichelt/ },
+  { name: "Mindfactory", src: mindfactoryLogo, match: /mindfactory/ },
+  { name: "Caseking", src: casekingLogo, match: /caseking/ },
+  { name: "Alibaba", src: alibabaLogo, match: /alibaba/ },
+  { name: "AliExpress", src: aliexpressLogo, match: /aliexpress/ },
   { name: "Kleinanzeigen", src: kleinanzeigenLogo, match: /kleinanzeigen/ },
   { name: "Vinted", src: vintedLogo, match: /vinted/ },
   { name: "Facebook Marketplace", src: facebookLogo, match: /facebook|marketplace/ },
@@ -9456,18 +9607,18 @@ function RetailerLogo({ name }: { name: string | null | undefined }) {
 function PreviewChatRow({ title, product, platform, discCls }: { title: string; product: string; platform: string; discCls: string }) {
   const logo = companyLogo(platform);
   return (
-    <div className="flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 ring-1 ring-dashed ring-white/15">
+    <div className="flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 ring-1 ring-dashed ring-[var(--border)]">
       <span className="relative shrink-0">
         <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${discCls}`}>{title.charAt(0).toUpperCase()}</span>
         {logo && <LogoBadge logo={logo} />}
-        <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#9a8fa3] ring-2 ring-[#1d1220]" aria-hidden />
+        <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#9a8fa3] ring-2 ring-[var(--bg)]" aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-bold">{title}</span>
         <span className="block truncate text-xs text-[var(--dim)]">{product}</span>
         {logo && <span className="mt-1 block"><CompanyChipLogo logo={logo} /></span>}
       </span>
-      <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[var(--dim)] ring-1 ring-white/10">{t("msg.previewTag")}</span>
+      <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-black uppercase tracking-wide text-[var(--dim)] ring-1 ring-[var(--border)]">{t("msg.previewTag")}</span>
     </div>
   );
 }
@@ -9553,7 +9704,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   // gone — the worlds are plain labelled pills above the list, so
   // the hub reads as a normal, calm inbox.
   const railPill = (id: typeof rail, label: string, badge = 0) => (
-    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black shadow-[0_8px_20px_rgba(205,244,99,0.3)]" : "bg-white/[0.06] text-[var(--text)] ring-1 ring-white/10 hover:bg-white/[0.12]"}`}>
+    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black shadow-[0_8px_20px_rgba(205,244,99,0.3)]" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
       {label}
       {badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff7a59] px-1 text-[10px] font-black text-black">{badge}</span>}
     </button>
@@ -9579,13 +9730,13 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
     // keep the plain person/channel avatar — no invented logos.
     const rowChips = sellerChips.length > 0 ? sellerChips : sellerLogo ? [sellerLogo.name] : [];
     return (
-      <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
+      <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-[var(--surface-2)]"}`}>
         <span className="relative shrink-0">
           <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
             {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
           </span>
           {sellerLogo && <LogoBadge logo={sellerLogo} />}
-          <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1220] ${th.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
+          <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[var(--bg)] ${th.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-sm ${unread ? "font-black" : "font-bold"}`}>{th.title}</span>
@@ -9607,12 +9758,12 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const sectionLabel = (text: string, color: string, count: number) => (
     <h4 className="mt-6 flex min-w-0 items-center gap-2 px-1 text-[11px] font-black uppercase tracking-[0.14em] text-[var(--dim)]">
       <span className={`h-2 w-2 shrink-0 rounded-full ${color}`} aria-hidden /> <span className="min-w-0 flex-1 truncate">{text}</span>
-      {count > 0 && <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black tabular-nums text-[var(--text)] ring-1 ring-white/10">{count}</span>}
+      {count > 0 && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-black tabular-nums text-[var(--text)] ring-1 ring-[var(--border)]">{count}</span>}
     </h4>
   );
 
   return (
-    <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[24px] p-2.5 shadow-[0_22px_56px_rgba(10,4,24,0.42)] ring-1 ring-white/10 sm:p-3">
+    <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[24px] p-2.5 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-3">
     <div className="grid min-w-0 items-start gap-3 lg:h-[760px] lg:max-h-[calc(100vh-120px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:items-stretch">
       <aside className={`${sel ? "hidden lg:block" : ""} msg-glass msg-scroll min-w-0 overflow-x-hidden rounded-[26px] p-4 lg:h-full lg:overflow-y-auto`} aria-label={t("msg.title")}>
         <div className="flex min-w-0 items-center gap-2.5 px-1">
@@ -9667,18 +9818,18 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
             // the platform — the logo still has to show in the list).
             const negLogo = companyLogo(n.retailer) ?? companyLogoFromUrl(n.productUrl);
             return (
-              <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer} · ${dealTitle(n.productName)}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-white/[0.06]"}`}>
+              <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer} · ${dealTitle(n.productName)}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-[var(--surface-2)]"}`}>
                 <span className="relative shrink-0">
                   <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
                   {negLogo && <LogoBadge logo={negLogo} />}
-                  <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
+                  <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[var(--bg)]" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold">{n.retailer} · {dealTitle(n.productName)}</span>
                   {negLogo && <span className="mt-1 block"><CompanyChipLogo logo={negLogo} /></span>}
                   <span className={`mt-0.5 block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
                 </span>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-white/10 text-[var(--dim)] ring-1 ring-white/10"}`}>{n.status}</span>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{n.status}</span>
               </button>
             );
           })}
@@ -9703,7 +9854,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
 
         {showPreview && <p className="mt-4 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("msg.previewNote")}</p>}
 
-        <form className="mt-5 grid gap-2 rounded-[20px] bg-white/[0.04] p-3 ring-1 ring-white/10" onSubmit={(e) => { e.preventDefault(); if (roomTitle.trim()) create.mutate(); }}>
+        <form className="mt-5 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 ring-1 ring-[var(--border)]" onSubmit={(e) => { e.preventDefault(); if (roomTitle.trim()) create.mutate(); }}>
           <span className="text-sm font-bold text-[var(--text)]">{t("msg.newChannel")}</span>
           <div className="flex flex-wrap gap-2">
             <label className="sr-only" htmlFor="hub-room-title">{t("hub.roomTitle")}</label>
@@ -9772,7 +9923,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
             <span className="relative shrink-0">
               <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
               {nLogo && <LogoBadge logo={nLogo} />}
-              <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[#1d1220]" aria-hidden />
+              <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[var(--bg)]" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
               <h3 className="font-display truncate text-xl font-extrabold text-[var(--text)]">{n.retailer} — {dealTitle(n.productName)}</h3>
@@ -9784,7 +9935,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
           <p className="rounded-2xl bg-[#fde68a]/40 px-3 py-2 text-sm text-[var(--text)]">{t("hub.externalNote")}</p>
           <div className="grid gap-1.5" aria-live="polite">
             {n.log.map((l, i) => (
-              <div key={i} className={`msg-in max-w-[88%] rounded-[22px] px-4 py-2.5 text-sm leading-relaxed shadow-sm sm:max-w-[80%] ${l.who === "seller" ? "rounded-es-md bg-white/[0.07] text-[var(--text)] ring-1 ring-white/10" : "msg-bubble-me ms-auto rounded-ee-md text-white"}`}>
+              <div key={i} className={`msg-in max-w-[88%] rounded-[22px] px-4 py-2.5 text-sm leading-relaxed shadow-sm sm:max-w-[80%] ${l.who === "seller" ? "rounded-es-md bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]" : "msg-bubble-me ms-auto rounded-ee-md text-white"}`}>
                 <p>{l.text}</p>
                 {l.priceCents != null && <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-black text-black"><Tag className="h-3.5 w-3.5" aria-hidden /> {fmt(l.priceCents)}</p>}
               </div>
@@ -9794,7 +9945,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
             <div className="rounded-[20px] bg-[#cdf463]/25 p-3.5">
               <p className="flex flex-wrap items-center gap-2 font-display text-base font-extrabold text-[var(--text)]">
                 <Sparkles className="h-4 w-4" aria-hidden /> {t("msg.autoCounter")}
-                {counter.cents != null && <span className="rounded-full bg-[#171321] px-2.5 py-0.5 text-xs font-extrabold text-white">{fmt(counter.cents)}</span>}
+                {counter.cents != null && <span className="rounded-full bg-[var(--text)] px-2.5 py-0.5 text-xs font-extrabold text-[var(--bg)]">{fmt(counter.cents)}</span>}
               </p>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--text)]">{counter.text}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
@@ -9807,7 +9958,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
             </div>
           )}
           {sendNote && <p className="rounded-2xl bg-[#cdf463]/25 px-3 py-2 text-sm text-[var(--text)]" role="status"><span className="font-bold">{t("chat.negApproved")}</span> {sendNote}</p>}
-          <form className="grid gap-2 rounded-[20px] bg-white/[0.04] p-3 ring-1 ring-white/10" onSubmit={(e) => { e.preventDefault(); if (replyText.trim().length >= 2) logReply.mutate(); }}>
+          <form className="grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 ring-1 ring-[var(--border)]" onSubmit={(e) => { e.preventDefault(); if (replyText.trim().length >= 2) logReply.mutate(); }}>
             <label className="text-sm font-bold text-[var(--text)]" htmlFor={`neg-reply-${negId}`}>{t("msg.logReply")}</label>
             <textarea id={`neg-reply-${negId}`} {...FIELDS.logSellerReply.text} rows={2} className={`${inputCls} w-full`} placeholder={t("neg.logReplyPh")} value={replyText} onChange={(e) => setReplyText(e.target.value)} />
             <div className="flex flex-wrap items-center gap-2">
@@ -9896,9 +10047,9 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
           : new Date(m.at).toLocaleDateString(localeOf(getLang()), { day: "numeric", month: "long" });
         messageRows.push(
           <div key={`day-${day}`} className="my-2 flex items-center gap-3" aria-hidden>
-            <span className="h-px flex-1 bg-white/10" />
-            <span className="rounded-full bg-white/[0.06] px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[var(--dim)] ring-1 ring-white/10">{dayLabel}</span>
-            <span className="h-px flex-1 bg-white/10" />
+            <span className="h-px flex-1 bg-[var(--border)]" />
+            <span className="rounded-full bg-[var(--surface-2)] px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[var(--dim)] ring-1 ring-[var(--border)]">{dayLabel}</span>
+            <span className="h-px flex-1 bg-[var(--border)]" />
           </div>,
         );
       }
@@ -9924,10 +10075,10 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
                 {new Date(m.at).toLocaleTimeString(localeOf(getLang()), { hour: "2-digit", minute: "2-digit" })}
               </p>
             )}
-            <div className={`rounded-[22px] px-4 py-2.5 text-sm leading-relaxed ${m.who === "me" ? "msg-bubble-me rounded-ee-md text-white" : "rounded-es-md bg-white/[0.07] text-[var(--text)] shadow-sm ring-1 ring-white/10 backdrop-blur"}`}>
+            <div className={`rounded-[22px] px-4 py-2.5 text-sm leading-relaxed ${m.who === "me" ? "msg-bubble-me rounded-ee-md text-white" : "rounded-es-md bg-[var(--surface-2)] text-[var(--text)] shadow-sm ring-1 ring-[var(--border)] backdrop-blur"}`}>
               <p>{m.text}</p>
               {m.offerCents != null && (
-                <div className={`mt-2 flex min-w-44 items-center gap-3 rounded-2xl px-3 py-2.5 ring-1 ${m.who === "me" ? "bg-black/25 ring-white/25" : "bg-black/25 ring-white/10"}`}>
+                <div className={`mt-2 flex min-w-44 items-center gap-3 rounded-2xl px-3 py-2.5 ring-1 ${m.who === "me" ? "bg-black/25 ring-white/25" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
                   <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-sm ${offerCls}`}><Tag className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[10px] font-black uppercase tracking-[0.12em] opacity-75">{t(`hub.kindLabel.${m.offerKind ?? "offer"}`)}</span>
@@ -9938,16 +10089,16 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1">
               {m.reactions.map((r) => (
-                <button key={r.emoji} type="button" onClick={() => react.mutate({ messageId: m.id, emoji: r.emoji })} aria-pressed={r.mine} aria-label={`${t("msg.react")}: ${r.emoji}`} className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-xs font-bold shadow-sm transition-transform active:scale-95 ${r.mine ? "bg-[#cdf463] text-black ring-1 ring-black/20" : "bg-white/[0.07] text-[var(--text)] ring-1 ring-white/10"}`}>
+                <button key={r.emoji} type="button" onClick={() => react.mutate({ messageId: m.id, emoji: r.emoji })} aria-pressed={r.mine} aria-label={`${t("msg.react")}: ${r.emoji}`} className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 text-xs font-bold shadow-sm transition-transform active:scale-95 ${r.mine ? "bg-[#cdf463] text-black ring-1 ring-black/20" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
                   <span aria-hidden>{r.emoji}</span> {r.count}
                 </button>
               ))}
-              <button type="button" onClick={() => setOpenReactId(openReactId === m.id ? null : m.id)} aria-expanded={openReactId === m.id} aria-label={t("msg.react")} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.07] text-[var(--dim)] ring-1 ring-white/10 transition-transform active:scale-95">
+              <button type="button" onClick={() => setOpenReactId(openReactId === m.id ? null : m.id)} aria-expanded={openReactId === m.id} aria-label={t("msg.react")} className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
                 <Smile className="h-4 w-4" aria-hidden />
               </button>
             </div>
             {openReactId === m.id && (
-              <div className="mt-1 flex gap-1 rounded-full bg-[#2b1e35] p-1 shadow-xl ring-1 ring-white/15" role="group" aria-label={t("msg.react")}>
+              <div className="mt-1 flex gap-1 rounded-full bg-[var(--surface)] p-1 shadow-xl ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.react")}>
                 {["👍", "❤️", "🔥", "👏", "👀"].map((emoji) => (
                   <button key={emoji} type="button" onClick={() => { react.mutate({ messageId: m.id, emoji }); setOpenReactId(null); }} aria-label={`${t("msg.react")}: ${emoji}`} className="flex h-9 w-9 items-center justify-center rounded-full text-lg transition-transform hover:scale-110 active:scale-95">
                     <span aria-hidden>{emoji}</span>
@@ -9962,14 +10113,14 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
   }
   return (
     <section className="msg-glass flex h-full min-w-0 flex-col overflow-hidden rounded-[26px]">
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-white/10 bg-white/[0.03] px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border)] bg-[var(--surface-2)] px-4 py-3.5 sm:px-5">
         <button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("hub.back")}</button>
         <span className="relative shrink-0">
           <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
             {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
           </span>
           {threadLogo && <LogoBadge logo={threadLogo} />}
-          <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[#1d1332] ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
+          <span className={`absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[var(--bg)] ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="font-display truncate text-lg font-extrabold leading-tight text-[var(--text)]">{thread?.title ?? ""}</h3>
@@ -9986,9 +10137,9 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       <div className="px-4 pt-3 sm:px-5">
       {flags.isSuccess && <p role="status" className="text-sm text-[var(--dim)]">{t("hub.reported")}</p>}
       {thread?.productName && (
-        <p className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#cdf463]/20 via-white/[0.04] to-[#ff7a59]/15 px-3.5 py-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-white/10">
-          <Tag className="h-4 w-4 shrink-0 text-[#cdf463]" aria-hidden /> <span className="min-w-0 flex-1 truncate">{dealTitle(thread.productName)}</span>
-          {thread && <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ring-1 ring-white/15">{t(`hub.kind.${thread.kind}`)}</span>}
+        <p className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#cdf463]/20 via-[var(--surface-2)] to-[#ff7a59]/15 px-3.5 py-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]">
+          <Tag className="h-4 w-4 shrink-0 text-[#7cb518]" aria-hidden /> <span className="min-w-0 flex-1 truncate">{dealTitle(thread.productName)}</span>
+          {thread && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ring-1 ring-[var(--border)]">{t(`hub.kind.${thread.kind}`)}</span>}
         </p>
       )}
       </div>
@@ -9997,12 +10148,12 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         {(msgs.data?.messages ?? []).length === 0 && <p className="py-8 text-center text-sm text-[var(--dim)]">{t("msg.emptyRoom")}</p>}
       </div>
       {blocked && <p role="alert" className="mx-4 mt-3 text-sm font-bold text-[var(--danger)] sm:mx-5">{t("hub.blocked")}</p>}
-      <div className="m-3 mt-3 grid gap-2.5 rounded-[24px] bg-[#1d1220]/85 p-3 shadow-[0_18px_40px_rgba(4,2,10,0.45)] ring-1 ring-white/[0.12] backdrop-blur sm:m-4 sm:mt-3">
+      <div className="msg-dock m-3 mt-3 grid gap-2.5 rounded-[24px] p-3 sm:m-4 sm:mt-3">
         {thread?.kind === "seller" && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("msg.logAs")}</span>
             <div className="flex rounded-full bg-[var(--surface)] p-0.5 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
-              <button type="button" aria-pressed={!asBuyer} onClick={() => setAsBuyer(false)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${!asBuyer ? "bg-[#171321] text-white" : "text-[var(--dim)]"}`}>{t("msg.logMine")}</button>
+              <button type="button" aria-pressed={!asBuyer} onClick={() => setAsBuyer(false)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${!asBuyer ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--dim)]"}`}>{t("msg.logMine")}</button>
               <button type="button" aria-pressed={asBuyer} onClick={() => setAsBuyer(true)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${asBuyer ? "bg-[#ff7a59] text-black" : "text-[var(--dim)]"}`}>{t("msg.logBuyer")}</button>
             </div>
             <span className="text-xs text-[var(--dim)]">{t("msg.logBuyerHint")}</span>
@@ -10024,12 +10175,12 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         )}
         <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !blocked) send.mutate({ text: text.trim() }); }}>
           <label className="sr-only" htmlFor="hub-compose">{t("hub.typePh")}</label>
-          <textarea id="hub-compose" {...FIELDS.sendThreadMessage.text} rows={2} className={`${inputCls} w-full rounded-[18px] bg-white/[0.05] shadow-none ring-1 ring-white/10`} placeholder={t("hub.typePh")} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked} />
+          <textarea id="hub-compose" {...FIELDS.sendThreadMessage.text} rows={2} className={`${inputCls} w-full rounded-[18px] bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.typePh")} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked} />
           <div className="flex flex-wrap items-center gap-1.5">
             <label className="sr-only" htmlFor="hub-amount">{t("hub.offerPh")}</label>
-            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 rounded-full bg-white/[0.05] shadow-none ring-1 ring-white/10`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
-            <button type="button" className="min-h-9 rounded-full bg-white/[0.07] px-3.5 text-[13px] font-bold text-white ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.makeOffer"), offerKind: "offer" })}>{t("hub.makeOffer")}</button>
-            <button type="button" className="min-h-9 rounded-full bg-white/[0.07] px-3.5 text-[13px] font-bold text-white ring-1 ring-white/15 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.counter"), offerKind: "counter" })}>{t("hub.counter")}</button>
+            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 rounded-full bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
+            <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.makeOffer"), offerKind: "offer" })}>{t("hub.makeOffer")}</button>
+            <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.counter"), offerKind: "counter" })}>{t("hub.counter")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[#cdf463] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.accept"), offerKind: "accept" })}>{t("hub.accept")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[#ff9d87] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.decline"), offerKind: "decline" })}>{t("hub.decline")}</button>
             <button type="submit" aria-label={t("hub.send")} className="msg-send-glow ms-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 disabled:opacity-40" disabled={blocked || !text.trim() || send.isPending}><Send className="h-5 w-5" aria-hidden /></button>
@@ -10055,6 +10206,7 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
         title={t("feat.compare.t")}
         sub={t("feat.compare.c")}
         gradient="bg-gradient-to-br from-[#3d2320] via-[#472335] to-[#5a342e]"
+        tone="brand"
         icon={<Tag className="h-6 w-6" aria-hidden />}
         panel="hunt"
       />
@@ -10079,6 +10231,7 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
         title={t("msg.heroT")}
         sub={t("msg.heroS")}
         gradient="bg-gradient-to-br from-[#2b1e35] via-[#3d2320] to-[#5a342e]"
+        tone="brand"
         icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
         panel="negotiate"
       />
@@ -10087,31 +10240,49 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
   );
 }
 
-// ---------------------------------------------------------- Sell everywhere
-// The seller hub: list one thing on every marketplace at once, keep
-// every buyer conversation in Messages, and see views, messages,
-// sales, revenue and conversion for ALL platforms in one place.
+// ---------------------------------------------------------- Sell on eBay
+// The seller hub: list on eBay — the one marketplace with a working
+// API connection — keep every buyer conversation in Messages, and
+// see views, messages, sales, revenue and conversion in one place.
 // Honest by design: no marketplace account is connected until its
 // real connect flow says so (see ConnectedAccounts) — until then the
 // numbers are entered/imported by the user, and Owlget never invents
 // a view, a sale or a cent of revenue.
+// Sell runs on eBay ONLY: it is the one marketplace with a working
+// API connection in Owlget (the owner's own eBay developer app +
+// OAuth — see ConnectedAccounts). Kleinanzeigen, Vinted, Facebook
+// Marketplace, Depop, Wallapop, Marktplaats and willhaben publish no
+// public seller API, so there was nothing real to connect them to —
+// they were removed as sell platforms instead of pretending. "Other"
+// went earlier for the same reason (no site to open, no API).
 const SELL_PLATFORMS = [
   { id: "ebay", name: "eBay", home: "https://www.ebay.de" },
-  { id: "kleinanzeigen", name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de" },
-  { id: "facebook", name: "Facebook Marketplace", home: "https://www.facebook.com/marketplace" },
-  { id: "vinted", name: "Vinted", home: "https://www.vinted.de" },
-  { id: "depop", name: "Depop", home: "https://www.depop.com" },
-  { id: "wallapop", name: "Wallapop", home: "https://es.wallapop.com" },
-  { id: "marktplaats", name: "Marktplaats", home: "https://www.marktplaats.nl" },
-  { id: "willhaben", name: "willhaben", home: "https://www.willhaben.at" },
-  { id: "other", name: "Other", home: "" },
 ] as const;
 type SellPlatformId = (typeof SELL_PLATFORMS)[number]["id"];
 type Listing = ApiResponse<typeof api, "listListings">["listings"][number];
 type ListingChannel = Listing["channels"][number];
 
+// Listings created before the cleanup can still sit on the removed
+// platforms: their rows keep the platform's name and its "Open"
+// link so nothing already tracked breaks — they just can't be
+// picked for new listings any more.
+const LEGACY_SELL_PLATFORMS: Record<string, { name: string; home: string }> = {
+  kleinanzeigen: { name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de" },
+  facebook: { name: "Facebook Marketplace", home: "https://www.facebook.com/marketplace" },
+  vinted: { name: "Vinted", home: "https://www.vinted.de" },
+  depop: { name: "Depop", home: "https://www.depop.com" },
+  wallapop: { name: "Wallapop", home: "https://es.wallapop.com" },
+  marktplaats: { name: "Marktplaats", home: "https://www.marktplaats.nl" },
+  willhaben: { name: "willhaben", home: "https://www.willhaben.at" },
+};
+
 function platformName(id: string): string {
-  return SELL_PLATFORMS.find((p) => p.id === id)?.name ?? id;
+  if (id === "other") return "Other";
+  return SELL_PLATFORMS.find((p) => p.id === id)?.name ?? LEGACY_SELL_PLATFORMS[id]?.name ?? id;
+}
+
+function platformHome(id: string): string | undefined {
+  return SELL_PLATFORMS.find((p) => p.id === id)?.home ?? LEGACY_SELL_PLATFORMS[id]?.home;
 }
 
 function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
@@ -10124,7 +10295,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
   const [ownedPick, setOwnedPick] = useState("");
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
-  const [platforms, setPlatforms] = useState<SellPlatformId[]>(["ebay", "kleinanzeigen"]);
+  const [platforms, setPlatforms] = useState<SellPlatformId[]>(["ebay"]);
   const [formErr, setFormErr] = useState<string | null>(null);
   const create = useMutation({
     mutationFn: async () => {
@@ -10153,7 +10324,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
     return (
       <div className="grid gap-4">
         <button type="button" className={btnGhost} onClick={() => setSelThread(null)}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("sell.back")}</button>
-        <div className="msg-shell rounded-[24px] p-2.5 shadow-[0_22px_56px_rgba(10,4,24,0.42)] ring-1 ring-white/10 sm:p-3">
+        <div className="msg-shell rounded-[24px] p-2.5 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-3">
           <HubRoom threadId={selThread} onBack={() => setSelThread(null)} />
         </div>
       </div>
@@ -10233,7 +10404,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
                 {SELL_PLATFORMS.map((p) => {
                   const on = platforms.includes(p.id);
                   return (
-                    <button key={p.id} type="button" aria-pressed={on} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`min-h-10 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${on ? "bg-[#171321] text-white" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+                    <button key={p.id} type="button" aria-pressed={on} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`min-h-10 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${on ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
                       {p.name}
                     </button>
                   );
@@ -10346,7 +10517,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
     }),
     onSuccess: () => { setSaved(true); queryClient.invalidateQueries({ queryKey: ["listings"] }); },
   });
-  const home = SELL_PLATFORMS.find((p) => p.id === channel.platform)?.home;
+  const home = platformHome(channel.platform);
   const numField = (label: string, value: string, set: (v: string) => void, id: string) => (
     <span className="flex items-center gap-1.5">
       <label htmlFor={id} className="text-xs font-bold text-[var(--dim)]">{label}</label>
@@ -10360,7 +10531,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
         <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status === "listed" ? "bg-[#cdf463] text-black" : status === "sold" ? "bg-[#7cb518] text-white" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{t(`sell.chanStatus.${status}`)}</span>
         <span className="ms-auto flex items-center gap-2">
           {home && <a href={home} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] ring-1 ring-[var(--border)]">{t("sell.openPlatform")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden /></a>}
-          {url.trim() && <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-full bg-[#171321] px-3 text-xs font-bold text-white">{t("sell.viewListing")}</a>}
+          {url.trim() && <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-full bg-[var(--text)] px-3 text-xs font-bold text-[var(--bg)]">{t("sell.viewListing")}</a>}
         </span>
       </div>
       <div className="mt-2.5 flex flex-wrap items-end gap-2">
@@ -10377,7 +10548,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
         {numField(t("sell.statViews"), views, setViews, `chan-views-${channel.id}`)}
         {numField(t("sell.watchers"), watchers, setWatchers, `chan-watchers-${channel.id}`)}
         {numField(t("sell.inquiries"), inquiries, setInquiries, `chan-inq-${channel.id}`)}
-        <button type="button" className="ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#171321] px-4 text-[13px] font-bold text-white transition-transform active:scale-95 disabled:opacity-50" disabled={save.isPending} onClick={() => save.mutate()}>
+        <button type="button" className="ms-auto inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--text)] px-4 text-[13px] font-bold text-[var(--bg)] transition-transform active:scale-95 disabled:opacity-50" disabled={save.isPending} onClick={() => save.mutate()}>
           {saved && !save.isPending ? <><Check className="h-4 w-4" aria-hidden /> {t("sell.saved")}</> : t("sell.saveChannel")}
         </button>
       </div>
@@ -10426,7 +10597,6 @@ function ConnectedAccounts() {
     onError: (e) => setNote(e instanceof Error ? e.message : t("common.error")),
   });
   const ebay = data.data?.accounts.find((a) => a.platform === "ebay");
-  const others = (data.data?.accounts ?? []).filter((a) => a.platform !== "ebay");
   const stateChip = (state: string) => state === "connected"
     ? <span className="rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold text-black">{t("conn.state.connected")}</span>
     : state === "ready"
@@ -10478,15 +10648,11 @@ function ConnectedAccounts() {
         )}
       </div>
 
-      <div className="mt-3 grid gap-2">
-        {others.map((a) => (
-          <div key={a.platform} className="flex flex-wrap items-center gap-2 rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
-            <span className="font-display text-sm font-extrabold text-[var(--text)]">{platformName(a.platform)}</span>
-            <span className="min-w-0 flex-1 text-xs text-[var(--dim)]">{a.state === "partner_gated" ? t("conn.partnerBody") : t("conn.noApiBody")}</span>
-            {stateChip(a.state)}
-          </div>
-        ))}
-      </div>
+      {/* The other marketplaces publish no public seller API, so
+          there is nothing real to connect — they were removed as
+          sell platforms entirely (see SELL_PLATFORMS). One honest
+          line replaces the old board of dead-end rows. */}
+      <p className="mt-3 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("conn.manualNote")}</p>
     </section>
   );
 }
@@ -10688,14 +10854,14 @@ function RoadmapView() {
   };
   return (
     <div className="grid gap-4">
-      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#171321] to-[#3d2320] p-5 text-white shadow-[var(--shadow-card)]">
+      <section className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
         <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
         <div className="relative">
         <h3 className="font-display text-xl font-extrabold">{t("road.title")}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-white/75">{t("road.intro")}</p>
-        <p className="mt-3 font-display text-lg font-black text-[#cdf463]">{t("road.math")}</p>
-        <p className="mt-1 text-sm text-white/75">{t("road.progress", { done: String(checked.size), total: String(total) })}</p>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={checked.size} aria-valuemin={0} aria-valuemax={total}><div className="h-full rounded-full bg-[#cdf463]" style={{ width: `${total ? (checked.size / total) * 100 : 0}%` }} /></div>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--hero-sub)]">{t("road.intro")}</p>
+        <p className="mt-3 font-display text-lg font-black text-[var(--accent)]">{t("road.math")}</p>
+        <p className="mt-1 text-sm text-[var(--hero-sub)]">{t("road.progress", { done: String(checked.size), total: String(total) })}</p>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--header-chip)]" role="progressbar" aria-valuenow={checked.size} aria-valuemin={0} aria-valuemax={total}><div className="h-full rounded-full bg-[#cdf463]" style={{ width: `${total ? (checked.size / total) * 100 : 0}%` }} /></div>
         </div>
       </section>
       {ROADMAP.map((ph, pi) => (
@@ -10827,6 +10993,11 @@ export function App() {
   const theme = profile.theme;
   useEffect(() => {
     try { window.localStorage.setItem("modo-theme", theme); } catch { /* private mode */ }
+    // Mirror the theme onto <html> as well as the app root div:
+    // portalled surfaces (the site-tour dialog) render outside the
+    // app div, and they must inherit the same theme tokens instead of
+    // falling back to the :root (dark) defaults.
+    try { document.documentElement.dataset.theme = theme; } catch { /* no document */ }
   }, [theme]);
 
   function persistProfile(next: Profile) {
@@ -11138,9 +11309,12 @@ export function App() {
       </main>
       )}
 
+      {/* The footer follows the theme tokens on EVERY tab, home
+          included — it used to force a dark-plum palette inline on
+          the home tab only, so the bottom of the homepage stayed
+          dark in light mode while the rest of the page flipped. */}
       {tab !== "chat" && (
       <footer
-        style={tab === "home" ? ({ "--footer-bg": "#171321", "--footer-text": "#ffffff", "--footer-dim": "rgba(255,255,255,0.72)", "--border": "rgba(255,255,255,0.16)", "--header-chip": "rgba(255,255,255,0.08)" } as CSSProperties) : undefined}
         className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12"
       >
         <Reveal>
