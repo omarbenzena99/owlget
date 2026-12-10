@@ -68,6 +68,12 @@ export const ownedItems = pgTable("owned_items", {
   repairGuide: text("repair_guide"),
   spareParts: text("spare_parts"),
   serialNumber: text("serial_number"),
+  // Product identifiers from the retailer's / manufacturer's own
+  // data (JSON-LD gtin/mpn/model on the product page, or the receipt):
+  // shown on the passport when they exist, honestly empty otherwise.
+  modelNumber: text("model_number"),
+  ean: text("ean"),
+  mpn: text("mpn"),
   notes: text("notes"),
   dealRequestId: integer("deal_request_id"),
   // Price protection: watching / drop_found / claimed / refund_received

@@ -76,6 +76,12 @@ const offerSchema = z.object({
   // it (model name included) — the buy flow shows and files THIS,
   // never the bare search query. Optional: older reports parse.
   title: z.string().nullable().optional(),
+  // Product identifiers parsed from the source page's own structured
+  // data (JSON-LD model/mpn/gtin) — filed onto the passport at buy
+  // time. Optional: older reports parse, pages without them stay null.
+  modelNumber: z.string().nullable().optional(),
+  ean: z.string().nullable().optional(),
+  mpn: z.string().nullable().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -140,6 +146,10 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // labelled search page for the exact product, or drop the link —
   // never show a dead or wrong-page link as a product link.
   offers = offers.map((o) => sanitizeOfferLink(o, row.query));
+  // Title hygiene on read: comparison-site SEO titles saved before
+  // the cleanup existed are cut back to the product name here too
+  // (display-level only — stored rows are not rewritten).
+  offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
   // at €2,808). Those offers are purged here so they never render —
@@ -147,6 +157,16 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // this function. purgeImplausiblePrices rewrites the stored rows.
   const sanity = sanitizePriceOffers(row.query, offers);
   offers = sanity.offers;
+  // A scanned/pasted link leads its report on every read too (the
+  // price sort above would otherwise bury the exact page the user
+  // pointed at under a cheaper comparison offer).
+  if (row.inputUrl) {
+    const idx = offers.findIndex((o) => o.url === row.inputUrl);
+    if (idx > 0) {
+      const [lead] = offers.splice(idx, 1);
+      if (lead) offers.unshift(lead);
+    }
+  }
   return {
     id: row.id,
     query: row.query,
@@ -242,7 +262,7 @@ const SRV: Record<UiLang, Record<string, string>> = {
     "neg.sendManual": "Approved and logged. This seller isn't reachable through a connected API, so paste the message in the seller's own chat — Owlget tracks the reply and counters here in Messages.",
     "receipt.notFound": "No product with a price could be found in that text — paste the full order confirmation or receipt and try again.",
     "receipt.filed": "Filed in your library with price protection on — the passport fills in as Owlget learns more.",
-    "test.noKey": "No key saved yet — add your free key first, then test.", "test.geminiOk": "Connected — Gemini answered. Chat, scanning, summaries and Owlget's natural voice will use this one free key — no billing account needed.", "test.geminiBad": "Google rejected this key. Check you copied the whole key from Google AI Studio. No billing is needed for the Gemini free tier — skip any billing prompt.", "test.geminiErr": "Gemini didn't answer just now (error {status}). Your key is saved — try the test again in a minute.", "test.chirpOk": "Connected — this Google Cloud key works. Note: Chirp is NOT part of Owlget's voice — spoken replies use only the locked chain Cartesia → ElevenLabs → Gemini, so this key is never used for speech.", "test.chirpBad": "Google rejected this Chirp key. This upgrade needs billing enabled and the Cloud Text-to-Speech API enabled, with the key restricted to that API only. You can skip Chirp entirely — Owlget's voice already works free through Gemini.", "test.chirpErr": "Google Text-to-Speech didn't answer just now (error {status}). Your key is saved — try again in a minute, or just use the free Gemini voice.", "test.groqOk": "Connected — Groq answered. Voice typing will use Whisper, and Groq backs up the chat brain.", "test.groqBad": "Groq rejected this key. Check you copied the whole key from the Groq console (it starts with gsk_).", "test.groqErr": "Groq didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.tavilyOk": "Connected — Tavily answered. Deal searches and price checks will use live Tavily results.", "test.tavilyBad": "Tavily rejected this key. Check you copied the whole key from your Tavily dashboard.", "test.tavilyErr": "Tavily didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.network": "Couldn't reach the provider at all — this looks like a network problem, not your key. Try again in a minute.",
+    "test.noKey": "No key saved yet — add your free key first, then test.", "test.geminiOk": "Connected — Gemini answered. Chat, scanning, summaries and Owlget's natural voice will use this one free key — no billing account needed.", "test.geminiBad": "Google rejected this key. Check you copied the whole key from Google AI Studio. No billing is needed for the Gemini free tier — skip any billing prompt.", "test.geminiErr": "Gemini didn't answer just now (error {status}). Your key is saved — try the test again in a minute.", "test.chirpOk": "Connected — this Google Cloud key works. Note: Chirp is NOT part of Owlget's voice — spoken replies use only the locked chain Cartesia → ElevenLabs → Gemini, so this key is never used for speech.", "test.chirpBad": "Google rejected this Chirp key. This upgrade needs billing enabled and the Cloud Text-to-Speech API enabled, with the key restricted to that API only. You can skip Chirp entirely — Owlget's voice already works free through Gemini.", "test.chirpErr": "Google Text-to-Speech didn't answer just now (error {status}). Your key is saved — try again in a minute, or just use the free Gemini voice.", "test.groqOk": "Connected — Groq answered. Voice typing will use Whisper, and Groq backs up the chat brain.", "test.groqBad": "Groq rejected this key. Check you copied the whole key from the Groq console (it starts with gsk_).", "test.groqErr": "Groq didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.tavilyOk": "Connected — Tavily answered. Deal searches and price checks will use live Tavily results.", "test.tavilyKeyless": "Good news: deal searches keep working in Tavily's keyless mode meanwhile — save a valid key for full results.", "test.tavilyBad": "Tavily rejected this key. Check you copied the whole key from your Tavily dashboard.", "test.tavilyErr": "Tavily didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.network": "Couldn't reach the provider at all — this looks like a network problem, not your key. Try again in a minute.",
     "scan.notPhoto": "That file isn't a photo Owlget can read — please use a JPG or PNG image.", "scan.noGemini": "Photo scanning needs the free Gemini connection. Add your free Gemini key in Profile → AI connections, then scan again — or just type the details in.", "scan.noGeminiNote": "Gemini is not connected yet.", "scan.unclear": "Gemini couldn't read that photo clearly. Try a closer, well-lit photo, or type the details in.", "scan.failed": "Gemini couldn't read that photo just now. Please try again in a moment, or type the details in.",
   },
   de: {
@@ -253,7 +273,7 @@ const SRV: Record<UiLang, Record<string, string>> = {
     "neg.sendManual": "Genehmigt und protokolliert. Dieser Verkäufer ist über keine verbundene API erreichbar — fügen Sie die Nachricht daher in den eigenen Chat des Verkäufers ein; Owlget verfolgt Antwort und Gegenangebote hier in Nachrichten.",
     "receipt.notFound": "In diesem Text wurde kein Produkt mit Preis gefunden — fügen Sie die vollständige Bestellbestätigung oder den Beleg ein und versuchen Sie es erneut.",
     "receipt.filed": "In Ihrer Bibliothek abgelegt, Preisschutz ist an — der Pass füllt sich, sobald Owlget mehr erfährt.",
-    "test.noKey": "Noch kein Schlüssel gespeichert — füge zuerst deinen kostenlosen Schlüssel hinzu und teste dann.", "test.geminiOk": "Verbunden — Gemini hat geantwortet. Chat, Scannen, Zusammenfassungen und Owlgets natürliche Stimme nutzen diesen einen kostenlosen Schlüssel — kein Abrechnungskonto nötig.", "test.geminiBad": "Google hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus Google AI Studio kopiert hast. Für die kostenlose Gemini-Stufe ist keine Abrechnung nötig — überspringe jede Abrechnungsaufforderung.", "test.geminiErr": "Gemini hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche den Test in einer Minute erneut.", "test.chirpOk": "Verbunden — dieser Google-Cloud-Schlüssel funktioniert. Hinweis: Chirp ist NICHT Teil von Owlgets Stimme — gesprochene Antworten nutzen nur die gesperrte Kette Cartesia → ElevenLabs → Gemini, dieser Schlüssel wird nie für Sprache verwendet.", "test.chirpBad": "Google hat diesen Chirp-Schlüssel abgelehnt. Dieses Upgrade braucht aktivierte Abrechnung und die aktivierte Cloud Text-to-Speech API, mit dem Schlüssel nur auf diese API beschränkt. Du kannst Chirp ganz überspringen — Owlgets Stimme funktioniert bereits kostenlos über Gemini.", "test.chirpErr": "Google Text-to-Speech hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut oder nutze einfach die kostenlose Gemini-Stimme.", "test.groqOk": "Verbunden — Groq hat geantwortet. Die Spracheingabe nutzt Whisper, und Groq sichert das Chat-Gehirn ab.", "test.groqBad": "Groq hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus der Groq-Konsole kopiert hast (er beginnt mit gsk_).", "test.groqErr": "Groq hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.tavilyOk": "Verbunden — Tavily hat geantwortet. Angebotssuchen und Preisprüfungen nutzen Live-Ergebnisse von Tavily.", "test.tavilyBad": "Tavily hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus deinem Tavily-Dashboard kopiert hast.", "test.tavilyErr": "Tavily hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.network": "Der Anbieter war gar nicht erreichbar — das sieht nach einem Netzwerkproblem aus, nicht nach deinem Schlüssel. Versuche es in einer Minute erneut.",
+    "test.noKey": "Noch kein Schlüssel gespeichert — füge zuerst deinen kostenlosen Schlüssel hinzu und teste dann.", "test.geminiOk": "Verbunden — Gemini hat geantwortet. Chat, Scannen, Zusammenfassungen und Owlgets natürliche Stimme nutzen diesen einen kostenlosen Schlüssel — kein Abrechnungskonto nötig.", "test.geminiBad": "Google hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus Google AI Studio kopiert hast. Für die kostenlose Gemini-Stufe ist keine Abrechnung nötig — überspringe jede Abrechnungsaufforderung.", "test.geminiErr": "Gemini hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche den Test in einer Minute erneut.", "test.chirpOk": "Verbunden — dieser Google-Cloud-Schlüssel funktioniert. Hinweis: Chirp ist NICHT Teil von Owlgets Stimme — gesprochene Antworten nutzen nur die gesperrte Kette Cartesia → ElevenLabs → Gemini, dieser Schlüssel wird nie für Sprache verwendet.", "test.chirpBad": "Google hat diesen Chirp-Schlüssel abgelehnt. Dieses Upgrade braucht aktivierte Abrechnung und die aktivierte Cloud Text-to-Speech API, mit dem Schlüssel nur auf diese API beschränkt. Du kannst Chirp ganz überspringen — Owlgets Stimme funktioniert bereits kostenlos über Gemini.", "test.chirpErr": "Google Text-to-Speech hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut oder nutze einfach die kostenlose Gemini-Stimme.", "test.groqOk": "Verbunden — Groq hat geantwortet. Die Spracheingabe nutzt Whisper, und Groq sichert das Chat-Gehirn ab.", "test.groqBad": "Groq hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus der Groq-Konsole kopiert hast (er beginnt mit gsk_).", "test.groqErr": "Groq hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.tavilyOk": "Verbunden — Tavily hat geantwortet. Angebotssuchen und Preisprüfungen nutzen Live-Ergebnisse von Tavily.", "test.tavilyKeyless": "Gute Nachricht: Angebotssuchen laufen derweil in Tavilys Keyless-Modus weiter — speichern Sie einen gültigen Schlüssel für volle Ergebnisse.", "test.tavilyBad": "Tavily hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus deinem Tavily-Dashboard kopiert hast.", "test.tavilyErr": "Tavily hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.network": "Der Anbieter war gar nicht erreichbar — das sieht nach einem Netzwerkproblem aus, nicht nach deinem Schlüssel. Versuche es in einer Minute erneut.",
     "scan.notPhoto": "Diese Datei ist kein Foto, das Owlget lesen kann — bitte verwende ein JPG- oder PNG-Bild.", "scan.noGemini": "Das Foto-Scannen braucht die kostenlose Gemini-Verbindung. Füge deinen kostenlosen Gemini-Schlüssel unter Profil → KI-Verbindungen hinzu und scanne erneut — oder tippe die Details einfach ein.", "scan.noGeminiNote": "Gemini ist noch nicht verbunden.", "scan.unclear": "Gemini konnte dieses Foto nicht klar lesen. Versuche ein näheres, gut beleuchtetes Foto oder tippe die Details ein.", "scan.failed": "Gemini konnte dieses Foto gerade nicht lesen. Bitte versuche es gleich erneut oder tippe die Details ein.",
   },
   es: {
@@ -316,6 +336,9 @@ function parseEuroPrices(text: string): number[] {
     /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
+    // Structured-data prices carry no currency symbol: JSON-LD
+    // `"price": 212.00` / `"price": "1.299,00"` on a product page.
+    /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
   ];
   for (const re of patterns) {
     let m: RegExpExecArray | null;
@@ -337,6 +360,7 @@ function parseEuroPricesCtx(text: string): { cents: number; bad: boolean }[] {
     /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
+    /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
   ];
   for (const re of patterns) {
     let m: RegExpExecArray | null;
@@ -446,7 +470,27 @@ function retailerFromUrl(url: string | null): string {
 // the exact product, labelled urlKind "search", or dropped entirely.
 // =====================================================================
 const NON_PRODUCT_URL =
-  /\/(content|themen|themen-specials|magazin|ratgeber|blog|news|category|kategorie|categorie)\/|\/liste\/|productcategory|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware/i;
+  /\/(content|themen|themen-specials|magazin|ratgeber|blogs?|news|category|kategorie|categorie|marken|brands?)\/|\/liste\/|\/list\/|productcategory|\/producttype\/|\/toplist\/|\/top-liste\/|bestseller|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware/i;
+
+// Comparison-site page titles are SEO strings, not product names
+// ("Apple AirPods Pro 2 ab 176,99 € (Dezember 2026) | Vergleiche 12
+// Angebote auf idealo.de", "… ab € 310,31 (2027) | Preisvergleich
+// Geizhals"). An offer's title is what Buy shows and what the
+// passport is filed under, so for aggregator hosts the title is cut
+// back to the product name itself: everything from the "ab <price>"
+// marker or the "|" separator onward is the site's chrome, dropped.
+function cleanOfferTitle(title: string, url: string | null): string {
+  let t = title.replace(/\s+/g, " ").trim();
+  let host = "";
+  try { host = url ? new URL(url).hostname.toLowerCase() : ""; } catch { host = ""; }
+  if (/(idealo|geizhals|billiger|check24|preisvergleich)/.test(host)) {
+    t = t
+      .replace(/\s+ab\s+(?:€|EUR)?\s*[\d.,]+.*$/i, "")
+      .replace(/\s*\|\s*.*$/, "")
+      .trim();
+  }
+  return t.slice(0, 200);
+}
 
 function isCategoryOrSearchUrl(raw: string): boolean {
   let u: URL;
@@ -1794,16 +1838,121 @@ async function geminiTts(
 type EvidenceItem = { title: string; source: string; url: string | null; text: string };
 const evidenceCache = new Map<string, { at: number; items: EvidenceItem[]; sources: string[] }>();
 
-async function tavilySearchOnce(ctx: Ctx, key: string, query: string, maxResults: number, domains?: string[]): Promise<EvidenceItem[]> {
-  const res = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: key, query, search_depth: "basic", max_results: maxResults, include_answer: false, ...(domains && domains.length > 0 ? { include_domains: domains } : {}) }),
+// ---------------------------------------------------------------------
+// Tavily transport — Bearer auth, keyless fallback, honest errors.
+//
+// ROOT CAUSE of the live "No concrete euro price" failure: every
+// Tavily call sent the key as `api_key` in the JSON body. Tavily
+// rejects that form now — the key must travel in the
+// `Authorization: Bearer` header — so EVERY call failed, every caller
+// swallowed the error, evidence came back empty, and the verdict fell
+// back to the default source list. Now:
+//   • the key goes in the Bearer header, never the body;
+//   • when the keyed call fails on auth/quota (401/403/429) — or no
+//     key is saved at all — the same call retries in Tavily's keyless
+//     mode (`X-Tavily-Access-Mode: keyless`), so a dead key or a
+//     burned internal usage counter can never silently zero a search;
+//   • failures are RECORDED (settings `search_provider_status`,
+//     surfaced by getAiConnections in Admin) instead of swallowed.
+// ---------------------------------------------------------------------
+let tavilyKeyRejected = false;
+
+async function recordSearchProviderError(ctx: Ctx, message: string | null): Promise<void> {
+  try {
+    await setSettingValue(
+      ctx,
+      "search_provider_status",
+      message ? JSON.stringify({ at: new Date().toISOString(), message: message.slice(0, 300) }) : "",
+    );
+  } catch { /* status recording is best-effort */ }
+}
+
+async function readSearchProviderNote(ctx: Ctx): Promise<string | null> {
+  try {
+    const raw = await getSettingValue(ctx, "search_provider_status");
+    if (!raw) return null;
+    const p = JSON.parse(raw) as { message?: unknown };
+    return typeof p.message === "string" && p.message ? p.message : null;
+  } catch {
+    return null;
+  }
+}
+
+async function tavilyPost(
+  ctx: Ctx,
+  key: string | null,
+  path: "/search" | "/extract",
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const attempt = async (mode: "keyed" | "keyless"): Promise<{ status: number; data: Record<string, unknown> | null }> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    // Keyless mode is a reduced tier: advanced search depth is a
+    // keyed-plan feature, so the keyless retry asks for basic depth.
+    const sendBody = mode === "keyless" && path === "/search" ? { ...body, search_depth: "basic" } : body;
+    try {
+      const res = await fetch(`https://api.tavily.com${path}`, {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...(mode === "keyed" && key
+            ? { Authorization: `Bearer ${key}` }
+            : { "X-Tavily-Access-Mode": "keyless" }),
+        },
+        body: JSON.stringify(sendBody),
+      });
+      if (!res.ok) return { status: res.status, data: null };
+      return { status: res.status, data: (await res.json()) as Record<string, unknown> };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  if (key && !tavilyKeyRejected) {
+    const r = await attempt("keyed");
+    if (r.data) {
+      await bumpAiUsage(ctx, { searches: 1 });
+      await recordSearchProviderError(ctx, null);
+      return r.data;
+    }
+    // 401/403 = bad key, 429 = rate limit, 432 = Tavily's plan-quota
+    // error ("usage limit exceeded"). All four mean the KEY cannot
+    // serve this call — remember it for this process, record it for
+    // Admin, and fall through to keyless instead of failing.
+    if (r.status === 401 || r.status === 403 || r.status === 429 || r.status === 432) {
+      tavilyKeyRejected = true;
+      await recordSearchProviderError(
+        ctx,
+        `Tavily rejected the saved key (HTTP ${r.status}) — searches are running in Tavily keyless mode until a valid key is saved.`,
+      );
+    } else {
+      await recordSearchProviderError(ctx, `Tavily request failed (HTTP ${r.status}).`);
+      throw new Error(`Tavily request failed (${r.status}).`);
+    }
+  }
+  const k = await attempt("keyless");
+  if (k.data) {
+    await bumpAiUsage(ctx, { searches: 1 });
+    if (!tavilyKeyRejected) await recordSearchProviderError(ctx, null);
+    return k.data;
+  }
+  await recordSearchProviderError(
+    ctx,
+    `Tavily is unreachable right now (HTTP ${k.status})${key ? " and the saved key was rejected too" : ""} — deal searches are running on direct retailer-page checks only.`,
+  );
+  throw new Error(`Tavily request failed (${k.status}).`);
+}
+
+async function tavilySearchOnce(ctx: Ctx, key: string | null, query: string, maxResults: number, domains?: string[]): Promise<EvidenceItem[]> {
+  const data = await tavilyPost(ctx, key, "/search", {
+    query,
+    search_depth: "basic",
+    max_results: maxResults,
+    include_answer: false,
+    ...(domains && domains.length > 0 ? { include_domains: domains } : {}),
   });
-  if (!res.ok) throw new Error(`Tavily search failed (${res.status}).`);
-  const data = (await res.json()) as { results?: { title?: string; url?: string; content?: string }[] };
-  await bumpAiUsage(ctx, { searches: 1 });
-  return (data.results ?? []).map((r) => ({
+  const results = (data.results as { title?: string; url?: string; content?: string }[] | undefined) ?? [];
+  return results.map((r) => ({
     title: r.title ?? "Result",
     source: r.url ? retailerFromUrl(r.url) : "tavily",
     url: r.url ?? null,
@@ -1811,26 +1960,231 @@ async function tavilySearchOnce(ctx: Ctx, key: string, query: string, maxResults
   }));
 }
 
-async function tavilyExtract(ctx: Ctx, key: string, urls: string[]): Promise<EvidenceItem[]> {
+async function tavilyExtract(ctx: Ctx, key: string | null, urls: string[]): Promise<EvidenceItem[]> {
   if (urls.length === 0) return [];
   try {
-    const res = await fetch("https://api.tavily.com/extract", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_key: key, urls, extract_depth: "basic", format: "text" }),
+    const data = await tavilyPost(ctx, key, "/extract", { urls, extract_depth: "basic", format: "text" });
+    const results = (data.results as { url?: string; raw_content?: string }[] | undefined) ?? [];
+    return results.filter((r) => r.raw_content).map((r) => {
+      // Tavily's text format usually opens with the page's own
+      // heading; use its first substantial line as the title instead
+      // of a placeholder (the merge in gatherEvidence also protects
+      // real search titles for the same URL).
+      const firstLine = (r.raw_content ?? "")
+        .split("\n")
+        .map((l) => l.replace(/^#+\s*/, "").trim())
+        .find((l) => l.length >= 10 && l.length <= 200 && /[A-Za-zÄÖÜäöü]/.test(l));
+      return {
+        title: firstLine ?? "Product page",
+        source: retailerFromUrl(r.url ?? null),
+        url: r.url ?? null,
+        text: (r.raw_content ?? "").slice(0, 5000),
+      };
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { results?: { url?: string; raw_content?: string }[] };
-    await bumpAiUsage(ctx, { searches: 1 });
-    return (data.results ?? []).filter((r) => r.raw_content).map((r) => ({
-      title: "Product page",
-      source: retailerFromUrl(r.url ?? null),
-      url: r.url ?? null,
-      text: (r.raw_content ?? "").slice(0, 5000),
-    }));
   } catch {
     return [];
   }
+}
+
+// ---------------------------------------------------------------------
+// Direct retailer-page fetch — the fallback that needs no search
+// provider at all. Parses the page's own structured data (JSON-LD
+// Product offers, og:price meta) plus its rendered text, so an exact
+// product link (Scan link) or a price-less search result still yields
+// that retailer's real price and delivery when the page carries them.
+// Nothing is invented: a page without a parseable price yields text
+// only, and the normal price gates downstream decide.
+// ---------------------------------------------------------------------
+const BROWSER_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+
+function jsonLdProduct(html: string): { name: string | null; priceCents: number | null; model: string | null; mpn: string | null; ean: string | null } {
+  let name: string | null = null;
+  let priceCents: number | null = null;
+  let model: string | null = null;
+  let mpn: string | null = null;
+  let ean: string | null = null;
+  const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : typeof v === "number" ? String(v) : null);
+  const blocks = html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) ?? [];
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    const o = v as Record<string, unknown>;
+    const t = typeof o["@type"] === "string" ? (o["@type"] as string) : "";
+    if (/product/i.test(t)) {
+      if (typeof o.name === "string" && !name) name = o.name;
+      // Identifiers exactly as the retailer/manufacturer published
+      // them: model, mpn, gtin13/gtin (the EAN) — sku is a retailer
+      // article number, used only as the model fallback.
+      if (!model) model = str(o.model);
+      if (!mpn) mpn = str(o.mpn);
+      if (!ean) ean = str(o.gtin13) ?? str(o.gtin) ?? str(o.gtin14) ?? str(o.ean);
+      if (!model) model = str(o.sku);
+      const offers = o.offers as Record<string, unknown> | Record<string, unknown>[] | undefined;
+      const off = Array.isArray(offers) ? offers[0] : offers;
+      const p = off?.price ?? off?.lowPrice;
+      if (priceCents == null && (typeof p === "number" || typeof p === "string")) {
+        const n = Number(String(p).replace(/\s/g, "").replace(",", "."));
+        if (Number.isFinite(n) && n >= 5 && n <= 20000) priceCents = Math.round(n * 100);
+      }
+    }
+    for (const val of Object.values(o)) walk(val);
+  };
+  for (const b of blocks) {
+    const inner = b.replace(/<script[^>]*>/i, "").replace(/<\/script>/i, "");
+    try { walk(JSON.parse(inner)); } catch { /* malformed JSON-LD */ }
+    if (name && priceCents != null) break;
+  }
+  return { name, priceCents, model, mpn, ean };
+}
+
+// Product identifiers printed on a product page (structured data or
+// spec tables): EAN/GTIN is a 13-digit code, MPN and model are the
+// manufacturer's own codes. Parsed deterministically; absent stays
+// null — identifiers are never guessed from the product name.
+function parseIdentifiers(text: string): { modelNumber: string | null; ean: string | null; mpn: string | null } {
+  const t = text ?? "";
+  // An unlabelled 13-digit run is only accepted as an EAN when it
+  // passes the EAN-13 checksum — a random article/phone number must
+  // never be filed as the product's EAN.
+  const eanChecksumOk = (digits: string): boolean => {
+    let sum = 0;
+    for (let i = 0; i < 12; i++) sum += Number(digits[i]) * (i % 2 === 0 ? 1 : 3);
+    return (10 - (sum % 10)) % 10 === Number(digits[12]);
+  };
+  let eanFallback: string | null = null;
+  for (const m of t.matchAll(/\b(\d{13})\b/g)) {
+    if (m[1] && eanChecksumOk(m[1])) { eanFallback = m[1]; break; }
+  }
+  const ean = /(?:ean|gtin(?:13|14)?)\s*[:#]?\s*(\d{13})\b/i.exec(t)?.[1] ?? eanFallback;
+  const mpnM = /(?:mpn|hersteller-?(?:artikel)?nummer|manufacturer\s*(?:part|no\.?|number))\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-_/ ]{2,40})/i.exec(t);
+  const modelM = /(?:modell(?:nummer)?|model\s*(?:no\.?|number)?)\s*[:#]?\s*([A-Za-z0-9][A-Za-z0-9\-_/ ]{2,40})/i.exec(t);
+  const clean = (s: string | undefined): string | null => {
+    const v = (s ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
+    return v.length >= 3 ? v : null;
+  };
+  return {
+    modelNumber: clean(modelM?.[1]),
+    ean,
+    mpn: clean(mpnM?.[1]),
+  };
+}
+
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&euro;/g, "€");
+}
+
+async function fetchRetailerPage(url: string): Promise<{ title: string; text: string } | null> {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch(url, {
+        redirect: "follow",
+        signal: ctrl.signal,
+        headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+      });
+      if (!res.ok) return null;
+      const html = (await res.text()).slice(0, 900_000);
+      const meta = (prop: string): string | null => {
+        const m =
+          new RegExp(`<meta[^>]+property=["']${prop}["'][^>]+content=["']([^"']+)["']`, "i").exec(html) ??
+          new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+property=["']${prop}["']`, "i").exec(html);
+        return m?.[1] ? decodeHtmlEntities(m[1]) : null;
+      };
+      const ld = jsonLdProduct(html);
+      const ogPriceRaw = meta("product:price:amount") ?? meta("og:price:amount");
+      const priceCents = ld.priceCents ?? (ogPriceRaw ? toCentsFromParts(ogPriceRaw) : null);
+      const docTitle = /<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1];
+      const title = decodeHtmlEntities(ld.name ?? meta("og:title") ?? docTitle ?? "Product page")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 200);
+      const text = decodeHtmlEntities(
+        html
+          .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<[^>]+>/g, " "),
+      )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 6000);
+      // The structured price is appended as an explicit line so the
+      // deterministic parser sees it even when the rendered text hides
+      // the price behind scripts: "Price: 212.00 EUR". The page's own
+      // identifiers ride along the same way ("Model: …", "MPN: …",
+      // "EAN: …") so parseIdentifiers can file them on the passport.
+      const priceLine = priceCents != null ? `\nPrice: ${(priceCents / 100).toFixed(2)} EUR` : "";
+      const idLines = [
+        ld.model ? `\nModel: ${ld.model}` : "",
+        ld.mpn ? `\nMPN: ${ld.mpn}` : "",
+        ld.ean ? `\nEAN: ${ld.ean}` : "",
+      ].join("");
+      return { title: title || "Product page", text: `${text}${priceLine}${idLines}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+// Last-resort evidence when the search provider is down entirely:
+// fetch two price-comparison search pages directly and keep only
+// anchors that are exact product pages with a price printed next to
+// them. Category/search links and price-less anchors are dropped —
+// this never invents an offer.
+async function fetchSearchPageEvidence(product: string): Promise<EvidenceItem[]> {
+  const pages = [
+    `https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=${encodeURIComponent(product)}`,
+    `https://geizhals.de/?fs=${encodeURIComponent(product)}`,
+  ];
+  const out: EvidenceItem[] = [];
+  for (const pageUrl of pages) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      let html = "";
+      try {
+        const res = await fetch(pageUrl, {
+          redirect: "follow",
+          signal: ctrl.signal,
+          headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+        });
+        if (!res.ok) continue;
+        html = (await res.text()).slice(0, 900_000);
+      } finally {
+        clearTimeout(timer);
+      }
+      const anchorRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{0,240}?)<\/a>/gi;
+      let m: RegExpExecArray | null;
+      let perPage = 0;
+      while ((m = anchorRe.exec(html)) !== null && perPage < 6) {
+        const href = m[1];
+        if (!href) continue;
+        let abs: string;
+        try { abs = new URL(href, pageUrl).toString(); } catch { continue; }
+        if (!/^https:\/\//i.test(abs) || isCategoryOrSearchUrl(abs)) continue;
+        const after = decodeHtmlEntities(html.slice(m.index, m.index + 1600).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+        const prices = parseEuroPrices(after).filter((c) => c >= 1500);
+        if (prices.length === 0) continue;
+        const anchorText = decodeHtmlEntities((m[2] ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+        out.push({
+          title: anchorText.slice(0, 160) || product,
+          source: retailerFromUrl(abs),
+          url: abs,
+          text: after.slice(0, 1200),
+        });
+        perPage++;
+      }
+    } catch { /* next source */ }
+    if (out.length >= 8) break;
+  }
+  return out.slice(0, 8);
 }
 
 function dealQueries(product: string, lang: UiLang): string[] {
@@ -1897,17 +2251,31 @@ async function gatherEvidence(
   ctx: Ctx,
   product: string,
   lang: UiLang,
-): Promise<{ items: EvidenceItem[]; sources: string[] }> {
-  const cacheKey = `${lang}|${product.trim().toLowerCase()}`;
-  const hit = evidenceCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return { items: hit.items, sources: hit.sources };
+  opts?: { forceFresh?: boolean; scannedUrl?: string | null },
+): Promise<{ items: EvidenceItem[]; sources: string[]; providerNote: string | null }> {
+  const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
+  const cacheKey = `${lang}|${product.trim().toLowerCase()}${scannedUrl ? `|${scannedUrl}` : ""}`;
+  // "Search again" passes forceFresh and always re-runs live; a
+  // scanned exact link is never served from cache either.
+  if (!opts?.forceFresh && !scannedUrl) {
+    const hit = evidenceCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) return { items: hit.items, sources: hit.sources, providerNote: null };
+  }
   const byUrl = new Map<string, EvidenceItem>();
   const sources = new Set<string>();
   const add = (items: EvidenceItem[]) => {
     for (const it of items) {
       const k = it.url ?? `${it.title}|${it.text.slice(0, 60)}`;
       const prev = byUrl.get(k);
-      if (!prev || it.text.length > prev.text.length) byUrl.set(k, it);
+      if (!prev || it.text.length > prev.text.length) {
+        // Extracted pages carry the longest text but a placeholder
+        // title ("Product page"); never let the placeholder erase a
+        // real title the search result already had for this URL —
+        // offer titles (and passport names) come from these titles.
+        const placeholder = /^(product page|result)$/i.test(it.title.trim());
+        const keepTitle = placeholder && prev && !/^(product page|result)$/i.test(prev.title.trim());
+        byUrl.set(k, keepTitle ? { ...it, title: prev.title } : it);
+      }
       sources.add(it.source);
     }
   };
@@ -1915,69 +2283,89 @@ async function gatherEvidence(
   const generic = modelCodes(product).length === 0 && product.trim().split(/\s+/).length <= 3;
   if (generic) queries.push(`${product} Wireless Noise Cancelling kaufen Preisvergleich`, `${product} Bestseller kaufen Angebot`);
   const tavilyKey = await getAiKey(ctx, "tavily");
-  if (tavilyKey) {
-    const budgetLeft = async () => {
-      const usage = await getAiUsage(ctx);
-      return usage.searches < AI_LIMITS.searches && usage.daySearches < AI_DAILY_CAPS.searches;
-    };
-    // Retailer-targeted searches FIRST: one Tavily query per retailer
-    // group, restricted to those shops' own domains. This is what
-    // guarantees offers from many different websites — open web queries
-    // alone drown in price-comparison aggregators (Geizhals/idealo),
-    // whose pages then crowd out every real shop.
-    const RETAILER_GROUPS: string[][] = [
-      ["amazon.de", "mediamarkt.de", "saturn.de", "otto.de"],
-      ["ebay.de", "galaxus.de", "kaufland.de", "zalando.de"],
-      ["alternate.de", "cyberport.de", "notebooksbilliger.de", "conrad.de", "expert.de", "euronics.de", "mindfactory.de"],
-    ];
-    // The user's chosen country leads: its own shops/domains are
-    // searched first so prices, delivery and sellers are local.
+  // The internal usage counter protects the KEYED free quota only.
+  // When it is exhausted the search continues in Tavily keyless mode
+  // (callKey = null) instead of stopping dead — the counter must
+  // never be the reason a search returns nothing.
+  const usage = await getAiUsage(ctx);
+  const keyedBudgetLeft = usage.searches < AI_LIMITS.searches && usage.daySearches < AI_DAILY_CAPS.searches;
+  const callKey = keyedBudgetLeft ? tavilyKey : null;
+  let providerFailed = false;
+
+  // 0. The exact product link the user pasted/scanned comes FIRST:
+  // extract it (Tavily extract, then a direct fetch with JSON-LD /
+  // og:price parsing) so that retailer's own offer — exact title,
+  // price and delivery from its own page — leads the evidence, and
+  // comparison offers are gathered around it below.
+  if (scannedUrl) {
+    let scanned: EvidenceItem | null = null;
+    const ext = await tavilyExtract(ctx, callKey, [scannedUrl]);
+    if (ext[0]) scanned = { ...ext[0], source: retailerFromUrl(scannedUrl) };
+    if (!scanned || parseEuroPrices(scanned.text).length === 0) {
+      const page = await fetchRetailerPage(scannedUrl);
+      if (page && (!scanned || parseEuroPrices(scanned.text).length === 0 || page.text.length > scanned.text.length)) {
+        scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text };
+      }
+    }
+    if (scanned) add([scanned]);
+  }
+
+  // Retailer-targeted searches: one Tavily query per retailer group,
+  // restricted to those shops' own domains. This is what guarantees
+  // offers from many different websites — open web queries alone
+  // drown in price-comparison aggregators (Geizhals/idealo), whose
+  // pages then crowd out every real shop. The domain list is DEDUPED
+  // (the user's country shops lead, the default market fills the
+  // rest — the old code unshifted the country list on top of the
+  // defaults and searched the same shops twice, burning ~8 Tavily
+  // calls per search against the daily cap).
+  const domainList: string[] = [];
+  try {
+    const prof = await profileLocale(ctx);
+    const local = countryDomains(prof.country);
+    if (local) for (const d of local) if (!domainList.includes(d)) domainList.push(d);
+  } catch { /* keep default market */ }
+  for (const d of ["amazon.de", "mediamarkt.de", "saturn.de", "otto.de", "ebay.de", "galaxus.de", "kaufland.de", "zalando.de", "alternate.de", "cyberport.de", "notebooksbilliger.de", "conrad.de", "expert.de", "euronics.de", "mindfactory.de"]) {
+    if (!domainList.includes(d)) domainList.push(d);
+  }
+  const groups: string[][] = [];
+  for (let i = 0; i < domainList.length && groups.length < 3; i += 6) groups.push(domainList.slice(i, i + 6));
+  for (const domains of groups) {
     try {
-      const prof = await profileLocale(ctx);
-      const local = countryDomains(prof.country);
-      if (local && local.join(",") !== RETAILER_GROUPS.flat().join(",")) {
-        RETAILER_GROUPS.unshift(local.slice(0, 5));
-        if (local.length > 5) RETAILER_GROUPS.splice(1, 0, local.slice(5));
-      }
-    } catch { /* keep default market */ }
-    for (const domains of RETAILER_GROUPS) {
-      if (!(await budgetLeft())) break;
-      try {
-        add(await tavilySearchOnce(ctx, tavilyKey, `${product} kaufen Preis`, 8, domains));
-      } catch { /* try next group */ }
+      add(await tavilySearchOnce(ctx, callKey, `${product} kaufen Preis`, 8, domains));
+    } catch { providerFailed = true; /* try next group */ }
+    if (byUrl.size >= 16) break;
+  }
+  // Then a couple of open queries for anything the groups missed
+  // (manufacturer stores, smaller shops, aggregators as a backstop).
+  for (const q of queries.slice(0, 2)) {
+    if (byUrl.size >= 18) break;
+    try {
+      add(await tavilySearchOnce(ctx, callKey, q, 6));
+    } catch { providerFailed = true; /* try next query */ }
+  }
+  // Extract the most promising product pages — at most ONE per
+  // retailer, up to five, so the verified prices span many shops
+  // instead of three pages from the same aggregator.
+  {
+    const seenRetailers = new Set<string>();
+    const candidates: string[] = [];
+    const sorted = [...byUrl.values()]
+      .filter((it) => it.url && /^https:\/\//.test(it.url))
+      .sort((a, b) => {
+        const am = offerRelevant(a.title, a.url, a.text, product) ? 0 : 1;
+        const bm = offerRelevant(b.title, b.url, b.text, product) ? 0 : 1;
+        if (am !== bm) return am - bm;
+        return domainTier(a.url, generic) - domainTier(b.url, generic);
+      });
+    for (const it of sorted) {
+      if (candidates.length >= 5) break;
+      const r = retailerFromUrl(it.url);
+      if (seenRetailers.has(r)) continue;
+      seenRetailers.add(r);
+      candidates.push(it.url!);
     }
-    // Then a couple of open queries for anything the groups missed
-    // (manufacturer stores, smaller shops, aggregators as a backstop).
-    for (const q of queries.slice(0, 2)) {
-      if (!(await budgetLeft())) break;
-      try {
-        add(await tavilySearchOnce(ctx, tavilyKey, q, 6));
-      } catch { /* try next query */ }
-      if (byUrl.size >= 18) break;
-    }
-    // Extract the most promising product pages — at most ONE per
-    // retailer, up to five, so the verified prices span many shops
-    // instead of three pages from the same aggregator.
-    if (await budgetLeft()) {
-      const seenRetailers = new Set<string>();
-      const candidates: string[] = [];
-      const sorted = [...byUrl.values()]
-        .filter((it) => it.url && /^https:\/\//.test(it.url))
-        .sort((a, b) => {
-          const am = offerRelevant(a.title, a.url, a.text, product) ? 0 : 1;
-          const bm = offerRelevant(b.title, b.url, b.text, product) ? 0 : 1;
-          if (am !== bm) return am - bm;
-          return domainTier(a.url, generic) - domainTier(b.url, generic);
-        });
-      for (const it of sorted) {
-        if (candidates.length >= 6) break;
-        const r = retailerFromUrl(it.url);
-        if (seenRetailers.has(r)) continue;
-        seenRetailers.add(r);
-        candidates.push(it.url!);
-      }
-      if (candidates.length > 0) add(await tavilyExtract(ctx, tavilyKey, candidates));
-    }
+    if (candidates.length > 0) add(await tavilyExtract(ctx, callKey, candidates));
   }
   if (byUrl.size < 8) {
     for (const q of queries.slice(0, 2)) {
@@ -1989,11 +2377,40 @@ async function gatherEvidence(
       if (byUrl.size >= 14) break;
     }
   }
+  // Direct product-page fetch fallback: evidence links exist but NO
+  // snippet carries a parseable price (the "found pages, no prices"
+  // failure). Fetch up to four product pages directly and parse
+  // their JSON-LD / og:price / rendered price + delivery.
+  const hasUsablePrice = () =>
+    [...byUrl.values()].some((it) => parseEuroPrices(it.text).some((c) => c >= 1500));
+  if (!hasUsablePrice()) {
+    const urls = [...byUrl.values()]
+      .filter((it) => it.url && /^https:\/\//.test(it.url) && !isCategoryOrSearchUrl(it.url))
+      .slice(0, 4)
+      .map((it) => it.url!);
+    for (const u of urls) {
+      const page = await fetchRetailerPage(u);
+      if (page) add([{ title: page.title, source: retailerFromUrl(u), url: u, text: page.text }]);
+      if (hasUsablePrice()) break;
+    }
+  }
+  // Last resort: the provider produced nothing at all — fetch two
+  // price-comparison search pages directly (exact product links with
+  // printed prices only; see fetchSearchPageEvidence).
+  if (byUrl.size === 0) {
+    add(await fetchSearchPageEvidence(product));
+  }
+  const providerNote = providerFailed ? await readSearchProviderNote(ctx) : null;
   const items = [...byUrl.values()].slice(0, 24);
   const out = { items, sources: [...sources] };
-  if (evidenceCache.size > 30) evidenceCache.clear();
-  evidenceCache.set(cacheKey, { at: Date.now(), items, sources: out.sources });
-  return out;
+  // NEVER cache empty or price-less evidence: caching it for 10
+  // minutes is exactly why "Search again" used to show no change.
+  // Only evidence carrying at least one usable price is cached.
+  if (hasUsablePrice()) {
+    if (evidenceCache.size > 30) evidenceCache.clear();
+    evidenceCache.set(cacheKey, { at: Date.now(), items, sources: out.sources });
+  }
+  return { ...out, providerNote };
 }
 
 // =====================================================================
@@ -2288,12 +2705,14 @@ async function searchOffers(
   langOpt?: UiLang,
   payMode: "cash" | "installments" = "cash",
   termMonthsPref: number | null = null,
+  opts?: { forceFresh?: boolean; scannedUrl?: string | null },
 ): Promise<{ offers: Offer[]; verdict: string; checkedAt: string; sources: string[] }> {
   const prof = await profileLocale(ctx);
   const lang = langOpt ?? prof.lang;
   const T = VERDICT_T[lang];
   const checkedAt = new Date();
-  const { items: evidenceItems, sources } = await gatherEvidence(ctx, product, lang);
+  const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
+  const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, product, lang, opts);
 
   // ---- Pass 1: deterministic price parsing over all evidence ----
   // Per item, keep only prices in a clean context (not discounts, RRPs
@@ -2303,13 +2722,18 @@ async function searchOffers(
   type ItemPrices = { it: EvidenceItem; good: number[]; tier: number };
   const itemPrices: ItemPrices[] = [];
   for (const it of evidenceItems) {
-    if (!offerRelevant(it.title, it.url, it.text, product)) continue;
+    // The user's own scanned/pasted product link is authoritative:
+    // it IS the exact product page they pointed at, so the relevance
+    // and category heuristics below (built for open-web results) do
+    // not apply to it — only its own parsed price matters.
+    const isScanned = scannedUrl != null && it.url === scannedUrl;
+    if (!isScanned && !offerRelevant(it.title, it.url, it.text, product)) continue;
     // Only concrete product pages count as offers — for EVERY search,
     // not just exact-model ones: never content pages, shop search
     // pages, homepages or list/category pages. Category pages carry
     // other products' prices and their links land on a wall of
     // products, not the offer — the broken-links failure.
-    if (it.url && isCategoryOrSearchUrl(it.url)) continue;
+    if (!isScanned && it.url && isCategoryOrSearchUrl(it.url)) continue;
     if (it.url && !/^https:\/\//i.test(it.url)) continue;
     // Never present used/refurbished stock as a normal offer: reject
     // pages whose URL marks them as refurbished/second-hand outlets.
@@ -2318,7 +2742,7 @@ async function searchOffers(
     // Category/landing pages carry other products' prices: a real
     // product URL for a model-coded product contains a digit (model
     // code, article number or item id) in its path.
-    if (modelCodes(product).length > 0 && it.url) {
+    if (!isScanned && modelCodes(product).length > 0 && it.url) {
       try {
         if (!/\d/.test(new URL(it.url).pathname)) continue;
       } catch { /* keep unparsable URLs */ }
@@ -2354,12 +2778,13 @@ async function searchOffers(
     const price = Math.min(...inBand);
     const delivery = parseDeliveryCents(it.text);
     const retailer = retailerFromUrl(it.url);
+    const ids = parseIdentifiers(it.text);
     const noteParts: string[] = [];
     if (delivery === 0) noteParts.push(T.deliveryFree);
     else if (delivery != null) noteParts.push(T.delivery(fmtEur(delivery, lang)));
     noteParts.push(T.checkedAt(fmtTime(checkedAt, lang)));
     pushCand(
-      { retailer, priceCents: price, url: it.url, urlKind: "product" as const, note: noteParts.join(" · "), totalCents: price, deliveryCents: delivery, score: 0, sellerType: "retailer" },
+      { retailer, priceCents: price, url: it.url, urlKind: "product" as const, note: noteParts.join(" · "), totalCents: price, deliveryCents: delivery, score: 0, sellerType: "retailer", modelNumber: ids.modelNumber, ean: ids.ean, mpn: ids.mpn },
       isNiche(it.title, product),
     );
     const justAdded = cands.get(`${retailer.toLowerCase()}|${price}|${it.url ?? ""}`);
@@ -2369,10 +2794,17 @@ async function searchOffers(
   }
 
   // ---- Pass 2: LLM extraction, validated against parsed prices ----
-  const allowedUrls = new Set(evidenceItems.map((r) => r.url).filter((u): u is string => typeof u === "string"));
+  // Only product pages are citable: category / list / blog evidence
+  // is excluded here too, so the model can never dress a list page
+  // (or a blog post that merely mentions a price) up as an offer.
+  // The user's own scanned link stays citable — it is authoritative.
+  const citable = evidenceItems.filter(
+    (it) => (scannedUrl != null && it.url === scannedUrl) || !it.url || !isCategoryOrSearchUrl(it.url),
+  );
+  const allowedUrls = new Set(citable.map((r) => r.url).filter((u): u is string => typeof u === "string"));
   const allParsed = new Set<number>();
-  for (const it of evidenceItems) for (const c of parseEuroPrices(`${it.title}\n${it.text}`)) allParsed.add(c);
-  const evidence = evidenceItems
+  for (const it of citable) for (const c of parseEuroPrices(`${it.title}\n${it.text}`)) allParsed.add(c);
+  const evidence = citable
     .map((r, i) => `[${i + 1}] ${r.title}\nSource: ${r.source}\nURL: ${r.url ?? "none"}\n${r.text.slice(0, 900)}`)
     .join("\n\n")
     .slice(0, 14000);
@@ -2506,20 +2938,20 @@ async function searchOffers(
       offers = branded
         .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
         .slice(0, 8)
-        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
+        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
     } else if (branded.length > 0) {
       const rest = candList.filter((c) => !branded.includes(c));
       offers = [
         ...branded.sort((a, b) => a.total - b.total),
         ...rest.sort((a, b) => a.total - b.total),
-      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
+      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
     }
   }
   if (!offers) {
     offers = candList
       .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
       .slice(0, 8)
-      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title || null }));
+      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
   }
 
   // API-sourced offers carry facts the web pipeline cannot see (the
@@ -2639,6 +3071,10 @@ async function searchOffers(
   } else {
     const checkedList = allSources.length > 0 ? allSources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
     verdict = `${T.none(product, checkedList)} ${T.checkedAt(fmtTime(checkedAt, lang))}`;
+    // Never swallow a provider failure silently: when the search
+    // provider itself failed, the verdict says so plainly (the same
+    // note is recorded for Admin via getAiConnections).
+    if (providerNote) verdict = `${verdict} Search status: ${providerNote}`;
   }
   // Price-sanity gate: an offer outside its category's plausible band
   // (or a wild outlier versus the median of the other verified offers)
@@ -2653,6 +3089,18 @@ async function searchOffers(
   // a deal report never ships a link that does not work.
   if (offers.length > 0) {
     offers = await validateOfferLinks(offers, product);
+    // A pasted/scanned product link LEADS the report: the user
+    // pointed at that exact page, so its own retailer's offer for
+    // that product is the headline offer and comparison offers
+    // follow — a cheaper comparison-site result must never silently
+    // substitute for the page the user actually scanned.
+    if (scannedUrl) {
+      const idx = offers.findIndex((o) => o.url === scannedUrl);
+      if (idx > 0) {
+        const [lead] = offers.splice(idx, 1);
+        if (lead) offers.unshift(lead);
+      }
+    }
     // Rebuild the verdict's headline from the validated best offer so
     // the text can never name a shop whose link was downgraded away.
     if (offers.length > 0) {
@@ -2871,6 +3319,9 @@ const ownedRow = z.object({
   repairGuide: z.string().nullable(),
   spareParts: z.string().nullable(),
   serialNumber: z.string().nullable(),
+  modelNumber: z.string().nullable(),
+  ean: z.string().nullable(),
+  mpn: z.string().nullable(),
   notes: z.string().nullable(),
   protectionStatus: z.string(),
   protectionUntil: z.string().nullable(),
@@ -3266,7 +3717,7 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
     `${retailer} coupon code voucher`,
   ];
   const tavilyKey = await getAiKey(ctx, "tavily");
-  if (tavilyKey) {
+  {
     for (const q of queries.slice(0, 2)) {
       try { items.push(...(await tavilySearchOnce(ctx, tavilyKey, q, 6))); } catch { /* next */ }
     }
@@ -3311,16 +3762,20 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
 //   confirmDealBought → only after the user confirms they paid on the
 //                     retailer's page: files the tracked order, the
 //                     passport shell and 30-day price protection.
-// An offer is buyable ONLY when it has a verified PRODUCT page
-// (urlKind "product" with a real http(s) URL — category and search
-// links are rejected, never dressed up as checkout) AND a known
-// delivery cost (free delivery = 0 counts as known). With unknown
-// delivery Owlget refuses to name a total at all. The total is always
-// priceCents + deliveryCents computed HERE, so chat, Find deals and
-// the library can never disagree (the old €4.99-vs-€138.65 split came
-// from two different delivery parses; the search pipeline now keeps
-// one delivery figure per offer — see the enrichment step).
-type BuyPick = { offer: Offer; totalCents: number };
+// An offer is buyable when it has a verified PRODUCT page (urlKind
+// "product" with a real http(s) URL — category and search links are
+// rejected, never dressed up as checkout) AND the exact product
+// title. Delivery may be KNOWN (free delivery = 0 counts) or UNKNOWN:
+// unknown delivery no longer dead-ends the buy (that was the live
+// "Approve does nothing" failure) — the buy proceeds and the card
+// labels the total honestly as the item price with delivery added at
+// the retailer's checkout; a fake all-in total is never quoted. The
+// total is always priceCents + (deliveryCents ?? 0) computed HERE, so
+// chat, Find deals and the library can never disagree (the old
+// €4.99-vs-€138.65 split came from two different delivery parses;
+// the search pipeline now keeps one delivery figure per offer — see
+// the enrichment step).
+type BuyPick = { offer: Offer; totalCents: number; deliveryAtCheckout: boolean };
 // A URL is a verified PRODUCT page only when its shape says so —
 // the stored urlKind flag alone is not proof (Omar's €617 dead-end
 // was an eBay /b/ BROWSE page a report had labelled "product", and
@@ -3349,32 +3804,50 @@ function isBuyableOffer(o: Offer): boolean {
     o.urlKind === "product" &&
     !!o.url &&
     isVerifiedProductUrl(o.url) &&
-    !!o.title?.trim() &&
-    o.deliveryCents != null
+    !!o.title?.trim()
   );
 }
-function pickBuyOffer(offers: Offer[]): BuyPick | null {
+function pickBuyOffer(offers: Offer[], query?: string): BuyPick | null {
   const eligible = offers.filter(isBuyableOffer);
   if (eligible.length === 0) return null;
-  const best = eligible.reduce((a, b) =>
-    a.priceCents + (a.deliveryCents ?? 0) <= b.priceCents + (b.deliveryCents ?? 0) ? a : b,
-  );
-  return { offer: best, totalCents: best.priceCents + (best.deliveryCents ?? 0) };
+  // Wrong-generation guard: when the search names a generation /
+  // version number ("AirPods Pro 2", "Series 9"), an offer whose
+  // title carries a DIFFERENT generation is a different product —
+  // never the buy pick while an exact-generation offer exists.
+  const genTokens = (query ?? "").match(/\b\d{1,2}\b/g) ?? [];
+  const genMatch = (o: Offer): boolean =>
+    genTokens.every((g) => new RegExp(`(^|[^0-9])${g}([^0-9]|$)`).test(o.title ?? ""));
+  const exactGen = genTokens.length > 0 ? eligible.filter(genMatch) : [];
+  const genPool = exactGen.length > 0 ? exactGen : eligible;
+  // A price-comparison page (idealo/Geizhals) is not a checkout: you
+  // cannot pay there. When any DIRECT retailer's exact product page
+  // is buyable, Buy ranks only those; comparison offers are the
+  // fallback when they are all the deal has.
+  const direct = genPool.filter((o) => o.sellerType !== "aggregator");
+  const pool = direct.length > 0 ? direct : genPool;
+  // Rank by the honest total (price + delivery when delivery is
+  // known, price alone when it is not); on a tie an offer with KNOWN
+  // delivery wins, because its total is the complete one.
+  const best = pool.reduce((a, b) => {
+    const at = a.priceCents + (a.deliveryCents ?? 0);
+    const bt = b.priceCents + (b.deliveryCents ?? 0);
+    if (at !== bt) return at < bt ? a : b;
+    return (a.deliveryCents != null ? a : b);
+  });
+  return {
+    offer: best,
+    totalCents: best.priceCents + (best.deliveryCents ?? 0),
+    deliveryAtCheckout: best.deliveryCents == null,
+  };
 }
-function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" | "delivery_unknown" {
+function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" {
   if (offers.length === 0) return "no_offers";
-  const hasVerifiedProduct = offers.some(
-    (o) => o.urlKind === "product" && !!o.url && isVerifiedProductUrl(o.url) && !!o.title?.trim(),
-  );
-  if (!hasVerifiedProduct) return "no_verified_product";
-  return "delivery_unknown";
+  return "no_verified_product";
 }
 const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
   no_offers: "This deal has no offers to buy yet — run the search first.",
   no_verified_product:
     "Buy it for me needs a verified product page. This deal only links to a category or search page, so there is no exact product to buy — open the deal and choose a verified offer instead.",
-  delivery_unknown:
-    "Delivery isn't verified for the buyable offers yet, so Owlget won't guess a total. Re-run the search, or pick an offer whose delivery is shown.",
 };
 // The deepest honest handoff a link can make: where the retailer
 // supports a prefilled basket (Amazon, when the product URL carries
@@ -3415,6 +3888,13 @@ async function loadDealForBuy(
     const parsed = z.array(offerSchema).safeParse(JSON.parse(deal.offersJson));
     if (parsed.success) offers = parsed.data;
   } catch { offers = []; }
+  // The buy path applies the same hygiene as the read path: links
+  // saved before URL validation existed are downgraded/dropped by
+  // sanitizeOfferLink (a stored list/category page must never become
+  // a checkout handoff), and aggregator titles are cleaned.
+  offers = offers
+    .map((o) => sanitizeOfferLink(o, deal.query))
+    .map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
   return { deal, offers, writeId: scope.writeId };
 }
 
@@ -3542,6 +4022,9 @@ export const Actions = {
       language: z.string().trim().max(10).optional(),
       paymentMode: z.enum(["cash", "installments"]).optional(),
       termMonths: z.number().int().min(3).max(36).optional(),
+      // "Search again" sets this: the evidence cache is bypassed and
+      // the search genuinely re-runs live.
+      forceFresh: z.boolean().optional(),
     }),
     response: z.object({ deal: dealRow }),
     async handler(ctx, args) {
@@ -3556,6 +4039,7 @@ export const Actions = {
         lang,
         payMode,
         args.termMonths ?? (await profilePayMode(ctx)).term,
+        { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null },
       );
       const db = ctx.db<typeof schema>();
       // Price history: every verified check is recorded so Shop can
@@ -3587,10 +4071,16 @@ export const Actions = {
       }
       if (existing) {
         const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
-        const finalVerdict = offers.length > 0 ? verdict : (keepOffers.length > 0 ? verdict : verdict);
+        // A fresh retry that found nothing new must not overwrite a
+        // good report's verdict with the "no price found" text while
+        // its offers are still on the card.
+        const finalVerdict = offers.length > 0 ? verdict : keepOffers.length > 0 ? existing.verdict : verdict;
         await db.update(schema.dealRequests).set({
           offersJson: JSON.stringify(keepOffers),
           verdict: finalVerdict,
+          // A scan/paste on a re-run records the link it came from —
+          // the row must show the exact page the user pointed at.
+          inputUrl: args.inputUrl ?? existing.inputUrl,
           bestPriceCents: keepOffers[0]?.priceCents ?? null,
           negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
           status: existing.status === "dismissed" ? "report" : existing.status,
@@ -3731,6 +4221,24 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
+      // The passport's identifiers come from the deal's own offer —
+      // the retailer's structured data — never from the chat text:
+      // match the offer the user picked (same retailer, closest
+      // price) and copy its model/EAN/MPN.
+      let offerIds: { modelNumber: string | null; ean: string | null; mpn: string | null } = { modelNumber: null, ean: null, mpn: null };
+      try {
+        const dealRows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+        const dealRow0 = dealRows[0];
+        if (dealRow0) {
+          const parsed = z.array(offerSchema).safeParse(JSON.parse(dealRow0.offersJson));
+          if (parsed.success) {
+            const match = parsed.data
+              .filter((o) => o.retailer === args.retailer)
+              .sort((a, b) => Math.abs(a.priceCents - args.priceCents) - Math.abs(b.priceCents - args.priceCents))[0];
+            if (match) offerIds = { modelNumber: match.modelNumber ?? null, ean: match.ean ?? null, mpn: match.mpn ?? null };
+          }
+        }
+      } catch { /* identifiers stay empty — the passport says so honestly */ }
       // Every purchase starts price protection automatically (30-day
       // window from the purchase date).
       const protEnd = new Date(`${args.purchaseDate}T00:00:00`);
@@ -3743,6 +4251,9 @@ export const Actions = {
           purchaseDate: args.purchaseDate,
           pricePaidCents: args.priceCents,
           warrantyEndDate: args.warrantyEndDate ?? null,
+          modelNumber: offerIds.modelNumber,
+          ean: offerIds.ean,
+          mpn: offerIds.mpn,
           dealRequestId: args.dealId,
           protectionStatus: "watching",
           protectionUntil: protEnd.toISOString().slice(0, 10),
@@ -4010,6 +4521,9 @@ export const Actions = {
           repairGuide: r.repairGuide,
           spareParts: r.spareParts,
           serialNumber: r.serialNumber,
+          modelNumber: r.modelNumber,
+          ean: r.ean,
+          mpn: r.mpn,
           notes: r.notes,
           protectionStatus: r.protectionStatus,
           protectionUntil: r.protectionUntil,
@@ -4044,6 +4558,9 @@ export const Actions = {
       repairGuide: z.string().trim().max(2000).optional(),
       spareParts: z.string().trim().max(1000).optional(),
       serialNumber: z.string().trim().max(120).optional(),
+      modelNumber: z.string().trim().max(120).optional(),
+      ean: z.string().trim().max(20).optional(),
+      mpn: z.string().trim().max(120).optional(),
       notes: z.string().trim().max(1000).optional(),
       // When set, price protection starts immediately for this many
       // days from the purchase date (receipt auto-filing uses 30).
@@ -4073,6 +4590,9 @@ export const Actions = {
           repairGuide: args.repairGuide ?? null,
           spareParts: args.spareParts ?? null,
           serialNumber: args.serialNumber ?? null,
+          modelNumber: args.modelNumber ?? null,
+          ean: args.ean ?? null,
+          mpn: args.mpn ?? null,
           notes: args.notes ?? null,
           protectionStatus,
           protectionUntil,
@@ -4100,6 +4620,9 @@ export const Actions = {
       repairGuide: z.string().trim().max(2000).nullable(),
       spareParts: z.string().trim().max(1000).nullable(),
       serialNumber: z.string().trim().max(120).nullable(),
+      modelNumber: z.string().trim().max(120).nullable(),
+      ean: z.string().trim().max(20).nullable(),
+      mpn: z.string().trim().max(120).nullable(),
       notes: z.string().trim().max(1000).nullable(),
     }),
     response: okResponse,
@@ -7012,7 +7535,7 @@ export const Actions = {
   // page so the user finishes payment there in one tap.
   prepareBuy: defineAction({
     privileged: [privileged.readEnv],
-    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, verified delivery and the single total (price + delivery), or an honest reason no buy is possible (no verified product page, or delivery unknown). Picks server-side so chat and Find deals always show the identical figure.",
+    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, or no verified product page). Picks server-side so chat and Find deals always show the identical figure.",
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
     response: z.object({
       eligible: z.boolean(),
@@ -7022,19 +7545,24 @@ export const Actions = {
       priceCents: z.number().nullable(),
       deliveryCents: z.number().nullable(),
       totalCents: z.number().nullable(),
+      // True when delivery is not known yet: totalCents is then the
+      // item price alone and the card must label it "price + delivery
+      // at checkout" — never as a complete total.
+      deliveryAtCheckout: z.boolean(),
       deliveryTime: z.string().nullable(),
       checkoutUrl: z.string().nullable(),
       status: z.string(),
     }),
     async handler(ctx, args) {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
-      const pick = pickBuyOffer(offers);
+      const pick = pickBuyOffer(offers, deal.query);
       if (!pick) {
         return {
           eligible: false,
           reason: buyBlockReason(offers),
           productTitle: cleanDealTitle(deal.query),
           retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
+          deliveryAtCheckout: false,
           deliveryTime: null, checkoutUrl: null, status: deal.status,
         };
       }
@@ -7047,6 +7575,7 @@ export const Actions = {
         priceCents: o.priceCents,
         deliveryCents: o.deliveryCents,
         totalCents: pick.totalCents,
+        deliveryAtCheckout: pick.deliveryAtCheckout,
         deliveryTime: o.deliveryTime ?? null,
         checkoutUrl: checkoutDeepLink(o),
         status: deal.status,
@@ -7060,12 +7589,13 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
     response: z.object({
       retailer: z.string(), totalCents: z.number(), productTitle: z.string(),
+      deliveryAtCheckout: z.boolean(),
       checkoutUrl: z.string(), status: z.literal("pending_payment"),
     }),
     async handler(ctx, args) {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
-      const pick = pickBuyOffer(offers);
+      const pick = pickBuyOffer(offers, deal.query);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const db = ctx.db<typeof schema>();
       await db.update(schema.dealRequests).set({ status: "approved", bestPriceCents: pick.totalCents }).where(eq(schema.dealRequests.id, deal.id));
@@ -7075,6 +7605,7 @@ export const Actions = {
         retailer: o.retailer,
         totalCents: pick.totalCents,
         productTitle: o.title?.trim() ? o.title.trim() : cleanDealTitle(deal.query),
+        deliveryAtCheckout: pick.deliveryAtCheckout,
         checkoutUrl: checkoutDeepLink(o),
         status: "pending_payment" as const,
       };
@@ -7092,7 +7623,7 @@ export const Actions = {
       const { deal, offers, writeId } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
-      const pick = pickBuyOffer(offers);
+      const pick = pickBuyOffer(offers, deal.query);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const o = pick.offer;
       const today = new Date();
@@ -7106,6 +7637,9 @@ export const Actions = {
         retailer: o.retailer,
         purchaseDate: dayStr(today),
         pricePaidCents: pick.totalCents,
+        modelNumber: o.modelNumber ?? null,
+        ean: o.ean ?? null,
+        mpn: o.mpn ?? null,
         protectionStatus: "watching",
         protectionUntil,
         orderStatus: "ordered",
@@ -7296,6 +7830,10 @@ export const Actions = {
         elevenChars: z.number(),
         transcriptionMinutes: z.number(),
       }),
+      // The last recorded search-provider failure (Tavily auth/quota/
+      // outage), or null when searches are healthy. Provider failures
+      // are never swallowed silently — they land here for Admin.
+      searchProviderNote: z.string().nullable(),
     }),
     async handler(ctx) {
       const usage = await getAiUsage(ctx);
@@ -7347,6 +7885,7 @@ export const Actions = {
           elevenChars: 10000,
           transcriptionMinutes: AI_LIMITS.transcriptionMinutes,
         },
+        searchProviderNote: await readSearchProviderNote(ctx),
       };
     },
   }),
@@ -7499,12 +8038,14 @@ export const Actions = {
             return finish(false, `Cloudflare credentials are saved, but the test call failed${msg ? ` (${msg})` : ""}. Check the token has Workers AI access, then test again.`);
           }
         }
-        // tavily — one tiny basic search (uses 1 of the 1,000 free credits)
+        // tavily — one tiny basic search (uses 1 of the 1,000 free
+        // credits). The key travels in the Authorization: Bearer
+        // header ONLY — the old api_key-in-body form is rejected by
+        // Tavily, which is what silently killed every live search.
         const res = await fetch("https://api.tavily.com/search", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
           body: JSON.stringify({
-            api_key: key,
             query: "headphones price",
             search_depth: "basic",
             max_results: 1,
@@ -7512,11 +8053,30 @@ export const Actions = {
           }),
         });
         if (res.ok) {
+          tavilyKeyRejected = false;
           await bumpAiUsage(ctx, { searches: 1 });
+          await recordSearchProviderError(ctx, null);
           return finish(true, srv(lang, "test.tavilyOk"));
         }
-        if (res.status === 401 || res.status === 403)
+        if (res.status === 401 || res.status === 403 || res.status === 429) {
+          // The key itself is bad/exhausted — but searches must not
+          // die with it: verify the keyless fallback actually works
+          // and say exactly that.
+          tavilyKeyRejected = true;
+          await recordSearchProviderError(ctx, `Tavily rejected the saved key (HTTP ${res.status}) — searches are running in Tavily keyless mode until a valid key is saved.`);
+          try {
+            const k = await fetch("https://api.tavily.com/search", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Tavily-Access-Mode": "keyless" },
+              body: JSON.stringify({ query: "headphones price", search_depth: "basic", max_results: 1, include_answer: false }),
+            });
+            if (k.ok) {
+              await bumpAiUsage(ctx, { searches: 1 });
+              return finish(false, `${srv(lang, "test.tavilyBad")} ${srv(lang, "test.tavilyKeyless")}`);
+            }
+          } catch { /* keyless probe failed too — plain bad-key message */ }
           return finish(false, srv(lang, "test.tavilyBad"));
+        }
         return finish(false, srv(lang, "test.tavilyErr", { status: String(res.status) }));
       } catch {
         return finish(false, srv(lang, "test.network"));
