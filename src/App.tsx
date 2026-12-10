@@ -3755,7 +3755,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
 
 // ---------------------------------------------------------------------- Home
 type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "sell" | "lists" | "profile" | "admin" | "premium" | "info";
-type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy";
+type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy" | "status";
 
 const SAVINGS = [
   { nameKey: "prod.espresso", discount: "-18%", img: espressoCut, altKey: "prod.espressoAlt", promptKey: "save.promptEspresso" },
@@ -7381,6 +7381,10 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
           </div>
         </div>
         <p className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{t("premium.honest")}</p>
+        <div className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
+          <p className="text-sm font-bold text-[var(--text)]">{t("premium.setupTitle")}</p>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("premium.setupBody")}</p>
+        </div>
         <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) join.mutate(); else setMsg(t("premium.errEmail")); }}>
           <div className="min-w-0 flex-1">
             <Field label={t("premium.email")}><input aria-label={t("premium.email")} {...FIELDS.joinPremiumWaitlist.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></Field>
@@ -7842,6 +7846,12 @@ function LaunchChecklist() {
     { label: t("launch.live.amazon"), done: rapiQ.data ? rapiQ.data.amazon.configured && rapiQ.data.amazon.lastTestOk === true : null },
     { label: t("launch.live.backend"), done: cfg ? cfg.databaseUrlSet && cfg.authSecretSet && (cfg.envKeys.gemini || connected("gemini")) && (cfg.envKeys.tavily || connected("tavily")) : null },
     { label: errCount === 0 ? t("launch.live.errors") : t("launch.live.errorsN", { n: String(errCount) }), done: errCount === 0 },
+    // Honest fixed states: these flip only when the real thing ships —
+    // Premium billing (Stripe), push/email delivery and the native
+    // app do not exist yet, so the rows stay Open by construction.
+    { label: t("launch.live.payments"), done: false },
+    { label: t("launch.live.alerts"), done: false },
+    { label: t("launch.live.app"), done: false },
   ];
   const manualRows: { id: string; label: string }[] = [
     { id: "tm-search", label: t("launch.tm.search") },
@@ -8212,6 +8222,9 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
               </div>
             </>
           ) : null}
+          {!(oauthCfg.data?.googleClientId || oauthCfg.data?.facebookAppId || oauthCfg.data?.appleClientId) && (
+            <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">{t("auth.socialPending")}</p>
+          )}
           <form className="grid gap-3" onSubmit={submitEmail}>
             {mode === "signup" && (
               <Field label={t("auth.name")}>
@@ -8706,6 +8719,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           <Toggle label={t("profile.notif.warranty")} hint={t("profile.notif.warrantyHint")} checked={form.notifyWarranty} onChange={(v) => setForm({ ...form, notifyWarranty: v })} />
           <Toggle label={t("profile.notif.renewal")} hint={t("profile.notif.renewalHint")} checked={form.notifyRenewals} onChange={(v) => setForm({ ...form, notifyRenewals: v })} />
         </div>
+        <p className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">{t("status.alertsBody")}</p>
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("profile.voice")}</h3>
         <VoiceSettings prefs={{ voiceOn: form.voiceOn, voiceRate: form.voiceRate }} onChange={(p) => setForm({ ...form, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} />
         {msg && <p role="status" className="text-sm font-medium text-[var(--text)]">{msg}</p>}
@@ -8759,7 +8773,46 @@ const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; icon: R
   affiliate: { gradient: "bg-gradient-to-br from-[#f5b04c] to-[#ff9d87]", darkText: true, icon: <HandCoins className="h-6 w-6" aria-hidden /> },
   imprint: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#e3d7ff]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
   deploy: { gradient: "bg-gradient-to-br from-[#171321] to-[#2a1620]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  status: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <ClipboardCheck className="h-6 w-6" aria-hidden /> },
 };
+
+// Public launch status (items 26–31): what is live today, what is
+// waiting on owner setup, and the exact step that unblocks each one.
+// Badges are honest by construction: "Live now" only where the feature
+// genuinely works for every visitor today (email accounts, in-app
+// alerts are described inside their rows); payments, push/email
+// delivery, retailer-API pricing, trademark filing, the native app
+// and tester invites are "Setup needed" until they truly ship.
+function StatusRows() {
+  useLang();
+  const rows: { title: string; body: string; live: boolean }[] = [
+    { title: t("status.accounts"), body: t("status.accountsBody"), live: true },
+    { title: t("status.payments"), body: t("status.paymentsBody"), live: false },
+    { title: t("status.alerts"), body: t("status.alertsBody"), live: false },
+    { title: t("status.apis"), body: t("status.apisBody"), live: false },
+    { title: t("status.legal"), body: t("status.legalBody"), live: false },
+    { title: t("status.app"), body: t("status.appBody"), live: false },
+    { title: t("status.testers"), body: t("status.testersBody"), live: false },
+  ];
+  return (
+    <div className="grid gap-3">
+      <p className="text-[15px] leading-relaxed text-[var(--text)]">{t("status.intro")}</p>
+      {rows.map((r) => (
+        <section key={r.title} className="rounded-2xl bg-[var(--surface-2)] px-4 py-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-display min-w-0 flex-1 text-base font-extrabold tracking-tight text-[var(--text)]">{r.title}</h3>
+            {r.live ? (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("status.live")}</span>
+            ) : (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]"><CircleAlert className="h-3.5 w-3.5" aria-hidden /> {t("status.setup")}</span>
+            )}
+          </div>
+          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{r.body}</p>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
@@ -8803,11 +8856,15 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
+        {page === "status" ? (
+          <div className="mt-1"><StatusRows /></div>
+        ) : (
         <div className="mt-4 grid gap-3">
           {body.map((p, i) => p.startsWith("## ")
             ? (<h3 key={`${i}-${p.slice(3, 24)}`} className="font-display mt-2 text-lg font-extrabold tracking-tight text-[var(--text)]">{p.slice(3)}</h3>)
             : (<p key={`${i}-${p.slice(0, 32)}`} className="text-[15px] leading-relaxed text-[var(--text)]">{p}</p>))}
         </div>
+        )}
         {page === "features" && (
           <div className="mt-5 flex flex-wrap gap-2">
             <button type="button" className={btnPrimary} onClick={() => go("deals")}>{t("feat.compare.t")}</button>
@@ -10791,6 +10848,7 @@ export function App() {
         { label: t("footer.terms"), action: () => goInfo("terms") },
         { label: t("footer.affiliate"), action: () => goInfo("affiliate") },
         { label: t("footer.imprint"), action: () => goInfo("imprint") },
+        { label: t("footer.status"), action: () => goInfo("status") },
       ],
     },
   ];
