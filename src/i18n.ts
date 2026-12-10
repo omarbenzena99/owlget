@@ -1371,7 +1371,7 @@ const EXTRA: Partial<Record<Lang, Dict>> = {
     "ai.recommended": "Recommended", "ai.u.cartesia": "Cartesia voice", "ai.u.cartesiaSuffix": "characters this month (free: 20,000 credits ≈ 27 min speech)", "ai.u.eleven": "ElevenLabs voice", "ai.u.elevenSuffix": "characters this month (free: 10,000)",
     "ai.cartesia.name": "Cartesia Sonic — instant voice (recommended)", "ai.cartesia.powers": "Owlget's fastest, most natural voice: replies start almost instantly, warm and human like ChatGPT's voice, in German, English and 40+ languages.", "ai.cartesia.free": "Free: 20,000 credits (about 27 minutes of speech) to try; Pro is $5/month if you ever want more. No device voice is ever used.", "ai.cartesia.steps": "Open Cartesia and create a free account.\nGo to API Keys and create a key.\nCopy the key and paste it below, then tap Test.", "ai.cartesia.link": "Get your free Cartesia key",
     "ai.eleven.name": "ElevenLabs — premium voice (alternative)", "ai.eleven.powers": "The most realistic AI voice. Owlget uses it when Cartesia is not connected.", "ai.eleven.free": "Free: 10,000 characters/month (non-commercial); Starter is $5/month.", "ai.eleven.steps": "Open ElevenLabs and create a free account.\nOpen Settings → API Keys and create a key.\nCopy the key and paste it below, then tap Test.", "ai.eleven.link": "Get your free ElevenLabs key",
-    "ai.cloudflare.name": "Cloudflare Workers AI — avatar upgrade (optional)", "ai.cloudflare.powers": "Higher-quality free avatar generation (about 50–200 images/day) when you tap Generate.", "ai.cloudflare.free": "Free with a Cloudflare account; paste as accountId:apiToken.", "ai.cloudflare.steps": "Open Cloudflare and create a free account.\nCreate an API token with Workers AI access and note your Account ID.\nPaste below as accountId:apiToken, then tap Test.", "ai.cloudflare.link": "Open Cloudflare",
+    "ai.cloudflare.name": "Cloudflare Workers AI — backup brain + avatars (optional)", "ai.cloudflare.powers": "The backup brain: last in the AI fallback chain (after Gemini, Groq and OpenRouter) for chat answers and drafts, plus higher-quality free avatar generation (about 50–200 images/day) when you tap Generate. On the server it can also come from CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN.", "ai.cloudflare.free": "Free with a Cloudflare account; paste as accountId:apiToken.", "ai.cloudflare.steps": "Open Cloudflare and create a free account.\nCreate an API token with Workers AI access and note your Account ID.\nPaste below as accountId:apiToken, then tap Test.", "ai.cloudflare.link": "Open Cloudflare",
     "avatar.hintNew": "Pick from 24 avatars, or generate a new one — generation works even without a key (Gemini first, then a free no-key generator).",
     "profile.payTitle": "Payment preference", "profile.payHint": "Used everywhere: deal rankings, budgets and verdicts follow your choice.",
     "profile.countryCurrency": "Country & currency", "profile.fxNote": "Prices are checked in euros at the shop, then shown in your currency. Rate: ECB via frankfurter.app, {date}. The original price always stays visible on offers.",
@@ -1405,7 +1405,7 @@ const EXTRA: Partial<Record<Lang, Dict>> = {
     "ai.recommended": "Empfohlen", "ai.u.cartesia": "Cartesia-Stimme", "ai.u.cartesiaSuffix": "Zeichen in diesem Monat (kostenlos: 20.000 Credits ≈ 27 Min. Sprache)", "ai.u.eleven": "ElevenLabs-Stimme", "ai.u.elevenSuffix": "Zeichen in diesem Monat (kostenlos: 10.000)",
     "ai.cartesia.name": "Cartesia Sonic — Sofort-Stimme (empfohlen)", "ai.cartesia.powers": "Owlgets schnellste, natürlichste Stimme: Antworten beginnen fast sofort, warm und menschlich wie ChatGPTs Stimme, auf Deutsch, Englisch und in 40+ Sprachen.", "ai.cartesia.free": "Kostenlos: 20.000 Credits (ca. 27 Minuten Sprache) zum Testen; Pro kostet 5 $/Monat, falls Sie mehr brauchen. Die Handy-Stimme wird nie genutzt.", "ai.cartesia.steps": "Öffnen Sie Cartesia und erstellen Sie ein kostenloses Konto.\nGehen Sie zu API Keys und erstellen Sie einen Schlüssel.\nKopieren Sie den Schlüssel, fügen Sie ihn unten ein und tippen Sie auf Testen.", "ai.cartesia.link": "Kostenlosen Cartesia-Schlüssel holen",
     "ai.eleven.name": "ElevenLabs — Premium-Stimme (Alternative)", "ai.eleven.powers": "Die realistischste KI-Stimme. Owlget nutzt sie, wenn Cartesia nicht verbunden ist.", "ai.eleven.free": "Kostenlos: 10.000 Zeichen/Monat (nicht kommerziell); Starter 5 $/Monat.", "ai.eleven.steps": "Öffnen Sie ElevenLabs und erstellen Sie ein kostenloses Konto.\nÖffnen Sie Einstellungen → API Keys und erstellen Sie einen Schlüssel.\nKopieren Sie den Schlüssel, fügen Sie ihn unten ein und tippen Sie auf Testen.", "ai.eleven.link": "Kostenlosen ElevenLabs-Schlüssel holen",
-    "ai.cloudflare.name": "Cloudflare Workers AI — Avatar-Upgrade (optional)", "ai.cloudflare.powers": "Hochwertigere kostenlose Avatar-Erstellung (ca. 50–200 Bilder/Tag), wenn Sie auf Generieren tippen.", "ai.cloudflare.free": "Kostenlos mit Cloudflare-Konto; einfügen als accountId:apiToken.", "ai.cloudflare.steps": "Öffnen Sie Cloudflare und erstellen Sie ein kostenloses Konto.\nErstellen Sie ein API-Token mit Workers-AI-Zugriff und notieren Sie Ihre Account-ID.\nFügen Sie unten accountId:apiToken ein und tippen Sie auf Testen.", "ai.cloudflare.link": "Cloudflare öffnen",
+    "ai.cloudflare.name": "Cloudflare Workers AI — Ersatz-Gehirn + Avatare (optional)", "ai.cloudflare.powers": "Das Ersatz-Gehirn: zuletzt in der KI-Fallback-Kette (nach Gemini, Groq und OpenRouter) für Chat-Antworten und Entwürfe, plus hochwertigere kostenlose Avatar-Erstellung (ca. 50–200 Bilder/Tag), wenn Sie auf Generieren tippen. Auf dem Server geht es auch über CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN.", "ai.cloudflare.free": "Kostenlos mit Cloudflare-Konto; einfügen als accountId:apiToken.", "ai.cloudflare.steps": "Öffnen Sie Cloudflare und erstellen Sie ein kostenloses Konto.\nErstellen Sie ein API-Token mit Workers-AI-Zugriff und notieren Sie Ihre Account-ID.\nFügen Sie unten accountId:apiToken ein und tippen Sie auf Testen.", "ai.cloudflare.link": "Cloudflare öffnen",
     "avatar.hintNew": "Wählen Sie aus 24 Avataren oder generieren Sie einen neuen — das geht auch ohne Schlüssel (zuerst Gemini, dann ein kostenloser Generator ohne Schlüssel).",
     "profile.payTitle": "Zahlungsart", "profile.payHint": "Gilt überall: Ranglisten, Budgets und Urteile folgen Ihrer Wahl.",
     "profile.countryCurrency": "Land & Währung", "profile.fxNote": "Preise werden beim Shop in Euro geprüft und dann in Ihrer Währung gezeigt. Kurs: EZB über frankfurter.app, {date}. Der Originalpreis bleibt bei Angeboten immer sichtbar.",
@@ -8204,3 +8204,69 @@ const EXTRA24: Partial<Record<Lang, Dict>> = {
   },
 };
 for (const l of Object.keys(EXTRA24) as Lang[]) { const d = EXTRA24[l]; if (d) Object.assign(DICTS[l], d); }
+
+const EXTRA25: Partial<Record<Lang, Dict>> = {
+  en: {
+    "ai.openrouter.name": "OpenRouter — free-model fallback brain (optional)",
+    "ai.openrouter.powers": "One key reaches many free models. Owlget reads OpenRouter's live model list, keeps only the :free ones (never a hardcoded model ID), and uses them as the third brain in the fallback chain — after Gemini and Groq, before Cloudflare — for chat answers, deal extraction and negotiation drafts.",
+    "ai.openrouter.free": "Free models cost nothing; the key itself is free. Paid models are never used — only :free variants.",
+    "ai.openrouter.steps": "Open OpenRouter and create a free account.\nOpen Keys and create an API key (it starts with sk-or-).\nPaste the key below, then tap Test connection — the test reads the live free-model list.",
+    "ai.openrouter.link": "Get your free OpenRouter key",
+    "ready.openrouter": "OpenRouter key (OPENROUTER_API_KEY)",
+    "ready.cloudflare": "Cloudflare Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)",
+    "voice.lockNote": "One locked voice per conversation: the highest-priority connected voice (Cartesia, then ElevenLabs, then Gemini — always the same one) speaks for the whole chat. If it fails, Owlget retries that same voice once, then stays silent. It never switches to a different voice or your device voice mid-conversation.",
+    "vlog.title": "Voice log",
+    "vlog.intro": "Owlget's voice is locked: one voice ID per provider, and every conversation is pinned deterministically to the highest-priority connected provider — a failure retries the same voice once, then Owlget stays silent instead of switching voices. Every failure is logged here with its provider and voice ID.",
+    "vlog.lockedTitle": "Locked voice IDs",
+    "vlog.recentTitle": "Recent voice failures",
+    "vlog.empty": "No voice failures logged — every spoken reply so far used its locked voice.",
+    "router.title": "AI router test",
+    "router.intro": "The fallback chain for every AI call: Gemini → Groq → OpenRouter :free → Cloudflare Workers AI → built-in inference. Tick providers to break them with a mock failure, then run the test — connected providers answer a tiny real probe, broken ones are skipped in order.",
+    "router.failLabel": "Simulate failure for",
+    "router.failToggle": "Break {provider}",
+    "router.run": "Run router test",
+    "router.running": "Testing…",
+    "router.stateServed": "Served",
+    "router.stateSimulated": "Mock failure — skipped",
+    "router.stateFailed": "Failed — skipped",
+    "router.stateNotConnected": "Not connected",
+  },
+  de: {
+    "ai.openrouter.name": "OpenRouter — Ersatz-Gehirn mit Free-Modellen (optional)",
+    "ai.openrouter.powers": "Ein Schlüssel erreicht viele kostenlose Modelle. Owlget liest OpenRouters Live-Modellliste, behält nur die :free-Varianten (nie eine hartcodierte Modell-ID) und nutzt sie als drittes Gehirn in der Fallback-Kette — nach Gemini und Groq, vor Cloudflare — für Chat-Antworten, Angebots-Extraktion und Verhandlungsentwürfe.",
+    "ai.openrouter.free": "Free-Modelle kosten nichts; der Schlüssel selbst ist kostenlos. Bezahlte Modelle werden nie genutzt — nur :free-Varianten.",
+    "ai.openrouter.steps": "Öffnen Sie OpenRouter und erstellen Sie ein kostenloses Konto.\nÖffnen Sie Keys und erstellen Sie einen API-Schlüssel (er beginnt mit sk-or-).\nFügen Sie den Schlüssel unten ein und tippen Sie auf Verbindung testen — der Test liest die Live-Liste der Free-Modelle.",
+    "ai.openrouter.link": "Ihren kostenlosen OpenRouter-Schlüssel holen",
+    "ready.openrouter": "OpenRouter-Schlüssel (OPENROUTER_API_KEY)",
+    "ready.cloudflare": "Cloudflare Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)",
+    "voice.lockNote": "Eine gesperrte Stimme pro Gespräch: Die verbundene Stimme mit der höchsten Priorität (Cartesia, dann ElevenLabs, dann Gemini — immer dieselbe) spricht für den ganzen Chat. Schlägt sie fehl, wiederholt Owlget dieselbe Stimme einmal und bleibt dann stumm. Es wechselt nie mitten im Gespräch zu einer anderen Stimme oder zu Ihrer Gerätestimme.",
+    "vlog.title": "Stimm-Protokoll",
+    "vlog.intro": "Owlgets Stimme ist gesperrt: eine Stimm-ID pro Anbieter, und jedes Gespräch wird deterministisch an den verbundenen Anbieter mit der höchsten Priorität gebunden — ein Fehler wiederholt dieselbe Stimme einmal, dann bleibt Owlget stumm, statt die Stimme zu wechseln. Jeder Fehler steht hier mit Anbieter und Stimm-ID.",
+    "vlog.lockedTitle": "Gesperrte Stimm-IDs",
+    "vlog.recentTitle": "Letzte Stimmfehler",
+    "vlog.empty": "Keine Stimmfehler protokolliert — jede gesprochene Antwort nutzte bisher ihre gesperrte Stimme.",
+    "router.title": "KI-Router-Test",
+    "router.intro": "Die Fallback-Kette für jeden KI-Aufruf: Gemini → Groq → OpenRouter :free → Cloudflare Workers AI → eingebaute Inferenz. Anbieter antippen, um sie mit einem Mock-Fehler zu brechen, dann den Test starten — verbundene Anbieter beantworten eine winzige echte Probe, gebrochene werden der Reihe nach übersprungen.",
+    "router.failLabel": "Fehler simulieren für",
+    "router.failToggle": "{provider} brechen",
+    "router.run": "Router-Test starten",
+    "router.running": "Teste…",
+    "router.stateServed": "Beantwortet",
+    "router.stateSimulated": "Mock-Fehler — übersprungen",
+    "router.stateFailed": "Fehlgeschlagen — übersprungen",
+    "router.stateNotConnected": "Nicht verbunden",
+  },
+};
+for (const l of Object.keys(EXTRA25) as Lang[]) { const d = EXTRA25[l]; if (d) Object.assign(DICTS[l], d); }
+
+const EXTRA26: Partial<Record<Lang, Dict>> = {
+  en: {
+    "router.mockToggle": "Mock answers (deterministic)",
+    "router.stateSimulatedServed": "Mock-served",
+  },
+  de: {
+    "router.mockToggle": "Mock-Antworten (deterministisch)",
+    "router.stateSimulatedServed": "Mock-beantwortet",
+  },
+};
+for (const l of Object.keys(EXTRA26) as Lang[]) { const d = EXTRA26[l]; if (d) Object.assign(DICTS[l], d); }
