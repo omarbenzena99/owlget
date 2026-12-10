@@ -86,6 +86,14 @@ const offerSchema = z.object({
   // image, retailer API image). An offer without one is not a verified
   // exact-product offer and is rejected by the search/read gates.
   imageUrl: z.string().nullable().optional(),
+  // THE one "cheapest / best price" flag: set server-side by
+  // markBestOffer (single source of truth) on exactly one offer per
+  // report — the cheapest headline-eligible offer. Every surface
+  // (Find deals card, chat rows, live orb, swipe deck) renders the
+  // badge from THIS flag and never recomputes its own cheapest, so
+  // the badge, the "Best price" header and the verdict can never
+  // contradict each other again.
+  isBestPrice: z.boolean().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -261,14 +269,78 @@ function landingZone(opening: number, walkaway: number): { low: number; high: nu
   return { low, high };
 }
 
+// =====================================================================
+// ONE headline rule — the single source of truth for what "best
+// price" / "cheapest" may mean on EVERY surface (report header,
+// cheapest badge, verdict sentence, Buy pick, dashboard total).
+// An offer may headline only when a buyer could actually act on it:
+//   • NOT out of stock (an unpayable price is not a best price — the
+//     live AirPods failure headlined an out-of-stock offer cheapest);
+//   • NOT refurbished / used / B-Ware, UNLESS the user's own words
+//     asked for refurbished stock (a refurb marketplace — Back
+//     Market, refurbed — is refurb by definition, whatever its page
+//     calls the item).
+// Stock "unknown" stays eligible: the source simply didn't state
+// stock, and the UI labels it exactly that ("Stock not confirmed").
+// =====================================================================
+const REFURB_QUERY_RE = /\b(refurbished|refurb|renewed|gebraucht|generalüberholt|second[-\s]?hand|pre[-\s]?owned|b[-\s]?ware|used)\b/i;
+function wantsRefurbished(text: string | null | undefined): boolean {
+  return REFURB_QUERY_RE.test(text ?? "");
+}
+const REFURB_RETAILER_RE = /back\s?market|refurbed/i;
+const REFURB_TEXT_RE = /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt)\b/i;
+function isRefurbOffer(o: Offer): boolean {
+  if (o.condition === "refurbished") return true;
+  if (REFURB_RETAILER_RE.test(o.retailer)) return true;
+  return REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""}`);
+}
+function headlineEligible(o: Offer, allowRefurb: boolean): boolean {
+  if (o.stock === "out") return false;
+  if (!allowRefurb && isRefurbOffer(o)) return false;
+  return true;
+}
+// The ONE best offer of a report: the cheapest headline-eligible
+// offer by true total (price + known delivery), ties broken by the
+// lower item price. Returns -1 when nothing shown is eligible (all
+// out of stock / all unasked refurbished) — then the report honestly
+// has NO best price and NO cheapest badge anywhere.
+function bestOfferIndex(offers: Offer[], query: string): number {
+  const allowRefurb = wantsRefurbished(query);
+  let best = -1;
+  for (let i = 0; i < offers.length; i++) {
+    const o = offers[i]!;
+    if (!headlineEligible(o, allowRefurb)) continue;
+    if (best < 0) { best = i; continue; }
+    const b = offers[best]!;
+    const ot = o.totalCents || o.priceCents;
+    const bt = b.totalCents || b.priceCents;
+    if (ot < bt || (ot === bt && o.priceCents < b.priceCents)) best = i;
+  }
+  return best;
+}
+// Stamp the flag on exactly the best offer (clearing it everywhere
+// else) so clients render the badge from this one decision.
+function markBestOffer(offers: Offer[], query: string): Offer[] {
+  const idx = bestOfferIndex(offers, query);
+  return offers.map((o, i) => (i === idx ? { ...o, isBestPrice: true } : { ...o, isBestPrice: false }));
+}
+// The best price OF a bare offer list (the flagged offer's item
+// price, or null when nothing is headline-eligible) — every place
+// that persists or reports a best price goes through this.
+function bestPriceOfOffers(offers: Offer[], query: string): number | null {
+  const idx = bestOfferIndex(offers, query);
+  return idx >= 0 ? offers[idx]!.priceCents : null;
+}
+
 // The ONE derivation of a deal report's best price: parse the stored
 // offers, apply the same link/title hygiene and price sanity as the
-// report read path, and take the cheapest SHOWN price. getDashboard's
-// saved total uses this too — the stored bestPriceCents column is a
-// cache written at search time and could disagree with the offers
-// the report actually shows (the "saved figure keeps changing"
-// complaint); deriving from the offers everywhere makes every
-// surface quote the same figure.
+// report read path, and take the price of the ONE best offer (see
+// bestOfferIndex — out-of-stock and unasked-refurbished offers never
+// set the figure). getDashboard's saved total uses this too — the
+// stored bestPriceCents column is a cache written at search time and
+// could disagree with the offers the report actually shows (the
+// "saved figure keeps changing" complaint); deriving from the offers
+// everywhere makes every surface quote the same figure.
 function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): number | null {
   let offers: Offer[] = [];
   try {
@@ -285,7 +357,11 @@ function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): nu
   // dropped on read, never re-shown as offers (live AirPods failure).
   offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   offers = sanitizePriceOffers(row.query, offers).offers;
-  return offers.length > 0 ? Math.min(...offers.map((o) => o.priceCents)) : row.bestPriceCents;
+  // The headline figure is the flagged best offer's item price — the
+  // same offer that wears the cheapest badge. Offers exist but none
+  // is eligible (all out of stock / unasked refurbished) → no best
+  // price at all, never the cheapest unpayable number.
+  return bestPriceOfOffers(offers, row.query);
 }
 
 function toDeal(row: typeof schema.dealRequests.$inferSelect) {
@@ -307,6 +383,11 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // the cleanup existed are cut back to the product name here too
   // (display-level only — stored rows are not rewritten).
   offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
+  // Image hygiene on read: a retailer-logo / og-default / placeholder
+  // image saved before the junk-image gate existed is not a product
+  // photo — drop it so the row renders its honest imageless state
+  // instead of the shop's logo dressed up as the product.
+  offers = offers.map((o) => (o.imageUrl && isJunkProductImage(o.imageUrl) ? { ...o, imageUrl: null } : o));
   offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
@@ -325,6 +406,10 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
       if (lead) offers.unshift(lead);
     }
   }
+  // ONE cheapest flag for every surface, stamped here on read (the
+  // flag travels with its offer, so the scanned-link lead reorder
+  // above cannot detach the badge from the best offer).
+  offers = markBestOffer(offers, row.query);
   return {
     id: row.id,
     query: row.query,
@@ -651,14 +736,33 @@ function isJunkScrapeTitle(title: string | null | undefined): boolean {
   const t = (title ?? "").trim();
   return t.length < 4 || JUNK_SCRAPE_TITLE.test(t);
 }
+// Retailer chrome is not a product photo: the shop's generic
+// social-share picture (og-default), its brand logo or a placeholder
+// were rendered as the product's photo in the live test. A URL whose
+// file name or /logo(s)/brand path marks it as such chrome is
+// rejected at every point an offer image is accepted (page fetch,
+// evidence merge, exact-product gate, buy gate, read hygiene).
+const JUNK_IMAGE_NAME =
+  /(og[-_]?default|default[-_]?og|og[-_]?image|ogimage|placeholder|no[-_]?image|image[-_]?missing|share[-_]?image|social[-_]?share|default[-_]?image|logo)/i;
+function isJunkProductImage(url: string | null | undefined): boolean {
+  if (!url || !/^https:\/\//i.test(url)) return true;
+  try {
+    const u = new URL(url);
+    const file = u.pathname.split("/").filter(Boolean).pop() ?? "";
+    if (JUNK_IMAGE_NAME.test(file)) return true;
+    if (/\/(logos?|brand|branding)\//i.test(u.pathname)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
 function isExactProductOffer(o: Offer): boolean {
   return (
     o.urlKind === "product" &&
     !!o.url &&
     isStructurallyValidOfferUrl(o.url) &&
     !isJunkScrapeTitle(o.title) &&
-    !!o.imageUrl &&
-    /^https:\/\//i.test(o.imageUrl)
+    !isJunkProductImage(o.imageUrl)
   );
 }
 
@@ -818,7 +922,7 @@ function sanitizeOfferLink(o: Offer, product: string): Offer {
 // €159.99 eBay vs €242.86 Conrad failure).
 const BOT_WALL_URL = /splash|captcha|challenge|botwall|robot|consent|cookie|sign[-_]?in|login|verify|authwall|blocked/i;
 const linkCheckCache = new Map<string, { at: number; dead: boolean }>();
-async function checkOfferLinkLive(url: string): Promise<boolean> {
+async function checkOfferLinkLive(url: string, product?: string | null): Promise<boolean> {
   const hit = linkCheckCache.get(url);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return !hit.dead;
   let dead = false;
@@ -836,7 +940,33 @@ async function checkOfferLinkLive(url: string): Promise<boolean> {
         },
       });
       if (res.status === 404 || res.status === 410) dead = true;
-      else if (res.url && res.url !== url && !BOT_WALL_URL.test(res.url) && isCategoryOrSearchUrl(res.url)) dead = true;
+      else if (res.url && res.url !== url && !BOT_WALL_URL.test(res.url)) {
+        if (isCategoryOrSearchUrl(res.url)) dead = true;
+        else if (product) {
+          // Redirect verification: the landing page must still be
+          // THIS product. Aggregator redirectors (the live Geizhals
+          // case) can bounce an AirPods link onto a RAM kit — a
+          // different product whose price is not this product's
+          // price. A cross-host redirect, or any redirect for a
+          // model-coded product, is verified against the landing
+          // page's own title; a title that names another product
+          // marks the link dead. An unreadable landing page keeps
+          // the link (a bot-thinned response is not proof).
+          let crossHost = false;
+          try { crossHost = new URL(res.url).hostname.toLowerCase() !== new URL(url).hostname.toLowerCase(); } catch { crossHost = true; }
+          if (crossHost || modelCodes(product).length > 0) {
+            try {
+              const html = (await res.text()).slice(0, 200_000);
+              const rawT =
+                /<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1] ??
+                /property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1] ??
+                "";
+              const landTitle = decodeHtmlEntities(rawT).trim();
+              if (landTitle && !titleMatchesProduct(landTitle, product)) dead = true;
+            } catch { /* keep the link */ }
+          }
+        }
+      }
       try { await res.body?.cancel(); } catch { /* ignore */ }
     } finally {
       clearTimeout(timer);
@@ -858,7 +988,7 @@ async function validateOfferLinks(offers: Offer[], product: string): Promise<Off
         // Search fallbacks are validated live too (cached per URL):
         // a fallback template that turns out dead (404/410) loses its
         // link rather than sending the user to a dead results page.
-        if (!(await checkOfferLinkLive(fixed.url))) {
+        if (!(await checkOfferLinkLive(fixed.url, product))) {
           fixed = { ...fixed, url: null, urlKind: "product" as const };
         }
         out.push(fixed);
@@ -874,7 +1004,7 @@ async function validateOfferLinks(offers: Offer[], product: string): Promise<Off
         const isAggregatorLabel = /^(idealo|geizhals|billigerde|check24)$/.test(labelHost);
         if (!isAggregatorLabel && labelHost.length >= 4 && !urlHost.includes(labelHost) && !labelHost.includes(urlHost)) {
           fixed = downgradeOfferLink(fixed, product);
-        } else if (!(await checkOfferLinkLive(fixed.url))) {
+        } else if (!(await checkOfferLinkLive(fixed.url, product))) {
           fixed = downgradeOfferLink(fixed, product);
         }
       }
@@ -914,6 +1044,21 @@ function offerRelevant(title: string, url: string | null, text: string, product:
   }
   if (ACCESSORY_RE.test(title)) return false;
   return true;
+}
+// Does a page title still name the product that was asked for? Used
+// to verify REDIRECTS: an aggregator redirector (the live Geizhals
+// case) can land on a wholly different product — a RAM kit instead
+// of AirPods — whose price and image must never be filed under the
+// searched product. At least half of the product's distinctive
+// tokens (brand / model words, digits included) must appear in the
+// landing page's title.
+function titleMatchesProduct(title: string, product: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9äöüß]+/gi, " ");
+  const tokens = norm(product).split(/\s+/).filter((w) => w.length >= 3 || /\d/.test(w));
+  if (tokens.length === 0) return true;
+  const hay = norm(title);
+  const hits = tokens.filter((w) => hay.includes(w)).length;
+  return hits >= Math.max(1, Math.ceil(tokens.length / 2));
 }
 const NICHE_RE = /sleep|schlaf|sleeping|tv headphones|fernseh|television|baby|kleinkind|kids|kinder|children|junior|toddler|gecko|pogs|swim|schwimm/i;
 function isNiche(title: string, product: string): boolean {
@@ -1314,7 +1459,7 @@ async function purgeImplausiblePricesForScope(
         .update(schema.dealRequests)
         .set({
           offersJson: JSON.stringify(sanity.offers),
-          bestPriceCents: sanity.offers.length > 0 ? Math.min(...sanity.offers.map((o) => o.priceCents)) : null,
+          bestPriceCents: bestPriceOfOffers(sanity.offers, row.query),
           ...(sanity.offers.length === 0
             ? {
                 verdict: "The prices saved with this report were removed as implausible misprices (they were far outside this product's real price range). Search again for current, verified prices.",
@@ -2322,7 +2467,7 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&euro;/g, "€");
 }
 
-async function fetchRetailerPage(url: string, timeoutMs = 10000): Promise<{ title: string; text: string; imageUrl: string | null } | null> {
+async function fetchRetailerPage(url: string, timeoutMs = 10000, product?: string | null): Promise<{ title: string; text: string; imageUrl: string | null } | null> {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -2361,6 +2506,19 @@ async function fetchRetailerPage(url: string, timeoutMs = 10000): Promise<{ titl
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 6000);
+      // Redirect verification: following a redirect is only trusted
+      // when the page it lands on is still THIS product. Aggregator
+      // redirectors (the live Geizhals case) can land on a wholly
+      // different product — a RAM kit instead of AirPods — whose
+      // price and image would otherwise be filed under the searched
+      // product. A cross-host redirect, or any redirect when the
+      // product names a model code, must title-match the product;
+      // a mismatch rejects the fetch outright.
+      if (product && res.url && res.url !== url) {
+        let crossHost = false;
+        try { crossHost = new URL(res.url).hostname.toLowerCase() !== new URL(url).hostname.toLowerCase(); } catch { crossHost = true; }
+        if ((crossHost || modelCodes(product).length > 0) && !titleMatchesProduct(title, product)) return null;
+      }
       // The structured price is appended as an explicit line so the
       // deterministic parser sees it even when the rendered text hides
       // the price behind scripts: "Price: 212.00 EUR". The page's own
@@ -2376,6 +2534,9 @@ async function fetchRetailerPage(url: string, timeoutMs = 10000): Promise<{ titl
       let imageUrl: string | null = null;
       if (imageRaw) { try { imageUrl = new URL(imageRaw, url).toString(); } catch { imageUrl = null; } }
       if (imageUrl && !/^https:\/\//i.test(imageUrl)) imageUrl = null;
+      // The shop's generic og-default / logo / placeholder picture
+      // is not the product's photo — never hand it out as one.
+      if (imageUrl && isJunkProductImage(imageUrl)) imageUrl = null;
       const availLine = ld.availability ? `\nAvailability: ${ld.availability}` : "";
       return { title: title || "Product page", text: `${text}${priceLine}${idLines}${availLine}`, imageUrl };
     } finally {
@@ -2527,7 +2688,11 @@ async function gatherEvidence(
         // offer titles (and passport names) come from these titles.
         const placeholder = /^(product page|result)$/i.test(it.title.trim());
         const keepTitle = placeholder && prev && !/^(product page|result)$/i.test(prev.title.trim());
-        byUrl.set(k, { ...(keepTitle ? { ...it, title: prev.title } : it), imageUrl: it.imageUrl ?? prev?.imageUrl ?? null });
+        // A retailer-logo / og-default / placeholder image is not a
+        // product photo: it never enters the evidence pool, and it
+        // never displaces a real product image already held.
+        const img = !isJunkProductImage(it.imageUrl) ? it.imageUrl! : !isJunkProductImage(prev?.imageUrl) ? prev?.imageUrl ?? null : null;
+        byUrl.set(k, { ...(keepTitle ? { ...it, title: prev.title } : it), imageUrl: img });
       }
       sources.add(it.source);
     }
@@ -2555,7 +2720,7 @@ async function gatherEvidence(
     const ext = await tavilyExtract(ctx, callKey, [scannedUrl]);
     if (ext[0]) scanned = { ...ext[0], source: retailerFromUrl(scannedUrl) };
     if (!scanned || parseEuroPrices(scanned.text).length === 0) {
-      const page = await fetchRetailerPage(scannedUrl);
+      const page = await fetchRetailerPage(scannedUrl, 10000, product);
       if (page && (!scanned || parseEuroPrices(scanned.text).length === 0 || page.text.length > scanned.text.length)) {
         scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text, imageUrl: page.imageUrl };
       }
@@ -2642,7 +2807,7 @@ async function gatherEvidence(
       .slice(0, 4)
       .map((it) => it.url!);
     for (const u of urls) {
-      const page = await fetchRetailerPage(u);
+      const page = await fetchRetailerPage(u, 10000, product);
       if (page) add([{ title: page.title, source: retailerFromUrl(u), url: u, text: page.text, imageUrl: page.imageUrl }]);
       if (hasUsablePrice()) break;
     }
@@ -2967,6 +3132,9 @@ async function searchOffers(
   const prof = await profileLocale(ctx);
   const lang = langOpt ?? prof.lang;
   const T = VERDICT_T[lang];
+  // Refurbished stock may headline ONLY when the user's own words
+  // asked for it — the one headline rule (headlineEligible).
+  const allowRefurb = wantsRefurbished(product);
   const checkedAt = new Date();
   const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
   const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, product, lang, opts);
@@ -3307,6 +3475,12 @@ async function searchOffers(
         // Risky sellers never headline: they sink below trusted offers.
         const ar = a.isRisky ? 1 : 0; const br = b.isRisky ? 1 : 0;
         if (ar !== br) return ar - br;
+        // Headline eligibility next: an out-of-stock offer, or an
+        // unasked refurbished one, sinks below every buyable new
+        // offer — it stays listed and labelled, but it never leads
+        // the report while a buyable offer exists.
+        const ae = headlineEligible(a, allowRefurb) ? 0 : 1; const be = headlineEligible(b, allowRefurb) ? 0 : 1;
+        if (ae !== be) return ae - be;
         if (payMode === "installments") {
           const am = a.monthlyCents ?? Number.MAX_SAFE_INTEGER; const bm = b.monthlyCents ?? Number.MAX_SAFE_INTEGER;
           if (am !== bm) return am - bm;
@@ -3319,7 +3493,10 @@ async function searchOffers(
 
   let verdict: string;
   if (offers.length > 0) {
-    const best = offers[0]!;
+    // The verdict's "cheapest" is the ONE best offer (headline rule):
+    // never an out-of-stock or unasked-refurbished row, even when
+    // its number is the lowest on the page.
+    const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
     const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
     if (budgetCents != null) {
       if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
@@ -3359,7 +3536,7 @@ async function searchOffers(
     // category/search/filter shell — is dropped, never shown.
     offers = await Promise.all(offers.map(async (o) => {
       if (o.url && (!o.imageUrl || isJunkScrapeTitle(o.title))) {
-        const page = await fetchRetailerPage(o.url, 4500);
+        const page = await fetchRetailerPage(o.url, 4500, product);
         if (page) {
           const sc2 = parseStockCondition(page.text);
           return {
@@ -3392,9 +3569,12 @@ async function searchOffers(
       }
     }
     // Rebuild the verdict's headline from the validated best offer so
-    // the text can never name a shop whose link was downgraded away.
+    // the text can never name a shop whose link was downgraded away
+    // — the best offer by the ONE headline rule, not merely the
+    // first row (a scanned link may lead, and out-of-stock /
+    // unasked-refurbished rows never headline).
     if (offers.length > 0) {
-      const best = offers[0]!;
+      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
       const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
       if (budgetCents != null) {
         if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
@@ -3408,6 +3588,10 @@ async function searchOffers(
     const checkedList = allSources.length > 0 ? allSources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
     verdict = `${T.none(product, checkedList)} ${T.checkedAt(fmtTime(checkedAt, lang))}`;
   }
+  // Stamp the ONE cheapest flag last, on the final validated list,
+  // so a fresh report and a re-read report carry the identical
+  // badge decision (toDeal re-stamps the same way on read).
+  offers = markBestOffer(offers, product);
   return { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
 }
 
@@ -3526,7 +3710,16 @@ function parseStockCondition(text: string): { stock: string; condition: string; 
   else if (/nur\s*noch\s*\d+\s*(?:stück|auf\s*lager)|low\s*stock|wenige\s*verfügbar/i.test(t)) stock = "low";
   else if (/auf\s*lager|in\s*stock|sofort\s*lieferbar|lieferbar|verfügbar|instock|schema\.org\/instock/i.test(t)) stock = "in_stock";
   let condition = "new";
-  if (/\b(b[-\u2010-\u2015]ware|refurbished|gebraucht|used|pre-owned)\b/i.test(t)) condition = "refurbished";
+  // Condition needs a STRONG signal: a bare "used" ("can be used
+  // with …", "used by professionals") on a NEW product's page must
+  // not brand it refurbished — that false positive would silently
+  // exile a genuine new offer from the best price. Explicit
+  // refurbished/used-stock wording (or "used" tied to the item's
+  // condition) is what counts.
+  if (
+    /\b(b[-\u2010-\u2015]ware|refurbished|generalüberholt|gebraucht|pre-owned|second[-\s]?hand|refurb)\b/i.test(t) ||
+    /\bused\b[^.]{0,24}\b(like new|condition|item|product|gerät|artikel)\b/i.test(t)
+  ) condition = "refurbished";
   const mDel = /(?:lieferzeit|delivery\s*time|lieferung)[^.\n]{0,40}?(\d{1,2}\s*(?:-\s*\d{1,2}\s*)?(?:werktage|arbeitstage|business\s*days|tage|days))/i.exec(t);
   return { stock, condition, deliveryTime: mDel?.[1]?.trim() ?? null };
 }
@@ -3551,10 +3744,12 @@ async function runProtectionCheck(
   const { lang } = await profileLocale(ctx);
   const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
   // A price drop only counts against a price the user could actually
-  // pay: an out-of-stock offer is not a buyable price, so the check
-  // compares against the cheapest IN-STOCK offer (and finds no drop
-  // when everything is out of stock).
-  const best = offers.find((o) => o.stock !== "out") ?? null;
+  // pay: an out-of-stock offer is not a buyable price, and neither is
+  // refurbished stock standing in for the new item the user bought —
+  // the check compares against the ONE best offer by the headline
+  // rule (and finds no drop when nothing eligible exists).
+  const bestIdx = bestOfferIndex(offers, item.name);
+  const best = bestIdx >= 0 ? offers[bestIdx]! : null;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   let status: string = item.protectionStatus === "none" ? "watching" : item.protectionStatus;
@@ -4125,7 +4320,7 @@ async function gatherCouponEvidence(ctx: Ctx, retailer: string): Promise<Evidenc
 // €4.99-vs-€138.65 split came from two different delivery parses;
 // the search pipeline now keeps one delivery figure per offer — see
 // the enrichment step).
-type BuySkipReason = "no_verified_product" | "wrong_product" | "comparison_site" | "out_of_stock";
+type BuySkipReason = "no_verified_product" | "wrong_product" | "comparison_site" | "out_of_stock" | "refurbished";
 type BuyPick = {
   offer: Offer;
   totalCents: number;
@@ -4168,8 +4363,7 @@ function isBuyableOffer(o: Offer): boolean {
     !!o.url &&
     isVerifiedProductUrl(o.url) &&
     !isJunkScrapeTitle(o.title) &&
-    !!o.imageUrl &&
-    /^https:\/\//i.test(o.imageUrl)
+    !isJunkProductImage(o.imageUrl)
   );
 }
 function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPick | null {
@@ -4179,7 +4373,12 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
   // it). It is excluded from the pick and the alternatives alike and
   // reported in skippedCheaper with the out_of_stock reason, so the
   // card can say exactly why the cheapest price is not the buy.
-  const eligible = offers.filter((o) => isBuyableOffer(o) && o.stock !== "out");
+  // Refurbished stock is the same kind of ineligibility when the
+  // user did not ask for it (the live AirPods failure: an
+  // out-of-stock REFURBISHED offer headlined as cheapest) — excluded
+  // here by the same headline rule, reported as "refurbished".
+  const allowRefurb = wantsRefurbished(query ?? "");
+  const eligible = offers.filter((o) => isBuyableOffer(o) && o.stock !== "out" && (allowRefurb || !isRefurbOffer(o)));
   if (eligible.length === 0) return null;
   // Wrong-generation guard: when the search names a generation /
   // version number ("AirPods Pro 2", "Series 9"), an offer whose
@@ -4230,11 +4429,13 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
     if (skippedCheaper && t >= skippedCheaper.totalCents) continue;
     const reason: BuySkipReason = o.stock === "out" && isBuyableOffer(o)
       ? "out_of_stock"
-      : o.sellerType === "aggregator" && direct.length > 0
-        ? "comparison_site"
-        : !isBuyableOffer(o)
-          ? (genTokens.length > 0 && !genMatch(o) ? "wrong_product" : "no_verified_product")
-          : "wrong_product";
+      : !allowRefurb && isRefurbOffer(o) && isBuyableOffer(o)
+        ? "refurbished"
+        : o.sellerType === "aggregator" && direct.length > 0
+          ? "comparison_site"
+          : !isBuyableOffer(o)
+            ? (genTokens.length > 0 && !genMatch(o) ? "wrong_product" : "no_verified_product")
+            : "wrong_product";
     skippedCheaper = { retailer: o.retailer, totalCents: t, reason };
   }
   const alternatives = directPool
@@ -4249,13 +4450,17 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
     skippedCheaper,
   };
 }
-function buyBlockReason(offers: Offer[]): "no_offers" | "no_verified_product" | "out_of_stock" {
+function buyBlockReason(offers: Offer[], query?: string): "no_offers" | "no_verified_product" | "out_of_stock" | "refurbished_only" {
   if (offers.length === 0) return "no_offers";
   // Every verified product page is out of stock: say that, not the
   // generic "no verified product" — the product pages exist, the
   // stock does not.
   const buyable = offers.filter(isBuyableOffer);
   if (buyable.length > 0 && buyable.every((o) => o.stock === "out")) return "out_of_stock";
+  // Verified, in-stock pages exist but every one of them is
+  // refurbished stock the user never asked for: say exactly that.
+  const inStock = buyable.filter((o) => o.stock !== "out");
+  if (inStock.length > 0 && !wantsRefurbished(query ?? "") && inStock.every((o) => isRefurbOffer(o))) return "refurbished_only";
   return "no_verified_product";
 }
 const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
@@ -4264,6 +4469,8 @@ const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
     "Buy it for me needs a verified product page. This deal only links to a category or search page, so there is no exact product to buy — open the deal and choose a verified offer instead.",
   out_of_stock:
     "Every verified offer for this product is marked out of stock right now, so there is nothing to buy yet — track it on your wishlist and Owlget will watch for it coming back.",
+  refurbished_only:
+    "Every in-stock verified offer for this product is refurbished or used stock, and you did not ask for refurbished — Owlget will not buy it as if it were new. Search again asking for refurbished if that is what you want.",
 };
 // The deepest honest handoff a link can make: where the retailer
 // supports a prefilled basket (Amazon, when the product URL carries
@@ -4529,7 +4736,7 @@ export const Actions = {
           // A scan/paste on a re-run records the link it came from —
           // the row must show the exact page the user pointed at.
           inputUrl: args.inputUrl ?? existing.inputUrl,
-          bestPriceCents: keepOffers.length > 0 ? Math.min(...keepOffers.map((o) => o.priceCents)) : null,
+          bestPriceCents: bestPriceOfOffers(keepOffers, args.query),
           negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
           status: existing.status === "dismissed" ? "report" : existing.status,
         }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
@@ -4569,7 +4776,7 @@ export const Actions = {
           offersJson: JSON.stringify(offers),
           verdict,
           negotiationDraft,
-          bestPriceCents: Math.min(...offers.map((o) => o.priceCents)),
+          bestPriceCents: bestPriceOfOffers(offers, args.query),
         })
         .returning();
       const row = inserted[0];
@@ -4909,7 +5116,10 @@ export const Actions = {
         };
       }
       const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents);
-      const best = offers[0];
+      // The tracked price is the ONE best offer by the headline rule
+      // — never an out-of-stock or unasked-refurbished headline.
+      const bestIdx = bestOfferIndex(offers, item.name);
+      const best = bestIdx >= 0 ? offers[bestIdx] : undefined;
       await db
         .update(schema.wishlistItems)
         .set({
@@ -6422,7 +6632,8 @@ export const Actions = {
         for (const w of stale) {
           try {
             const { offers } = await searchOffers(ctx, w.name, w.targetPriceCents, lang);
-            const best = offers[0] ?? null;
+            const bestIdx = bestOfferIndex(offers, w.name);
+            const best = bestIdx >= 0 ? offers[bestIdx]! : null;
             await db
               .update(schema.wishlistItems)
               .set({
@@ -8062,11 +8273,11 @@ export const Actions = {
   // page so the user finishes payment there in one tap.
   prepareBuy: defineAction({
     privileged: [privileged.readEnv],
-    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, no verified product page, or every verified offer out of stock). The default pick is the CHEAPEST eligible offer by total — eligible means a verified product page that is NOT marked out of stock; a risk/trust flag never silently overrides it; the pick carries its risk flag + reasons so the card can warn clearly, the other eligible offers come back as switchable alternatives, and a cheaper-but-ineligible offer (including an out-of-stock one) is reported in skippedCheaper with the reason it was skipped. An explicit offerUrl selection (one of the deal's eligible offers) is honoured instead of the default. Picks server-side so chat and Find deals always show the identical figure.",
+    description: "Quotes the one buyable offer for a deal: exact product title, retailer, price, delivery when the source states it and the single total (price + delivery; when delivery is unknown the total is the price alone and deliveryAtCheckout flags that delivery is added at the retailer's checkout — the buy still proceeds), or an honest reason no buy is possible (no offers, no verified product page, or every verified offer out of stock). The default pick is the CHEAPEST eligible offer by total — eligible means a verified product page that is NOT marked out of stock and NOT refurbished/used stock (unless the user's own words asked for refurbished); a risk/trust flag never silently overrides it; the pick carries its risk flag + reasons so the card can warn clearly, the other eligible offers come back as switchable alternatives, and a cheaper-but-ineligible offer (including an out-of-stock one) is reported in skippedCheaper with the reason it was skipped. An explicit offerUrl selection (one of the deal's eligible offers) is honoured instead of the default. Picks server-side so chat and Find deals always show the identical figure.",
     request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
     response: z.object({
       eligible: z.boolean(),
-      reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown", "out_of_stock"]).nullable(),
+      reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown", "out_of_stock", "refurbished_only"]).nullable(),
       productTitle: z.string(),
       imageUrl: z.string().nullable(),
       retailer: z.string().nullable(),
@@ -8106,7 +8317,7 @@ export const Actions = {
       skippedCheaper: z.object({
         retailer: z.string(),
         totalCents: z.number(),
-        reason: z.enum(["no_verified_product", "wrong_product", "comparison_site", "out_of_stock"]),
+        reason: z.enum(["no_verified_product", "wrong_product", "comparison_site", "out_of_stock", "refurbished"]),
       }).nullable(),
     }),
     async handler(ctx, args) {
@@ -8115,7 +8326,7 @@ export const Actions = {
       if (!pick) {
         return {
           eligible: false,
-          reason: buyBlockReason(offers),
+          reason: buyBlockReason(offers, deal.query),
           productTitle: cleanDealTitle(deal.query),
           imageUrl: null,
           retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
@@ -8172,7 +8383,7 @@ export const Actions = {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
       const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
-      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
+      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const db = ctx.db<typeof schema>();
       // Status only — bestPriceCents is the search's best price and
       // must never be rewritten with the picked offer's total (the
@@ -8204,7 +8415,7 @@ export const Actions = {
       if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
       const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
-      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
+      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const o = pick.offer;
       const today = new Date();
       const dayStr = (d: Date) => d.toISOString().slice(0, 10);
