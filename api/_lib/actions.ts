@@ -238,7 +238,7 @@ const SRV: Record<UiLang, Record<string, string>> = {
     "neg.sendManual": "Approved and logged. This seller isn't reachable through a connected API, so paste the message in the seller's own chat — Owlget tracks the reply and counters here in Messages.",
     "receipt.notFound": "No product with a price could be found in that text — paste the full order confirmation or receipt and try again.",
     "receipt.filed": "Filed in your library with price protection on — the passport fills in as Owlget learns more.",
-    "test.noKey": "No key saved yet — add your free key first, then test.", "test.geminiOk": "Connected — Gemini answered. Chat, scanning, summaries and Owlget's natural voice will use this one free key — no billing account needed.", "test.geminiBad": "Google rejected this key. Check you copied the whole key from Google AI Studio. No billing is needed for the Gemini free tier — skip any billing prompt.", "test.geminiErr": "Gemini didn't answer just now (error {status}). Your key is saved — try the test again in a minute.", "test.chirpOk": "Connected — optional Chirp upgrade is on. Spoken replies will prefer Chirp 3 HD for its larger allowance.", "test.chirpBad": "Google rejected this Chirp key. This upgrade needs billing enabled and the Cloud Text-to-Speech API enabled, with the key restricted to that API only. You can skip Chirp entirely — Owlget's voice already works free through Gemini.", "test.chirpErr": "Google Text-to-Speech didn't answer just now (error {status}). Your key is saved — try again in a minute, or just use the free Gemini voice.", "test.groqOk": "Connected — Groq answered. Voice typing will use Whisper, and Groq backs up the chat brain.", "test.groqBad": "Groq rejected this key. Check you copied the whole key from the Groq console (it starts with gsk_).", "test.groqErr": "Groq didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.tavilyOk": "Connected — Tavily answered. Deal searches and price checks will use live Tavily results.", "test.tavilyBad": "Tavily rejected this key. Check you copied the whole key from your Tavily dashboard.", "test.tavilyErr": "Tavily didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.network": "Couldn't reach the provider at all — this looks like a network problem, not your key. Try again in a minute.",
+    "test.noKey": "No key saved yet — add your free key first, then test.", "test.geminiOk": "Connected — Gemini answered. Chat, scanning, summaries and Owlget's natural voice will use this one free key — no billing account needed.", "test.geminiBad": "Google rejected this key. Check you copied the whole key from Google AI Studio. No billing is needed for the Gemini free tier — skip any billing prompt.", "test.geminiErr": "Gemini didn't answer just now (error {status}). Your key is saved — try the test again in a minute.", "test.chirpOk": "Connected — this Google Cloud key works. Note: Chirp is NOT part of Owlget's voice — spoken replies use only the locked chain Cartesia → ElevenLabs → Gemini, so this key is never used for speech.", "test.chirpBad": "Google rejected this Chirp key. This upgrade needs billing enabled and the Cloud Text-to-Speech API enabled, with the key restricted to that API only. You can skip Chirp entirely — Owlget's voice already works free through Gemini.", "test.chirpErr": "Google Text-to-Speech didn't answer just now (error {status}). Your key is saved — try again in a minute, or just use the free Gemini voice.", "test.groqOk": "Connected — Groq answered. Voice typing will use Whisper, and Groq backs up the chat brain.", "test.groqBad": "Groq rejected this key. Check you copied the whole key from the Groq console (it starts with gsk_).", "test.groqErr": "Groq didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.tavilyOk": "Connected — Tavily answered. Deal searches and price checks will use live Tavily results.", "test.tavilyBad": "Tavily rejected this key. Check you copied the whole key from your Tavily dashboard.", "test.tavilyErr": "Tavily didn't answer just now (error {status}). Your key is saved — try again in a minute.", "test.network": "Couldn't reach the provider at all — this looks like a network problem, not your key. Try again in a minute.",
     "scan.notPhoto": "That file isn't a photo Owlget can read — please use a JPG or PNG image.", "scan.noGemini": "Photo scanning needs the free Gemini connection. Add your free Gemini key in Profile → AI connections, then scan again — or just type the details in.", "scan.noGeminiNote": "Gemini is not connected yet.", "scan.unclear": "Gemini couldn't read that photo clearly. Try a closer, well-lit photo, or type the details in.", "scan.failed": "Gemini couldn't read that photo just now. Please try again in a moment, or type the details in.",
   },
   de: {
@@ -249,7 +249,7 @@ const SRV: Record<UiLang, Record<string, string>> = {
     "neg.sendManual": "Genehmigt und protokolliert. Dieser Verkäufer ist über keine verbundene API erreichbar — fügen Sie die Nachricht daher in den eigenen Chat des Verkäufers ein; Owlget verfolgt Antwort und Gegenangebote hier in Nachrichten.",
     "receipt.notFound": "In diesem Text wurde kein Produkt mit Preis gefunden — fügen Sie die vollständige Bestellbestätigung oder den Beleg ein und versuchen Sie es erneut.",
     "receipt.filed": "In Ihrer Bibliothek abgelegt, Preisschutz ist an — der Pass füllt sich, sobald Owlget mehr erfährt.",
-    "test.noKey": "Noch kein Schlüssel gespeichert — füge zuerst deinen kostenlosen Schlüssel hinzu und teste dann.", "test.geminiOk": "Verbunden — Gemini hat geantwortet. Chat, Scannen, Zusammenfassungen und Owlgets natürliche Stimme nutzen diesen einen kostenlosen Schlüssel — kein Abrechnungskonto nötig.", "test.geminiBad": "Google hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus Google AI Studio kopiert hast. Für die kostenlose Gemini-Stufe ist keine Abrechnung nötig — überspringe jede Abrechnungsaufforderung.", "test.geminiErr": "Gemini hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche den Test in einer Minute erneut.", "test.chirpOk": "Verbunden — das optionale Chirp-Upgrade ist aktiv. Gesprochene Antworten bevorzugen Chirp 3 HD wegen des größeren Kontingents.", "test.chirpBad": "Google hat diesen Chirp-Schlüssel abgelehnt. Dieses Upgrade braucht aktivierte Abrechnung und die aktivierte Cloud Text-to-Speech API, mit dem Schlüssel nur auf diese API beschränkt. Du kannst Chirp ganz überspringen — Owlgets Stimme funktioniert bereits kostenlos über Gemini.", "test.chirpErr": "Google Text-to-Speech hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut oder nutze einfach die kostenlose Gemini-Stimme.", "test.groqOk": "Verbunden — Groq hat geantwortet. Die Spracheingabe nutzt Whisper, und Groq sichert das Chat-Gehirn ab.", "test.groqBad": "Groq hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus der Groq-Konsole kopiert hast (er beginnt mit gsk_).", "test.groqErr": "Groq hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.tavilyOk": "Verbunden — Tavily hat geantwortet. Angebotssuchen und Preisprüfungen nutzen Live-Ergebnisse von Tavily.", "test.tavilyBad": "Tavily hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus deinem Tavily-Dashboard kopiert hast.", "test.tavilyErr": "Tavily hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.network": "Der Anbieter war gar nicht erreichbar — das sieht nach einem Netzwerkproblem aus, nicht nach deinem Schlüssel. Versuche es in einer Minute erneut.",
+    "test.noKey": "Noch kein Schlüssel gespeichert — füge zuerst deinen kostenlosen Schlüssel hinzu und teste dann.", "test.geminiOk": "Verbunden — Gemini hat geantwortet. Chat, Scannen, Zusammenfassungen und Owlgets natürliche Stimme nutzen diesen einen kostenlosen Schlüssel — kein Abrechnungskonto nötig.", "test.geminiBad": "Google hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus Google AI Studio kopiert hast. Für die kostenlose Gemini-Stufe ist keine Abrechnung nötig — überspringe jede Abrechnungsaufforderung.", "test.geminiErr": "Gemini hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche den Test in einer Minute erneut.", "test.chirpOk": "Verbunden — dieser Google-Cloud-Schlüssel funktioniert. Hinweis: Chirp ist NICHT Teil von Owlgets Stimme — gesprochene Antworten nutzen nur die gesperrte Kette Cartesia → ElevenLabs → Gemini, dieser Schlüssel wird nie für Sprache verwendet.", "test.chirpBad": "Google hat diesen Chirp-Schlüssel abgelehnt. Dieses Upgrade braucht aktivierte Abrechnung und die aktivierte Cloud Text-to-Speech API, mit dem Schlüssel nur auf diese API beschränkt. Du kannst Chirp ganz überspringen — Owlgets Stimme funktioniert bereits kostenlos über Gemini.", "test.chirpErr": "Google Text-to-Speech hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut oder nutze einfach die kostenlose Gemini-Stimme.", "test.groqOk": "Verbunden — Groq hat geantwortet. Die Spracheingabe nutzt Whisper, und Groq sichert das Chat-Gehirn ab.", "test.groqBad": "Groq hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus der Groq-Konsole kopiert hast (er beginnt mit gsk_).", "test.groqErr": "Groq hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.tavilyOk": "Verbunden — Tavily hat geantwortet. Angebotssuchen und Preisprüfungen nutzen Live-Ergebnisse von Tavily.", "test.tavilyBad": "Tavily hat diesen Schlüssel abgelehnt. Prüfe, ob du den ganzen Schlüssel aus deinem Tavily-Dashboard kopiert hast.", "test.tavilyErr": "Tavily hat gerade nicht geantwortet (Fehler {status}). Dein Schlüssel ist gespeichert — versuche es in einer Minute erneut.", "test.network": "Der Anbieter war gar nicht erreichbar — das sieht nach einem Netzwerkproblem aus, nicht nach deinem Schlüssel. Versuche es in einer Minute erneut.",
     "scan.notPhoto": "Diese Datei ist kein Foto, das Owlget lesen kann — bitte verwende ein JPG- oder PNG-Bild.", "scan.noGemini": "Das Foto-Scannen braucht die kostenlose Gemini-Verbindung. Füge deinen kostenlosen Gemini-Schlüssel unter Profil → KI-Verbindungen hinzu und scanne erneut — oder tippe die Details einfach ein.", "scan.noGeminiNote": "Gemini ist noch nicht verbunden.", "scan.unclear": "Gemini konnte dieses Foto nicht klar lesen. Versuche ein näheres, gut beleuchtetes Foto oder tippe die Details ein.", "scan.failed": "Gemini konnte dieses Foto gerade nicht lesen. Bitte versuche es gleich erneut oder tippe die Details ein.",
   },
   es: {
@@ -668,8 +668,8 @@ const VERDICT_T: Record<UiLang, { found: (p: string, n: number, best: string, r:
 // error/quota hit, callers fall back to the built-in behaviour.
 // =====================================================================
 
-type AiProviderId = "gemini" | "google_tts" | "groq" | "tavily" | "cartesia" | "elevenlabs" | "cloudflare";
-const AI_PROVIDER_IDS: AiProviderId[] = ["cartesia", "elevenlabs", "gemini", "google_tts", "groq", "tavily", "cloudflare"];
+type AiProviderId = "gemini" | "google_tts" | "groq" | "tavily" | "cartesia" | "elevenlabs" | "cloudflare" | "openrouter";
+const AI_PROVIDER_IDS: AiProviderId[] = ["cartesia", "elevenlabs", "gemini", "google_tts", "groq", "tavily", "cloudflare", "openrouter"];
 
 // Soft monthly caps, set at (or below) each free allowance so Owlget
 // stops and falls back instead of drifting into paid usage.
@@ -901,7 +901,7 @@ async function requireOwner(ctx: Ctx, token?: string | null): Promise<Scope> {
 const ALL_ENV_NAMES = [
   "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_TTS_API_KEY", "GOOGLE_CLOUD_API_KEY",
   "GROQ_API_KEY", "TAVILY_API_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY",
-  "CLOUDFLARE_API_TOKEN", "DATABASE_URL", "AUTH_SECRET",
+  "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENROUTER_API_KEY", "DATABASE_URL", "AUTH_SECRET",
   "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
   "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
   "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RESEND_API_KEY",
@@ -929,6 +929,7 @@ const ENV_KEY_NAMES: Record<AiProviderId, string[]> = {
   cartesia: ["CARTESIA_API_KEY"],
   elevenlabs: ["ELEVENLABS_API_KEY"],
   cloudflare: ["CLOUDFLARE_API_TOKEN"],
+  openrouter: ["OPENROUTER_API_KEY"],
 };
 async function envAiKey(ctx: Ctx, provider: AiProviderId): Promise<string | null> {
   for (const name of ENV_KEY_NAMES[provider]) {
@@ -1237,54 +1238,191 @@ async function groqText(ctx: Ctx, apiKey: string, prompt: string): Promise<strin
   return text;
 }
 
-// Structured JSON from the best connected brain: Gemini first, Groq as
-// fallback. Returns null when neither is connected or both fail, so the
-// caller uses the built-in inference path. Only the task prompt is sent
-// — never payment details or profile data.
-async function providerJson(ctx: Ctx, prompt: string): Promise<unknown> {
-  const usage = await getAiUsage(ctx);
-  if (usage.chatRequests < AI_LIMITS.chatRequests && usage.dayChatRequests < AI_DAILY_CAPS.chatRequests) {
-    const geminiKey = await getAiKey(ctx, "gemini");
-    if (geminiKey) {
-      try {
-        return parseJsonLoose(await geminiText(ctx, geminiKey, prompt));
-      } catch {
-        // fall through to Groq
-      }
+// ---- OpenRouter (third brain): one key, many free models ----
+// The free model list is read LIVE from OpenRouter's models API and
+// filtered to the `:free` variants — model IDs are never hardcoded,
+// so a retired free model can never break the chain: the list is
+// re-read (cached 30 min per worker) and the first answering model
+// serves. Throws on provider errors so the chain can fall through.
+let openRouterFreeModels: { at: number; ids: string[] } | null = null;
+async function openRouterFreeModelIds(apiKey: string): Promise<string[]> {
+  if (openRouterFreeModels && Date.now() - openRouterFreeModels.at < 30 * 60_000) {
+    return openRouterFreeModels.ids;
+  }
+  const res = await fetch("https://openrouter.ai/api/v1/models", {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!res.ok) throw new Error(`OpenRouter model list failed (${res.status}).`);
+  const data = (await res.json()) as {
+    data?: { id?: string; pricing?: { prompt?: string; completion?: string } }[];
+  };
+  const ids = (data.data ?? [])
+    .filter((m) => typeof m.id === "string" && (m.id.endsWith(":free") || (m.pricing?.prompt === "0" && m.pricing?.completion === "0")))
+    .map((m) => m.id as string);
+  if (ids.length === 0) throw new Error("OpenRouter currently lists no free models.");
+  openRouterFreeModels = { at: Date.now(), ids };
+  return ids;
+}
+
+async function openRouterText(ctx: Ctx, apiKey: string, prompt: string): Promise<string> {
+  const ids = await openRouterFreeModelIds(apiKey);
+  let lastError: unknown = null;
+  // Try the first few free models in the live list order — one busy
+  // or rate-limited free model must not stall the chain.
+  for (const model of ids.slice(0, 3)) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20_000);
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.3,
+        }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error(`OpenRouter request failed (${res.status}).`);
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const text = data.choices?.[0]?.message?.content?.trim();
+      if (!text) throw new Error("OpenRouter returned an empty reply.");
+      await bumpAiUsage(ctx, { chatRequests: 1 });
+      return text;
+    } catch (e) {
+      lastError = e;
+    } finally {
+      clearTimeout(timer);
     }
-    const groqKey = await getAiKey(ctx, "groq");
-    if (groqKey) {
-      try {
-        return parseJsonLoose(await groqText(ctx, groqKey, prompt));
-      } catch {
-        return null;
-      }
-    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("OpenRouter request failed.");
+}
+
+// ---- Cloudflare Workers AI (fourth brain / backup) ----
+// Credentials: env CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, or
+// one saved key pasted as "accountId:apiToken" (the format the
+// connections page has always used). Returns null when not set up.
+async function cloudflareCreds(ctx: Ctx): Promise<{ accountId: string; token: string } | null> {
+  const envToken = await envValue(ctx, "CLOUDFLARE_API_TOKEN");
+  const envAccount = await envValue(ctx, "CLOUDFLARE_ACCOUNT_ID");
+  if (envToken && envAccount) return { accountId: envAccount, token: envToken };
+  const saved = await getAiKey(ctx, "cloudflare");
+  if (saved) {
+    const idx = saved.indexOf(":");
+    if (idx > 0) return { accountId: saved.slice(0, idx).trim(), token: saved.slice(idx + 1).trim() };
   }
   return null;
 }
 
-// Plain text from the best connected brain (negotiation drafts etc.).
-async function providerText(ctx: Ctx, prompt: string): Promise<string | null> {
+async function cloudflareText(ctx: Ctx, creds: { accountId: string; token: string }, prompt: string): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  try {
+    const res = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${creds.accountId}/ai/run/@cf/meta/llama-3.1-8b-instruct`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${creds.token}` },
+        body: JSON.stringify({ messages: [{ role: "user", content: prompt }] }),
+        signal: ctrl.signal,
+      },
+    );
+    if (!res.ok) throw new Error(`Cloudflare Workers AI request failed (${res.status}).`);
+    const data = (await res.json()) as { result?: { response?: string } };
+    const text = data.result?.response?.trim();
+    if (!text) throw new Error("Cloudflare Workers AI returned an empty reply.");
+    await bumpAiUsage(ctx, { chatRequests: 1 });
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---- The AI router: ONE fallback chain for every brain call ----
+// Order: Gemini (primary) → Groq (fast) → OpenRouter :free →
+// Cloudflare Workers AI (backup) → null, and the caller then uses
+// the built-in inference path. A provider is attempted only when it
+// is connected; a failure falls through to the next one, never
+// sideways. `simulateFail` exists for the owner's router test: named
+// providers throw a mock failure instead of making a real call, so
+// the exact production chain logic is exercised end to end.
+type AiBrainId = "gemini" | "groq" | "openrouter" | "cloudflare";
+const AI_CHAIN_ORDER: AiBrainId[] = ["gemini", "groq", "openrouter", "cloudflare"];
+type AiChainStep = { provider: AiBrainId; state: "served" | "failed" | "simulated_failure" | "simulated_served" | "not_connected" };
+async function aiChainText(
+  ctx: Ctx,
+  prompt: string,
+  opts?: { simulateFail?: AiBrainId[]; simulateOk?: AiBrainId[]; trace?: AiChainStep[] },
+): Promise<{ text: string; provider: AiBrainId } | null> {
   const usage = await getAiUsage(ctx);
   if (usage.chatRequests >= AI_LIMITS.chatRequests || usage.dayChatRequests >= AI_DAILY_CAPS.chatRequests) return null;
-  const geminiKey = await getAiKey(ctx, "gemini");
-  if (geminiKey) {
-    try {
-      return await geminiText(ctx, geminiKey, prompt);
-    } catch {
-      // fall through
+  const failSet = new Set(opts?.simulateFail ?? []);
+  const okSet = new Set(opts?.simulateOk ?? []);
+  // A provider is attempted only when connected (key/credentials
+  // present) — a disconnected provider can neither fail nor serve,
+  // in tests exactly as in production. `simulateOk` (router test
+  // only) makes a CONNECTED provider answer with a mock reply, so
+  // the chain order can be proven deterministically even where real
+  // provider calls are unavailable (e.g. this sandbox).
+  const call = async (id: AiBrainId): Promise<{ text: string; mocked: boolean } | null> => {
+    if (id === "gemini") {
+      const key = await getAiKey(ctx, "gemini");
+      if (!key) return null;
+      if (failSet.has(id)) throw new Error("Simulated Gemini failure (router test).");
+      if (okSet.has(id)) return { text: "router-ok", mocked: true };
+      return { text: await geminiText(ctx, key, prompt), mocked: false };
     }
-  }
-  const groqKey = await getAiKey(ctx, "groq");
-  if (groqKey) {
-    try {
-      return await groqText(ctx, groqKey, prompt);
-    } catch {
-      return null;
+    if (id === "groq") {
+      const key = await getAiKey(ctx, "groq");
+      if (!key) return null;
+      if (failSet.has(id)) throw new Error("Simulated Groq failure (router test).");
+      if (okSet.has(id)) return { text: "router-ok", mocked: true };
+      return { text: await groqText(ctx, key, prompt), mocked: false };
     }
+    if (id === "openrouter") {
+      const key = await getAiKey(ctx, "openrouter");
+      if (!key) return null;
+      if (failSet.has(id)) throw new Error("Simulated OpenRouter failure (router test).");
+      if (okSet.has(id)) return { text: "router-ok", mocked: true };
+      return { text: await openRouterText(ctx, key, prompt), mocked: false };
+    }
+    const creds = await cloudflareCreds(ctx);
+    if (!creds) return null;
+    if (failSet.has(id)) throw new Error("Simulated Cloudflare failure (router test).");
+    if (okSet.has(id)) return { text: "router-ok", mocked: true };
+    return { text: await cloudflareText(ctx, creds, prompt), mocked: false };
+  };
+  for (const id of AI_CHAIN_ORDER) {
+    let out: { text: string; mocked: boolean } | null;
+    try {
+      out = await call(id);
+    } catch {
+      opts?.trace?.push({ provider: id, state: failSet.has(id) ? "simulated_failure" : "failed" });
+      continue;
+    }
+    if (out == null) {
+      opts?.trace?.push({ provider: id, state: "not_connected" });
+      continue;
+    }
+    opts?.trace?.push({ provider: id, state: out.mocked ? "simulated_served" : "served" });
+    return { text: out.text, provider: id };
   }
   return null;
+}
+
+// Structured JSON from the best connected brain, via the router
+// chain. Returns null when no provider is connected or all fail, so
+// the caller uses the built-in inference path. Only the task prompt
+// is sent — never payment details or profile data.
+async function providerJson(ctx: Ctx, prompt: string): Promise<unknown> {
+  const out = await aiChainText(ctx, prompt);
+  return out ? parseJsonLoose(out.text) : null;
+}
+
+// Plain text from the best connected brain (negotiation drafts etc.).
+async function providerText(ctx: Ctx, prompt: string): Promise<string | null> {
+  const out = await aiChainText(ctx, prompt);
+  return out?.text ?? null;
 }
 
 // In-memory cache of synthesised speech for repeated phrases (per
@@ -1420,10 +1558,118 @@ const VOICE_FAIL_NOTE: Record<UiLang, (kind: "noKey" | "limit" | "busy" | "rejec
 // model falls through to the second one — so one bad model can never
 // stall speech for long, and the common path is a single request.
 
+// ---- Owlget's ONE voice: locked voice IDs, one persona ----
+// The "voice changed to a different woman mid-conversation" bug: the
+// old chain silently fell through to the NEXT provider whenever the
+// primary hiccuped, and every provider has a different persona — so
+// one reply could start as Cartesia's Katie and continue as
+// ElevenLabs' Rachel or Gemini's Sulafat. The fix is a hard lock:
+// the voice chain has EXACTLY three providers, in this priority —
+// Cartesia (locked) → ElevenLabs (locked) → Gemini (locked) — each
+// with exactly ONE fixed voice ID (below, never rotated, never
+// per-language). Google Chirp is NOT part of the voice chain at all
+// (it was a fourth persona hiding behind an "optional upgrade" key).
+// `synthesizeSpeech` pins every session DETERMINISTICALLY to the
+// highest-priority connected provider BEFORE the first attempt —
+// never to whoever happens to answer first — and persists that pin
+// server-side (settings), so the pin survives worker restarts and a
+// flaky primary can never hand the conversation to a different
+// persona. ONLY that provider+voice may ever speak for the session:
+// a failure (timeout, abort, 402, any error) retries the SAME
+// provider + SAME voice ID once, then Owlget stays silent — it
+// never switches provider or persona mid-session for any reason and
+// never falls back to the device voice. The pin and EVERY attempt
+// are written to the voice log (provider + voice ID) for Admin, so
+// the lock is provable from the log alone.
+const LOCKED_VOICE_IDS = {
+  cartesia: "a0e99841-438c-4a64-b679-ae501e7d6091", // Katie — friendly female
+  elevenlabs: "21m00Tcm4TlvDq8ikWAM", // Rachel — warm conversational
+  gemini: "Sulafat", // Sulafat — warm
+} as const;
+type VoiceProviderId = keyof typeof LOCKED_VOICE_IDS;
+// Session pins: voiceSession id → the provider + voice ID chosen
+// before the session's first attempt. Kept in worker memory as a
+// fast cache AND persisted in settings (`voice_session_pins`), so a
+// pin is identical on every worker and auditable after the fact.
+const voiceSessionLocks = new Map<string, { provider: VoiceProviderId; voiceId: string; at: number }>();
+function lockVoiceSession(session: string, provider: VoiceProviderId, voiceId: string): void {
+  if (voiceSessionLocks.size > 200) {
+    const oldest = voiceSessionLocks.keys().next().value;
+    if (oldest) voiceSessionLocks.delete(oldest);
+  }
+  voiceSessionLocks.set(session, { provider, voiceId, at: Date.now() });
+}
+type VoicePin = { provider: VoiceProviderId; voiceId: string; at: number };
+async function loadVoicePins(ctx: Ctx): Promise<Record<string, VoicePin>> {
+  try {
+    const raw = await getSettingValue(ctx, "voice_session_pins");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, VoicePin> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const p = v as Partial<VoicePin> | null;
+      if (p && (p.provider === "cartesia" || p.provider === "elevenlabs" || p.provider === "gemini") && typeof p.voiceId === "string") {
+        out[k] = { provider: p.provider, voiceId: p.voiceId, at: typeof p.at === "number" ? p.at : 0 };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+async function getVoicePin(ctx: Ctx, session: string): Promise<VoicePin | null> {
+  const mem = voiceSessionLocks.get(session);
+  if (mem) return mem;
+  const pins = await loadVoicePins(ctx);
+  const pin = pins[session];
+  if (pin) {
+    voiceSessionLocks.set(session, pin);
+    return pin;
+  }
+  return null;
+}
+// Persist the pin BEFORE the session's first attempt. Capped at the
+// 100 most recent pins so the settings row cannot grow without bound.
+async function pinVoiceSession(ctx: Ctx, session: string, provider: VoiceProviderId, voiceId: string): Promise<void> {
+  lockVoiceSession(session, provider, voiceId);
+  try {
+    const pins = await loadVoicePins(ctx);
+    pins[session] = { provider, voiceId, at: Date.now() };
+    const entries = Object.entries(pins).sort((a, b) => b[1].at - a[1].at).slice(0, 100);
+    await setSettingValue(ctx, "voice_session_pins", JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // The in-memory pin still holds for this worker; persistence is
+    // best-effort and must never break speech.
+  }
+}
+
+// Voice error log (Admin → Voice log): the last 50 voice failures
+// with provider + locked voice ID + the provider's own error text, so
+// a silent reply is always explainable. Stored in settings; never
+// contains key material (TTS error bodies carry none).
+type VoiceLogEntry = { at: string; provider: string; voiceId: string; error: string; session: string | null };
+async function logVoiceError(ctx: Ctx, entry: Omit<VoiceLogEntry, "at">): Promise<void> {
+  try {
+    const raw = await getSettingValue(ctx, "voice_error_log");
+    let list: VoiceLogEntry[] = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) list = parsed as VoiceLogEntry[];
+      } catch { list = []; }
+    }
+    list.unshift({ at: new Date().toISOString(), ...entry });
+    await setSettingValue(ctx, "voice_error_log", JSON.stringify(list.slice(0, 50)));
+  } catch {
+    // Logging must never break speech.
+  }
+}
+
 // Cartesia Sonic — top-ranked real-time voice (sub-90ms TTFA). REST
 // bytes endpoint returns raw audio in one fast call; the client plays
-// tiny chunks so start feels instant. Voice: one warm conversational
-// voice id (Katie — friendly female) with language-matched calls.
+// tiny chunks so start feels instant. Voice: the ONE locked Cartesia
+// voice id (Katie) with language-matched calls.
 async function cartesiaTts(apiKey: string, text: string, lang: UiLang): Promise<{ audioBase64: string; mimeType: string }> {
   const langCode = (LANG_LOCALE[lang] ?? "en-GB").slice(0, 2);
   const ctrl = new AbortController();
@@ -1438,7 +1684,7 @@ async function cartesiaTts(apiKey: string, text: string, lang: UiLang): Promise<
         // model made every spoken reply fail with HTTP 400.
         model_id: "sonic-latest",
         transcript: text,
-        voice: { mode: "id", id: "a0e99841-438c-4a64-b679-ae501e7d6091" },
+        voice: { mode: "id", id: LOCKED_VOICE_IDS.cartesia },
         output_format: { container: "mp3", bit_rate: 64000, sample_rate: 22050 },
         language: langCode,
       }),
@@ -1460,8 +1706,8 @@ async function elevenLabsTts(apiKey: string, text: string): Promise<{ audioBase6
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    // Rachel — warm, natural, ChatGPT-like conversational voice.
-    const res = await fetch("https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM?output_format=mp3_22050_32", {
+    // Rachel — the ONE locked ElevenLabs voice id.
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${LOCKED_VOICE_IDS.elevenlabs}?output_format=mp3_22050_32`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "xi-api-key": apiKey, Accept: "audio/mpeg" },
       body: JSON.stringify({ text, model_id: "eleven_flash_v2_5", voice_settings: { stability: 0.5, similarity_boost: 0.75 } }),
@@ -1505,7 +1751,7 @@ async function geminiTts(
             generationConfig: {
               responseModalities: ["AUDIO"],
               speechConfig: {
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: "Sulafat" } },
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: LOCKED_VOICE_IDS.gemini } },
               },
             },
           }),
@@ -6817,7 +7063,7 @@ export const Actions = {
   getAiConnections: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Returns the status of Owlget's free AI provider connections (Gemini — brain, scanning and voice; optional Chirp upgrade; Groq; Tavily): whether a key is saved (masked, never the full key), the last connection-test result, and local usage counters (including daily Gemini voice generations) against the free allowances.",
+      "Returns the status of Owlget's free AI provider connections (Cartesia + ElevenLabs + Gemini — the locked voice chain; Gemini also brain + scanning; Groq; Tavily; OpenRouter; Cloudflare): whether a key is saved (masked, never the full key), the last connection-test result, and local usage counters (including daily Gemini voice generations) against the free allowances.",
     request: z.object({}),
     response: z.object({
       providers: z.array(
@@ -6912,7 +7158,7 @@ export const Actions = {
     description:
       "Saves one free AI provider API key on the server (never returned to the client in full) so Owlget can use that provider.",
     request: z.object({ sessionToken: optSessionToken,
-      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare", "openrouter"]),
       apiKey: z.string().trim().min(8).max(400),
     }),
     response: okResponse,
@@ -6929,7 +7175,7 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description: "Removes one saved AI provider API key; that feature falls back to the built-in behaviour.",
     request: z.object({ sessionToken: optSessionToken,
-      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare", "openrouter"]),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -6946,7 +7192,7 @@ export const Actions = {
     description:
       "Tests one saved AI provider key with a tiny real request to that provider and reports plain-language success or failure. Never returns or logs the key.",
     request: z.object({ sessionToken: optSessionToken,
-      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare"]),
+      provider: z.enum(["gemini", "google_tts", "groq", "tavily", "cartesia", "elevenlabs", "cloudflare", "openrouter"]),
     }),
     response: z.object({ ok: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
@@ -7023,11 +7269,37 @@ export const Actions = {
             return finish(false, `ElevenLabs key connects, but voice generation failed${msg ? ` (${msg})` : ""}. Check the key has text-to-speech permission, then test again — until this passes, spoken replies fall back to the next voice.`);
           }
         }
+        if (args.provider === "openrouter") {
+          // Real test: the key must read its own account info AND the
+          // live free-model list must contain at least one :free
+          // model — that list is what the router chain runs on.
+          const res = await fetch("https://openrouter.ai/api/v1/auth/key", {
+            headers: { Authorization: `Bearer ${key}` },
+          });
+          if (res.status === 401 || res.status === 403)
+            return finish(false, "OpenRouter rejected this key. Copy the whole key from openrouter.ai (Keys) and try again.");
+          if (!res.ok) return finish(false, `OpenRouter didn't answer just now (error ${res.status}). Your key is saved — try the test again in a minute.`);
+          try {
+            const ids = await openRouterFreeModelIds(key);
+            return finish(true, `Connected — OpenRouter answered and currently lists ${ids.length} free models. Owlget reads that list live (never a hardcoded model) and uses OpenRouter :free as the third brain in the fallback chain, after Gemini and Groq.`);
+          } catch {
+            return finish(false, "OpenRouter key connects, but its live model list could not be read just now — try the test again in a minute.");
+          }
+        }
         if (args.provider === "cloudflare") {
-          // Cloudflare key format: "accountId:apiToken" — test with a harmless models call shape; any non-401 means reachable.
-          const parts = key.split(":");
-          if (parts.length < 2) return finish(false, "Paste your Cloudflare details as accountId:apiToken (from Workers AI in your free Cloudflare account).");
-          return finish(true, "Saved — Cloudflare Workers AI is connected as an optional extra AI provider.");
+          // Real test now: resolve the credentials (env pair or the
+          // saved "accountId:apiToken") and run one tiny Workers AI
+          // call — the same call the router chain's backup brain uses.
+          const creds = await cloudflareCreds(ctx);
+          if (!creds) return finish(false, "Paste your Cloudflare details as accountId:apiToken, or set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN on the server.");
+          try {
+            await cloudflareText(ctx, creds, "Reply with exactly this word: ok");
+            return finish(true, "Connected — Cloudflare Workers AI answered a real test call. It is the backup brain (last in the fallback chain) and can also generate avatars.");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : "";
+            if (msg.includes("401") || msg.includes("403")) return finish(false, "Cloudflare rejected these credentials. Check the Account ID and that the API token has Workers AI access, then test again.");
+            return finish(false, `Cloudflare credentials are saved, but the test call failed${msg ? ` (${msg})` : ""}. Check the token has Workers AI access, then test again.`);
+          }
         }
         // tavily — one tiny basic search (uses 1 of the 1,000 free credits)
         const res = await fetch("https://api.tavily.com/search", {
@@ -7057,140 +7329,170 @@ export const Actions = {
   synthesizeSpeech: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Speaks one short Owlget reply sentence. Prefers the optional Chirp 3 HD key when connected (larger allowance); otherwise uses Gemini Flash TTS on the same free Gemini key as the chat brain — no Google Cloud billing. Caches by text+language+speed, tracks daily Gemini voice generations, and returns no audio with a plain-language note when no voice key is connected, a free limit is hit, or the provider errors — the client then stays silent and offers a retry; Owlget never substitutes the device/system voice.",
+      "Speaks one short Owlget reply sentence in Owlget's ONE locked voice. The voice chain has exactly three providers, each with ONE fixed voice ID — Cartesia (locked) → ElevenLabs (locked) → Gemini Flash TTS (locked voice Sulafat, same free Gemini key as the chat brain — no Google Cloud billing); Google Chirp is not part of the voice chain at all. The session's voice is pinned DETERMINISTICALLY by that priority BEFORE the first attempt and persisted server-side (voiceSession), never chosen by whoever happens to answer first, so a flaky primary can never hand a conversation to a different persona. Only the pinned provider+voice is ever attempted for the session: any failure (timeout, abort, 402, any error) retries the SAME provider + SAME voice ID once and then returns silence — the voice never switches provider or persona mid-session for any reason and never falls back to the device/system voice. The pin and every attempt are written to the voice log (provider + voice ID) for Admin. Caches by provider+text+language+speed and tracks daily Gemini voice generations.",
     request: z.object({
       text: z.string().trim().min(1).max(600),
       language: z.string().trim().max(10).default("en-GB"),
       rate: z.number().min(0.7).max(1.4).default(1),
+      // The conversation's voice-session id (client-generated per
+      // chat). Optional for older clients; without it each call is
+      // its own session and the priority order applies per call.
+      voiceSession: z.string().trim().max(80).optional(),
     }),
     response: z.object({
       audioBase64: z.string().nullable(),
       mimeType: z.string(),
       provider: z.string(),
+      voiceId: z.string(),
       cached: z.boolean(),
       note: z.string().nullable(),
     }),
     async handler(ctx, args) {
       rateLimit("tts", 40, 60_000);
-      const fallback = (note: string) => ({
-        audioBase64: null,
-        mimeType: "audio/mpeg",
-        provider: "browser",
-        cached: false,
-        note,
-      });
       const uiLang = normLang(args.language);
       const languageCode = LANG_LOCALE[uiLang];
       const rate = args.rate ?? 1;
+      const session = args.voiceSession?.trim() ? args.voiceSession.trim() : null;
+      const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+      const voiceIdFor = (p: VoiceProviderId): string => LOCKED_VOICE_IDS[p];
+      // The session's pin, if one already exists (memory or the
+      // persisted server-side pin store). Read BEFORE anything is
+      // attempted: a pinned session can only ever be served by its
+      // pinned provider + voice ID.
+      const pin = session ? await getVoicePin(ctx, session) : null;
+      const lockedProvider: VoiceProviderId | null = pin?.provider ?? null;
+      // Set once the session's voice is pinned (below); failure
+      // responses report the pinned provider + voice ID.
+      let chosenProvider: VoiceProviderId | null = lockedProvider;
+      const fallback = (note: string) => ({
+        audioBase64: null,
+        mimeType: "audio/mpeg",
+        provider: chosenProvider ?? "none",
+        voiceId: chosenProvider ? voiceIdFor(chosenProvider) : "",
+        cached: false,
+        note,
+      });
       // Key lookups run in parallel — sequential round-trips here
-      // directly delayed the first spoken word.
-      const [cartesiaKey, elevenKey, chirpKey, geminiKey] = await Promise.all([
+      // directly delayed the first spoken word. The voice chain has
+      // exactly three providers; no other key is even read here.
+      const [cartesiaKey, elevenKey, geminiKey] = await Promise.all([
         getAiKey(ctx, "cartesia"),
         getAiKey(ctx, "elevenlabs"),
-        getAiKey(ctx, "google_tts"),
         getAiKey(ctx, "gemini"),
       ]);
-      if (!cartesiaKey && !elevenKey && !chirpKey && !geminiKey) {
+      if (!cartesiaKey && !elevenKey && !geminiKey) {
         return fallback(VOICE_FAIL_NOTE[uiLang]("noKey"));
       }
       const usage = await getAiUsage(ctx);
-      // When a connected premium voice fails, remember it: the final
-      // note must blame the real failure, not the Gemini daily cap —
-      // users were told "today's free limit is reached" while
-      // Cartesia/ElevenLabs were connected and silently erroring.
-      let premiumFailed = false;
-      // --- Recommended primary: Cartesia Sonic (instant voice) ---
-      if (cartesiaKey) {
-        const ck = ttsCacheKey("cartesia", args.text, languageCode, rate);
-        const hitC = ttsCache.get(ck);
-        if (hitC) return { audioBase64: hitC.audioBase64, mimeType: hitC.mimeType, provider: "cartesia", cached: true, note: null };
-        try {
-          const out = await cartesiaTts(cartesiaKey, args.text, uiLang);
-          await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
-          if (ttsCache.size > 24) ttsCache.clear();
-          ttsCache.set(ck, out);
-          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "cartesia", cached: false, note: null };
-        } catch { premiumFailed = true; /* fall through to ElevenLabs / Gemini */ }
+      // THE PIN, deterministic and BEFORE the first attempt: a new
+      // session's voice is the highest-priority CONNECTED provider —
+      // Cartesia, then ElevenLabs, then Gemini — chosen by priority,
+      // NOT by whoever happens to answer first, and persisted
+      // server-side before any provider is called. From then on the
+      // pin rules the whole session: if the pinned provider fails
+      // (timeout, abort, 402, any error), the SAME provider + SAME
+      // voice ID is retried once and then Owlget stays silent — no
+      // other provider is ever attempted for the session, for any
+      // reason, and the device voice is never used.
+      const connectedOrder: VoiceProviderId[] = [];
+      if (cartesiaKey) connectedOrder.push("cartesia");
+      if (elevenKey) connectedOrder.push("elevenlabs");
+      if (geminiKey) connectedOrder.push("gemini");
+      const chosen: VoiceProviderId | null = pin?.provider ?? connectedOrder[0] ?? null;
+      chosenProvider = chosen;
+      if (session && chosen && !pin) {
+        await pinVoiceSession(ctx, session, chosen, voiceIdFor(chosen));
+        await logVoiceError(ctx, {
+          provider: chosen,
+          voiceId: voiceIdFor(chosen),
+          error: `Session voice PINNED before first attempt → ${chosen} / ${voiceIdFor(chosen)} (priority Cartesia locked > ElevenLabs locked > Gemini locked; only this provider + voice ID may speak for this session).`,
+          session,
+        });
       }
-      // --- Alternative premium voice: ElevenLabs ---
-      if (elevenKey) {
-        const ck = ttsCacheKey("elevenlabs", args.text, languageCode, rate);
-        const hitE = ttsCache.get(ck);
-        if (hitE) return { audioBase64: hitE.audioBase64, mimeType: hitE.mimeType, provider: "elevenlabs", cached: true, note: null };
-        try {
-          const out = await elevenLabsTts(elevenKey, args.text);
-          await bumpAiUsage(ctx, { elevenChars: args.text.length } as never);
-          if (ttsCache.size > 24) ttsCache.clear();
-          ttsCache.set(ck, out);
-          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "elevenlabs", cached: false, note: null };
-        } catch { premiumFailed = true; /* fall through */ }
-      }
-
-      // --- Optional Chirp upgrade first (larger allowance) ---
-      if (chirpKey) {
-        const cacheKey = ttsCacheKey("chirp", args.text, languageCode, rate);
-        const hit = ttsCache.get(cacheKey);
-        if (hit) {
-          return { audioBase64: hit.audioBase64, mimeType: hit.mimeType, provider: "chirp", cached: true, note: null };
-        }
-        if (usage.voiceChars + args.text.length <= AI_LIMITS.voiceChars) {
+      const mayTry = (p: VoiceProviderId) => chosen != null && p === chosen;
+      type VoiceOut = { audioBase64: string; mimeType: string; provider: string; voiceId: string; cached: boolean; note: null };
+      const succeed = (p: VoiceProviderId, out: { audioBase64: string; mimeType: string }, cached: boolean): VoiceOut => ({
+        audioBase64: out.audioBase64,
+        mimeType: out.mimeType,
+        provider: p,
+        voiceId: voiceIdFor(p),
+        cached,
+        note: null,
+      });
+      // The pinned provider's attempt, with cache. The pinned voice
+      // is always retried ONCE on failure — same provider, same
+      // voice ID — and EVERY attempt is written to the voice log;
+      // after the retry the caller returns silence. There is no
+      // second provider to fall through to, by design.
+      const attempt = async (
+        p: VoiceProviderId,
+        gen: () => Promise<{ audioBase64: string; mimeType: string }>,
+        onOk: () => Promise<void>,
+      ): Promise<VoiceOut> => {
+        const ck = ttsCacheKey(p, args.text, languageCode, rate);
+        const hit = ttsCache.get(ck);
+        if (hit) return succeed(p, hit, true);
+        const tries = 2;
+        let lastErr: unknown = null;
+        for (let i = 0; i < tries; i++) {
           try {
-            const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-goog-api-key": chirpKey },
-              body: JSON.stringify({
-                input: { text: args.text },
-                voice: {
-                  languageCode,
-                  name: `${languageCode}-Chirp3-HD-Kore`,
-                },
-                audioConfig: { audioEncoding: "MP3", speakingRate: 1.0 },
-              }),
-            });
-            if (!res.ok) throw new Error(`TTS failed (${res.status}).`);
-            const data = (await res.json()) as { audioContent?: string };
-            if (!data.audioContent) throw new Error("TTS returned no audio.");
-            await bumpAiUsage(ctx, { voiceChars: args.text.length });
+            const out = await gen();
+            await onOk();
             if (ttsCache.size > 24) ttsCache.clear();
-            ttsCache.set(cacheKey, { audioBase64: data.audioContent, mimeType: "audio/mpeg" });
-            return { audioBase64: data.audioContent, mimeType: "audio/mpeg", provider: "chirp", cached: false, note: null };
-          } catch {
-            // Chirp failed — fall through to the free Gemini voice.
-            if (!geminiKey) {
-              return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
-            }
+            ttsCache.set(ck, out);
+            return succeed(p, out, false);
+          } catch (e) {
+            lastErr = e;
+            await logVoiceError(ctx, {
+              provider: p,
+              voiceId: voiceIdFor(p),
+              error: i + 1 < tries
+                ? `attempt ${i + 1}/${tries} failed: ${errText(e)} — retrying the SAME provider + voice ID.`
+                : `attempt ${i + 1}/${tries} failed: ${errText(e)} — retries exhausted: staying silent; NO other provider attempted for this session.`,
+              session,
+            });
           }
-        } else if (!geminiKey) {
-          return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
         }
-        // Chirp allowance used up but Gemini is available — use Gemini.
-      }
+        throw lastErr instanceof Error ? lastErr : new Error("Voice generation failed.");
+      };
 
-      // --- Primary free voice: Gemini Flash TTS (same Gemini key) ---
-      if (geminiKey) {
-        const cacheKey = ttsCacheKey("gemini", args.text, languageCode, rate);
-        const hit = ttsCache.get(cacheKey);
-        if (hit) {
-          return { audioBase64: hit.audioBase64, mimeType: hit.mimeType, provider: "gemini", cached: true, note: null };
+      // --- Priority 1: Cartesia Sonic (locked voice: Katie) ---
+      if (cartesiaKey && mayTry("cartesia")) {
+        try {
+          return await attempt("cartesia", () => cartesiaTts(cartesiaKey, args.text, uiLang), async () => {
+            await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
+          });
+        } catch {
+          // Cartesia is this session's pinned voice and both attempts
+          // are already in the log: stay silent — never hand the
+          // conversation to another provider's persona.
+          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
         }
+      }
+      // --- Priority 2: ElevenLabs (locked voice: Rachel) ---
+      if (elevenKey && mayTry("elevenlabs")) {
+        try {
+          return await attempt("elevenlabs", () => elevenLabsTts(elevenKey, args.text), async () => {
+            await bumpAiUsage(ctx, { elevenChars: args.text.length } as never);
+          });
+        } catch {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+        }
+      }
+      // --- Priority 3: Gemini Flash TTS (locked voice: Sulafat) ---
+      if (geminiKey && mayTry("gemini")) {
         if (usage.dayVoiceGenerations >= AI_DAILY_CAPS.voiceGenerations) {
-          // A connected premium voice already failed above — the cap
-          // is not the story the user needs; the failure is.
-          if (premiumFailed) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
           return fallback(VOICE_FAIL_NOTE[uiLang]("limit", String(AI_DAILY_CAPS.voiceGenerations)));
         }
         if (usage.voiceGenerations >= AI_LIMITS.voiceGenerations) {
-          if (premiumFailed) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
           return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
         }
         try {
-          const out = await geminiTts(geminiKey, args.text, uiLang);
-          await bumpAiUsage(ctx, { voiceGenerations: 1 });
-          if (ttsCache.size > 24) ttsCache.clear();
-          ttsCache.set(cacheKey, out);
-          return { audioBase64: out.audioBase64, mimeType: out.mimeType, provider: "gemini", cached: false, note: null };
+          return await attempt("gemini", () => geminiTts(geminiKey, args.text, uiLang), async () => {
+            await bumpAiUsage(ctx, { voiceGenerations: 1 });
+          });
         } catch (e) {
-          const msg = e instanceof Error ? e.message : "";
+          const msg = errText(e);
           if (msg.includes("429")) {
             return fallback(VOICE_FAIL_NOTE[uiLang]("busy"));
           }
@@ -7200,7 +7502,91 @@ export const Actions = {
           return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
         }
       }
+      if (lockedProvider && pin) {
+        // The pinned provider's key was removed mid-conversation:
+        // stay silent rather than switch to another voice.
+        await logVoiceError(ctx, {
+          provider: lockedProvider,
+          voiceId: pin.voiceId,
+          error: "Pinned voice provider is not connected (its key was removed) — stayed silent instead of switching voices.",
+          session,
+        });
+      }
       return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+    },
+  }),
+
+  getVoiceErrorLog: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Owner-only: returns Owlget's locked voice IDs (exactly three — Cartesia, ElevenLabs, Gemini; Chirp is not part of the voice chain) and the recent voice log: the session pin entry written before each session's first attempt plus every attempt (provider + voice ID + error), so the lock — pinned voice, same-voice retry, then silence, never a provider switch — is provable from the log alone. Booleans/IDs only — never key material.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      lockedVoices: z.array(z.object({ provider: z.string(), voiceId: z.string() })),
+      entries: z.array(
+        z.object({
+          at: z.string(),
+          provider: z.string(),
+          voiceId: z.string(),
+          error: z.string(),
+          session: z.string().nullable(),
+        }),
+      ),
+    }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const lockedVoices = [
+        { provider: "cartesia", voiceId: LOCKED_VOICE_IDS.cartesia },
+        { provider: "elevenlabs", voiceId: LOCKED_VOICE_IDS.elevenlabs },
+        { provider: "gemini", voiceId: LOCKED_VOICE_IDS.gemini },
+      ];
+      let entries: VoiceLogEntry[] = [];
+      const raw = await getSettingValue(ctx, "voice_error_log");
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as unknown;
+          if (Array.isArray(parsed)) entries = parsed as VoiceLogEntry[];
+        } catch {
+          entries = [];
+        }
+      }
+      return { lockedVoices, entries: entries.slice(0, 50) };
+    },
+  }),
+
+  testAiRouter: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Owner-only test of the AI router fallback chain (Gemini → Groq → OpenRouter :free → Cloudflare Workers AI → built-in inference). Named providers are made to fail with a mock error; all other connected providers answer a tiny real probe. Returns the step-by-step trace and which provider served, proving the fallback order without touching user data.",
+    request: z.object({ sessionToken: optSessionToken,
+      simulateFail: z.array(z.enum(["gemini", "groq", "openrouter", "cloudflare"])).max(4).default([]),
+      // Deterministic mode: connected providers that are not in
+      // simulateFail answer with a mock reply instead of a real call,
+      // so the chain order is provable even where live provider
+      // calls are unavailable. Disconnected providers still read
+      // "not connected" — a mock never fakes a connection.
+      mockServeAll: z.boolean().default(false),
+    }),
+    response: z.object({
+      servedBy: z.string().nullable(),
+      chain: z.array(z.object({ provider: z.string(), state: z.string() })),
+      note: z.string(),
+    }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const trace: AiChainStep[] = [];
+      const out = await aiChainText(ctx, "Reply with exactly this word: router-ok", {
+        simulateFail: args.simulateFail as AiBrainId[],
+        simulateOk: args.mockServeAll ? [...AI_CHAIN_ORDER] : [],
+        trace,
+      });
+      return {
+        servedBy: out?.provider ?? null,
+        chain: trace.map((s) => ({ provider: s.provider, state: s.state })),
+        note: out
+          ? `Served by ${out.provider}. Any provider after it was not called.`
+          : "No connected provider served — callers fall back to the built-in inference path.",
+      };
     },
   }),
 
@@ -7584,7 +7970,7 @@ export const Actions = {
   getProductionConfig: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Reports which production environment variables are present on the server (booleans only — never values): AI provider keys (GEMINI_API_KEY, TAVILY_API_KEY, GROQ_API_KEY, CARTESIA_API_KEY, ELEVENLABS_API_KEY), DATABASE_URL, AUTH_SECRET and the social OAuth client IDs. Used by the owner to verify a Vercel deployment.",
+      "Reports which production environment variables are present on the server (booleans only — never values): AI provider keys (GEMINI_API_KEY, TAVILY_API_KEY, GROQ_API_KEY, CARTESIA_API_KEY, ELEVENLABS_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN), DATABASE_URL, AUTH_SECRET, the social OAuth client IDs, Stripe billing keys (STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY, STRIPE_PRICE_ID) and alert-delivery keys (VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, RESEND_API_KEY). Used by the owner to verify a Vercel deployment.",
     request: z.object({ sessionToken: optSessionToken }),
     response: z.object({
       envKeys: z.object({
@@ -7593,6 +7979,8 @@ export const Actions = {
         groq: z.boolean(),
         cartesia: z.boolean(),
         elevenlabs: z.boolean(),
+        openrouter: z.boolean(),
+        cloudflare: z.boolean(),
       }),
       databaseUrlSet: z.boolean(),
       authSecretSet: z.boolean(),
@@ -7621,6 +8009,8 @@ export const Actions = {
           groq: (await envAiKey(ctx, "groq")) != null,
           cartesia: (await envAiKey(ctx, "cartesia")) != null,
           elevenlabs: (await envAiKey(ctx, "elevenlabs")) != null,
+          openrouter: (await envAiKey(ctx, "openrouter")) != null,
+          cloudflare: (await cloudflareCreds(ctx)) != null,
         },
         databaseUrlSet: (await envValue(ctx, "DATABASE_URL")) != null,
         authSecretSet: (await envValue(ctx, "AUTH_SECRET")) != null,
@@ -7642,7 +8032,6 @@ export const Actions = {
       };
     },
   }),
-
 
   getAlertSetup: defineAction({
     privileged: [privileged.readEnv],
