@@ -4981,8 +4981,13 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       </section>
 
       {/* Retailer strip: one white band of black brand logos,
-          scrolling right → left, directly under the hero. */}
-      <RetailerMarquee onRetailer={(name) => ask(`${t("save.promptHeadphones")} — ${name}`)} />
+          scrolling right → left, directly under the hero. Each logo
+          tap searches THAT retailer only — the retailer-specific
+          "Compare prices at {name}" prompt for the tapped brand.
+          Never a default product: a previous version hardcoded the
+          wireless-headphones savings prompt for every brand, so any
+          logo tap auto-searched headphones. */}
+      <RetailerMarquee onRetailer={(name) => ask(t("retailers.at", { name }))} />
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
@@ -4990,7 +4995,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <div className="grid min-w-0 gap-10 py-10 sm:gap-12 sm:py-12 [&>*]:min-w-0">
 
       {/* ------------------------------------------- Everything (5 cards) */}
-      <section id="features" aria-label={t("features.title")} className="scroll-mt-24">
+      <section id="features" aria-label={t("features.title")} className="scroll-mt-24 lg:scroll-mt-[136px]">
         <Reveal>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h2 className="font-display max-w-md text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("features.title")}</h2>
@@ -10806,44 +10811,52 @@ export function App() {
             <OwlMark size={30} className="hidden shrink-0 sm:block" />
             <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
           </button>
-          {/* Mobile: search is a single icon button — never a wide bar
-              or full-width row. Tapping it opens Ask Owlget, where the
-              actual search happens. mx-auto centres it in the space
+          {/* Below lg: search is a single icon button — never a wide
+              bar or full-width row. Tapping it opens Ask Owlget, where
+              the actual search happens. mx-auto centres it in the space
               between the logo and the right-hand cluster (bell,
-              profile, menu), so it sits in the middle of the bar. */}
+              profile, menu), so it sits in the middle of the bar. The
+              full pill only appears from lg up: between sm and lg the
+              pill was squeezed so narrow its nowrap label spilled out
+              over the neighbouring controls. */}
           <button
             type="button"
             onClick={() => ask("")}
             aria-label={t("header.searchAria")}
             title={t("header.search")}
-            className="mx-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform hover:opacity-85 active:scale-95 sm:hidden"
+            className="mx-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform hover:opacity-85 active:scale-95 lg:hidden"
           >
             <Search className="h-5 w-5" aria-hidden />
           </button>
-          {/* Desktop/web: the normal search pill, as before. */}
+          {/* Desktop/web search pill — row 1 carries ONLY logo, this
+              pill and the right-hand cluster (bell, theme, profile,
+              menu). The section nav (Find deals / Negotiate / …) used
+              to sit in this same row from 2xl up: logo + pill + five
+              long nav labels + language picker + cluster is wider
+              than the 1280px container at EVERY desktop width, so the
+              flex row shrank the pill and its nowrap label overflowed
+              on top of the nav (Omar's live report). The nav now has
+              its own second row below, so nothing in this row ever
+              competes with the pill: at lg it keeps ≥ ~380px, at xl
+              (with the picker) ≥ ~500px — the full label
+              ("Search or paste a product link", ~270px) always fits,
+              never truncated, never overlapping. */}
           <button
             type="button"
             onClick={() => ask("")}
             aria-label={t("header.searchAria")}
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] sm:flex lg:max-w-xl"
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] lg:flex lg:max-w-xl"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden />
             {/* The full label at every width — Omar: the search pill
                 never shows a shortened or cut-off label. */}
             <span className="min-w-0 whitespace-nowrap">{t("header.search")}</span>
           </button>
-          <nav aria-label={t("nav.sections")} className="ml-auto hidden items-center gap-1 2xl:flex">
-            {tabsList().slice(2, 7).map((t) => (
-              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
-                {t.label}
-              </button>
-            ))}
-          </nav>
           {/* Header language picker only from xl up: below that the
               crowded header squeezed the search pill until its label
               truncated (full-site test, 9 Dec 2026). The picker stays
               one tap away in the menu and in the footer at lg widths. */}
-          <div className="hidden shrink-0 2xl:block">
+          <div className="ml-auto hidden shrink-0 xl:block">
             <LanguagePicker surface="header" value={lang} onChange={changeLanguage} />
           </div>
           <NotificationsBell go={go} />
@@ -10868,6 +10881,22 @@ export function App() {
             {menuOpen ? <X className="h-6 w-6" aria-hidden /> : <Menu className="h-6 w-6" aria-hidden />}
           </button>
         </div>
+        {/* Desktop section nav — its OWN row under the main bar, so
+            Find deals / Negotiate / My products / Sell my stuff /
+            Shop together can never overlap or squeeze the search
+            pill above (the live-desktop overlap Omar reported). The
+            row is full-width inside the same container, labels stay
+            nowrap, and the row may wrap to a second line in long
+            languages rather than ever colliding with anything. */}
+        <nav aria-label={t("nav.sections")} className="hidden border-t border-[var(--border)] lg:block">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-1 px-4 pb-2.5 pt-1.5 sm:px-6 lg:px-10">
+            {tabsList().slice(2, 7).map((t) => (
+              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </nav>
         {menuOpen && (
           <nav aria-label={t("nav.menuAria")} className="border-t border-[var(--border)] bg-[var(--header-bg)] px-4 pb-5 pt-2 sm:px-6 lg:px-10">
             <ul className="mx-auto grid w-full max-w-7xl gap-1 sm:grid-cols-2">
@@ -10907,11 +10936,11 @@ export function App() {
       </header>
 
       {tab === "chat" ? (
-        <main ref={mainRef} className="h-[calc(100dvh-68px)] scroll-mt-[76px]">
+        <main ref={mainRef} className="h-[calc(100dvh-68px)] scroll-mt-[76px] lg:h-[calc(100dvh-121px)] lg:scroll-mt-[129px]">
           <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px]" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 sm:pt-6 lg:px-10"}>
+      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] lg:scroll-mt-[129px]" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
