@@ -159,7 +159,15 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
     offers,
     verdict: row.verdict,
     negotiationDraft: row.negotiationDraft,
-    bestPriceCents: sanity.removed > 0 ? (offers[0]?.priceCents ?? null) : row.bestPriceCents,
+    // "Best price" is ALWAYS the cheapest price among the offers the
+    // report actually shows — never the first offer's price (a
+    // scanned link leads its report, so offers[0] can be the €242.86
+    // page the user scanned while a €159.99 offer sits below it) and
+    // never a price written later by a buy action (the selected
+    // offer's total used to overwrite this field, so the header
+    // "Best price" changed into whatever the user picked). Derived
+    // here, on read, from the shown offers only.
+    bestPriceCents: offers.length > 0 ? Math.min(...offers.map((o) => o.priceCents)) : row.bestPriceCents,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -453,7 +461,28 @@ function retailerFromUrl(url: string | null): string {
 // the exact product, labelled urlKind "search", or dropped entirely.
 // =====================================================================
 const NON_PRODUCT_URL =
-  /\/(content|themen|themen-specials|magazin|ratgeber|blogs?|news|category|kategorie|categorie|marken|brands?)\/|\/liste\/|\/list\/|productcategory|\/producttype\/|\/toplist\/|\/top-liste\/|bestseller|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware/i;
+  /\/(content|themen|themen-specials|magazin|ratgeber|blogs?|news|category|kategorie|categorie|marken|brands?)\/|\/liste\/|\/list\/|productcategory|\/producttype\/|\/toplist\/|\/top-liste\/|bestseller|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware|\/reviews?\/|\/guides?\/|\/kaufberatung|\/how-to\/|\/tests?\/|\/vergleich\/|\/bestenliste|\/top-\d+|\/blog[.\-_]/i;
+
+// Pure content hosts: review/guide/news/video/forum outlets whose
+// pages merely TALK about a product (and print prices while doing
+// so). A price quoted in a review or a buying guide is not an offer
+// — the reader cannot buy the product there — so these hosts are
+// non-product whatever the path looks like. Matched on the hostname
+// (or a blog.* subdomain) inside isCategoryOrSearchUrl so every
+// gate (pass 1, pass 2 citable set, link validation, read hygiene)
+// rejects them the same way.
+const CONTENT_HOST =
+  /(^|\.)(youtube\.com|youtu\.be|reddit\.com|wikipedia\.org|medium\.com|chip\.de|computerbild\.de|test\.de|giga\.de|netzwelt\.de|whathifi\.com|techradar\.com|rtings\.com|trustedreviews\.com|soundguys\.com|kopfhoerer\.de|hifi\.de)$|(^|\.)blog\./i;
+
+// Titles that mark an article, not a listing: a search result whose
+// own headline calls itself a review, test, buying guide or best-of
+// list is content even on a shop's domain (retailers run magazines
+// too). Product listings never headline themselves this way.
+const GUIDE_TITLE =
+  /\b(review|reviews|im test|testbericht|test\s*:|kaufberatung|ratgeber|bestenliste|die besten|top\s?\d+\s+(besten|beste|kopfh|headphones|produkte)|buying guide|hands-on|hands on|vergleich\s*:|check\s*:)/i;
+function isGuideTitle(title: string): boolean {
+  return GUIDE_TITLE.test(title);
+}
 
 // Comparison-site page titles are SEO strings, not product names
 // ("Apple AirPods Pro 2 ab 176,99 € (Dezember 2026) | Vergleiche 12
@@ -486,6 +515,7 @@ function isCategoryOrSearchUrl(raw: string): boolean {
   const path = u.pathname;
   if (path === "/" || path === "") return true; // retailer homepage
   const host = u.hostname.toLowerCase();
+  if (CONTENT_HOST.test(host)) return true; // review/guide/video/forum outlet — content, never an offer
   const segs = path.split("/").filter(Boolean);
   const last = (segs[segs.length - 1] ?? "").toLowerCase();
   // Zalando-style category pages are a single short slug segment
@@ -571,7 +601,15 @@ function sanitizeOfferLink(o: Offer, product: string): Offer {
 // or a redirect landing on a homepage/category/search page. Bot
 // blocks (403), rate limits, 5xx and network errors keep the link —
 // retailers routinely refuse bots while the page works fine for a
-// person tapping it on their phone.
+// person tapping it on their phone. A redirect onto a BOT WALL
+// (eBay's /splashui/ page, a captcha/challenge/consent/sign-in wall)
+// is a bot block wearing a redirect's clothes, NOT evidence the
+// product page is dead: marketplaces splash bots constantly while
+// the item page works fine for a person. Treating the splash as
+// "dead" downgraded live eBay /itm/ links to search pages, which
+// silently removed the cheapest offer from the Buy pick (the live
+// €159.99 eBay vs €242.86 Conrad failure).
+const BOT_WALL_URL = /splash|captcha|challenge|botwall|robot|consent|cookie|sign[-_]?in|login|verify|authwall|blocked/i;
 const linkCheckCache = new Map<string, { at: number; dead: boolean }>();
 async function checkOfferLinkLive(url: string): Promise<boolean> {
   const hit = linkCheckCache.get(url);
@@ -591,7 +629,7 @@ async function checkOfferLinkLive(url: string): Promise<boolean> {
         },
       });
       if (res.status === 404 || res.status === 410) dead = true;
-      else if (res.url && res.url !== url && isCategoryOrSearchUrl(res.url)) dead = true;
+      else if (res.url && res.url !== url && !BOT_WALL_URL.test(res.url) && isCategoryOrSearchUrl(res.url)) dead = true;
       try { await res.body?.cancel(); } catch { /* ignore */ }
     } finally {
       clearTimeout(timer);
@@ -1069,7 +1107,7 @@ async function purgeImplausiblePricesForScope(
         .update(schema.dealRequests)
         .set({
           offersJson: JSON.stringify(sanity.offers),
-          bestPriceCents: sanity.offers[0]?.priceCents ?? null,
+          bestPriceCents: sanity.offers.length > 0 ? Math.min(...sanity.offers.map((o) => o.priceCents)) : null,
           ...(sanity.offers.length === 0
             ? {
                 verdict: "The prices saved with this report were removed as implausible misprices (they were far outside this product's real price range). Search again for current, verified prices.",
@@ -2717,6 +2755,10 @@ async function searchOffers(
     // other products' prices and their links land on a wall of
     // products, not the offer — the broken-links failure.
     if (!isScanned && it.url && isCategoryOrSearchUrl(it.url)) continue;
+    // A result whose own headline calls itself a review / test /
+    // buying guide / best-of list is an article, not an offer — its
+    // printed prices are editorial, and its link lands on content.
+    if (!isScanned && isGuideTitle(it.title)) continue;
     if (it.url && !/^https:\/\//i.test(it.url)) continue;
     // Never present used/refurbished stock as a normal offer: reject
     // pages whose URL marks them as refurbished/second-hand outlets.
@@ -2782,7 +2824,7 @@ async function searchOffers(
   // (or a blog post that merely mentions a price) up as an offer.
   // The user's own scanned link stays citable — it is authoritative.
   const citable = evidenceItems.filter(
-    (it) => (scannedUrl != null && it.url === scannedUrl) || !it.url || !isCategoryOrSearchUrl(it.url),
+    (it) => (scannedUrl != null && it.url === scannedUrl) || (!isGuideTitle(it.title) && (!it.url || !isCategoryOrSearchUrl(it.url))),
   );
   const allowedUrls = new Set(citable.map((r) => r.url).filter((u): u is string => typeof u === "string"));
   const allParsed = new Set<number>();
@@ -3454,6 +3496,43 @@ const RETAILER_ONLY_REPLY: Record<UiLang, (name: string) => string> = {
   pl: (name) => `Wybrałeś ${name}. Powiedz, jakiego produktu szukasz w ${name}, a porównam jego cenę tam z innymi sklepami — nie założę za Ciebie żadnego produktu.`,
   tr: (name) => `${name} seçtiniz. Bana ${name} üzerinde aradığınız ürünü söyleyin, fiyatını diğer mağazalarla karşılaştırayım — sizin yerinize bir ürün varsaymayacağım.`,
 };
+// The "Find a product" chip (and anyone typing the same words) names
+// NO product: the phrase is a request to START a search, not a search
+// for a thing literally called "a product". The live test tapped the
+// chip and Owlget searched for "a product". These guards make that
+// impossible from every entry point (chip, typed, spoken): a message
+// that is only a generic find request — or a classified plan whose
+// extracted "product" is itself generic — becomes a plain question:
+// which product? Deterministic, like the retailer-only guard above,
+// so it holds whatever the model classifies.
+const GENERIC_FIND_PATTERNS: RegExp[] = [
+  /^(please\s+)?(find|search|buy|get|look\s+for|show\s+me)\s+(a\s+|an\s+|the\s+)?(product|item|thing|something)(\s+for\s+me)?$/,
+  /^(finde|such(e|en)?|kauf(e|en)?)\s+(mir\s+)?(ein|eine|einen)\s+produkt$/,
+  /^ein\s+produkt\s+finden$/,
+  /^busca(r)?\s+un\s+producto$/,
+  /^trouver\s+un\s+produit$/,
+  /^trova\s+un\s+prodotto$/,
+  /^vind\s+een\s+product$/,
+  /^znajdź\s+produkt$/,
+  /^bir\s+ürün\s+bul$/,
+];
+const GENERIC_PRODUCT_NAME =
+  /^(a\s+|an\s+|the\s+|ein\s+|eine\s+|einen\s+|un\s+|una\s+|een\s+|bir\s+)?(product|produkt|producto|produit|prodotto|ürün|item|thing|something|zeug|sache)$/i;
+function isGenericProductAsk(message: string, product: string | null): boolean {
+  const msg = message.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  if (GENERIC_FIND_PATTERNS.some((re) => re.test(msg))) return true;
+  return product != null && GENERIC_PRODUCT_NAME.test(product.trim());
+}
+const GENERIC_PRODUCT_REPLY: Record<UiLang, string> = {
+  en: "Of course — which product are you looking for? Tell me the brand and model if you know it, and your budget if you have one, and I will search real shops for the best price.",
+  de: "Sehr gern — welches Produkt suchen Sie? Nennen Sie mir Marke und Modell, wenn Sie sie kennen, und gern Ihr Budget, dann durchsuche ich echte Shops nach dem besten Preis.",
+  es: "Claro — ¿qué producto buscas? Dime la marca y el modelo si los conoces, y tu presupuesto si tienes uno, y buscaré el mejor precio en tiendas reales.",
+  fr: "Bien sûr — quel produit cherchez-vous ? Dites-moi la marque et le modèle si vous les connaissez, et votre budget si vous en avez un, et je chercherai le meilleur prix dans de vraies boutiques.",
+  it: "Certo — quale prodotto stai cercando? Dimmi marca e modello se li conosci, e il tuo budget se ne hai uno, e cercherò il prezzo migliore in negozi reali.",
+  nl: "Natuurlijk — welk product zoek je? Vertel me het merk en model als je die weet, en je budget als je dat hebt, dan zoek ik de beste prijs in echte winkels.",
+  pl: "Jasne — jakiego produktu szukasz? Podaj markę i model, jeśli je znasz, oraz budżet, jeśli go masz, a ja znajdę najlepszą cenę w prawdziwych sklepach.",
+  tr: "Tabii — hangi ürünü arıyorsunuz? Marka ve modeli biliyorsanız söyleyin, bütçeniz varsa onu da ekleyin; gerçek mağazalarda en iyi fiyatı arayayım.",
+};
 const CHAT_FALLBACK_REPLY: Record<UiLang, string> = {
   en: "I can find products cheaper, track prices, draft negotiations, and answer questions about your library, warranties, money and reminders.",
   de: "Ich kann Produkte günstiger finden, Preise verfolgen, Verhandlungen entwerfen und Fragen zu Ihrer Bibliothek, Garantien, Geld und Erinnerungen beantworten.",
@@ -3807,7 +3886,13 @@ function pickBuyOffer(offers: Offer[], query?: string): BuyPick | null {
   // is buyable, Buy ranks only those; comparison offers are the
   // fallback when they are all the deal has.
   const direct = genPool.filter((o) => o.sellerType !== "aggregator");
-  const pool = direct.length > 0 ? direct : genPool;
+  const directPool = direct.length > 0 ? direct : genPool;
+  // A seller the trust gate flagged RISKY is never the default pick
+  // while any non-risky eligible offer exists — Buy defaults to the
+  // cheapest offer the user can actually trust, not merely the
+  // cheapest row in the table.
+  const trusted = directPool.filter((o) => !o.isRisky);
+  const pool = trusted.length > 0 ? trusted : directPool;
   // Rank by the honest total (price + delivery when delivery is
   // known, price alone when it is not); on a tie an offer with KNOWN
   // delivery wins, because its total is the complete one.
@@ -3879,6 +3964,30 @@ async function loadDealForBuy(
     .map((o) => sanitizeOfferLink(o, deal.query))
     .map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
   return { deal, offers, writeId: scope.writeId };
+}
+
+// ---------------------------------------------------------------------
+// Price-history maths, shared by getPriceHistory and dealInsights so
+// the two advice cards on a report can never disagree. Recorded rows
+// are grouped into CHECKS (one search ≈ one minute bucket); a check's
+// price is its MINIMUM — the best price that check found. "Latest" is
+// the newest check's minimum, never the last row that happened to be
+// inserted (rows are written in offer order, so the old code compared
+// the report's MOST EXPENSIVE offer against the average and called
+// the current price "high" while a far cheaper offer sat on the same
+// card). The "recorded average" both cards quote is the mean of the
+// EARLIER checks' minimums — the baseline a current best price is
+// judged against — computed identically in both actions.
+// ---------------------------------------------------------------------
+type PriceCheckPoint = { bucket: string; at: Date; minCents: number };
+function checkMinSeries(rows: { createdAt: Date; priceCents: number }[]): PriceCheckPoint[] {
+  const byCheck = new Map<string, PriceCheckPoint>();
+  for (const r of rows) {
+    const bucket = r.createdAt.toISOString().slice(0, 16);
+    const cur = byCheck.get(bucket);
+    if (!cur || r.priceCents < cur.minCents) byCheck.set(bucket, { bucket, at: r.createdAt, minCents: r.priceCents });
+  }
+  return [...byCheck.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
 export const Actions = {
@@ -4043,7 +4152,7 @@ export const Actions = {
       // Auto-draft a negotiation for the best offer so the report is
       // complete in one tap (editable, never sent automatically).
       let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
-      if (offers.length > 0 && existing && existing.bestPriceCents !== offers[0]!.priceCents) negotiationDraft = null;
+      if (offers.length > 0 && existing && existing.bestPriceCents !== Math.min(...offers.map((o) => o.priceCents))) negotiationDraft = null;
       if (offers.length > 0 && !negotiationDraft) {
         const best = offers[0]!;
         const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
@@ -4064,7 +4173,7 @@ export const Actions = {
           // A scan/paste on a re-run records the link it came from —
           // the row must show the exact page the user pointed at.
           inputUrl: args.inputUrl ?? existing.inputUrl,
-          bestPriceCents: keepOffers[0]?.priceCents ?? null,
+          bestPriceCents: keepOffers.length > 0 ? Math.min(...keepOffers.map((o) => o.priceCents)) : null,
           negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
           status: existing.status === "dismissed" ? "report" : existing.status,
         }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
@@ -4104,7 +4213,7 @@ export const Actions = {
           offersJson: JSON.stringify(offers),
           verdict,
           negotiationDraft,
-          bestPriceCents: offers[0]?.priceCents ?? null,
+          bestPriceCents: Math.min(...offers.map((o) => o.priceCents)),
         })
         .returning();
       const row = inserted[0];
@@ -4244,7 +4353,11 @@ export const Actions = {
         .returning({ id: schema.ownedItems.id });
       await db
         .update(schema.dealRequests)
-        .set({ status: "bought", bestPriceCents: args.priceCents })
+        // Status only: bestPriceCents stays the SEARCH's best price.
+        // Writing the price the user actually paid here made the
+        // card's "Best price" header change into the selected
+        // offer's price after every buy.
+        .set({ status: "bought" })
         .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
       const row = inserted[0];
       if (!row) throw new Error("Could not add the purchase to your library.");
@@ -6370,6 +6483,17 @@ export const Actions = {
       if (retailerOnly) {
         out = { intent: "general", product: null, budgetEur: null, topic: null, reply: RETAILER_ONLY_REPLY[uiLang](retailerOnly) };
       }
+      // "Find a product" names no product: never let it become a
+      // search (or a wishlist row) for a thing called "a product" —
+      // ask which product instead. Covers the suggestion chip, the
+      // same words typed or spoken, and a classifier that extracted
+      // the generic phrase as the product.
+      if (
+        (out.intent === "deal_search" || out.intent === "wishlist_add" || out.intent === "general") &&
+        isGenericProductAsk(args.message, out.product)
+      ) {
+        out = { intent: "general", product: null, budgetEur: null, topic: null, reply: GENERIC_PRODUCT_REPLY[uiLang] };
+      }
       const paymentMode = /\b(installments?|instalments?|monthly|raten|monatlich|finanzierung|pay\s*monthly|in\s*raten)\b/i.test(args.message)
         ? ("installments" as const)
         : /\b(cash\s*only|pay\s*in\s*full|one[- ]?time|einmalzahlung|bar\s*zahlen|sofort\s*zahlen)\b/i.test(args.message)
@@ -6606,9 +6730,20 @@ export const Actions = {
       const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
       const points = rows.slice(-60).map((r) => ({ at: r.createdAt.toISOString(), retailer: r.retailer, priceCents: r.priceCents }));
       if (points.length === 0) return { points, averageCents: null, bestCents: null, latestCents: null, verdict: "unknown" as const };
-      const avg = Math.round(points.reduce((sum, x) => sum + x.priceCents, 0) / points.length);
-      const best = Math.min(...points.map((x) => x.priceCents));
-      const latest = points[points.length - 1]!.priceCents;
+      // Same maths as dealInsights (checkMinSeries): "latest" is the
+      // newest check's best price and the recorded average is the
+      // mean of the EARLIER checks' best prices — the baseline the
+      // current price is judged against (identical definition in
+      // both actions, so the two advice cards on a report always
+      // quote the same average). With a single check there is no
+      // baseline yet — the verdict stays "unknown" instead of
+      // comparing the check against itself.
+      const checks = checkMinSeries(rows);
+      const latest = checks[checks.length - 1]!.minCents;
+      const best = Math.min(...checks.map((c) => c.minCents));
+      if (checks.length < 2) return { points, averageCents: latest, bestCents: best, latestCents: latest, verdict: "unknown" as const };
+      const earlier = checks.slice(0, -1);
+      const avg = Math.round(earlier.reduce((sum, c) => sum + c.minCents, 0) / earlier.length);
       const verdict = latest <= avg * 0.92 ? "great" as const : latest <= avg * 0.99 ? "good" as const : latest <= avg * 1.05 ? "fair" as const : "high" as const;
       return { points, averageCents: avg, bestCents: best, latestCents: latest, verdict };
     },
@@ -6617,7 +6752,7 @@ export const Actions = {
   dealInsights: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Deterministic wait-or-buy verdict for a deal report plus a fake-sale check. Uses ONLY the user's recorded price history for the product (grouped into per-check minimums), the report's best price, and fixed European sale-season windows. Confidence scales with how much history exists; with no history the verdict is 'either' at low confidence. The fake-sale check compares the largest 'was/RRP' price claimed in an offer note against the highest price ever recorded for the product.",
+      "Deterministic wait-or-buy verdict for a deal report plus a fake-sale check. Uses ONLY the user's recorded price history for the product (grouped into per-check minimums), the report's best price, and fixed European sale-season windows. The history baseline EXCLUDES the check that produced this report, so a first-ever search has no baseline and advises 'either' at low confidence instead of comparing the price against itself. Confidence scales with how much earlier history exists. The fake-sale check compares the largest 'was/RRP' price claimed in an offer note against the highest price ever recorded for the product.",
     request: z.object({ dealId: z.number().int().positive() }),
     response: z.object({
       verdict: z.enum(["buy", "wait", "either"]),
@@ -6650,20 +6785,26 @@ export const Actions = {
       const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
       // Group recorded rows into checks (one search ≈ one minute
       // bucket) and keep each check's minimum — that is the honest
-      // "best price at that check" series.
-      const byCheck = new Map<string, number>();
-      for (const r of rows) {
-        const bucket = r.createdAt.toISOString().slice(0, 16);
-        const cur = byCheck.get(bucket);
-        if (cur == null || r.priceCents < cur) byCheck.set(bucket, r.priceCents);
-      }
-      const checkMins = [...byCheck.values()];
+      // "best price at that check" series (checkMinSeries, shared
+      // with getPriceHistory so both advice cards agree).
+      const allChecks = checkMinSeries(rows);
+      // The baseline EXCLUDES this deal's own check: the search that
+      // produced this report recorded its own offers seconds before
+      // the report was saved, so including that bucket compared the
+      // best price against an "average" (and a "lowest ever") that
+      // contained itself — the first search for anything scored
+      // "below the lowest recorded" and advised Buy on no evidence.
+      // With no earlier check there is no baseline: the verdict says
+      // so (noHistory) instead of inventing confidence.
+      const dealBucket = dealRow.createdAt.toISOString().slice(0, 16);
+      const baseline = allChecks.filter((c) => c.bucket !== dealBucket);
+      const checkMins = baseline.map((c) => c.minCents);
       const historyCount = checkMins.length;
       const historyMin = historyCount ? Math.min(...checkMins) : null;
       const historyAvg = historyCount ? Math.round(checkMins.reduce((a, b) => a + b, 0) / historyCount) : null;
       const historyMaxAll = rows.length ? Math.max(...rows.map((r) => r.priceCents)) : null;
-      const firstAt = rows[0]?.createdAt ?? null;
-      const lastAt = rows[rows.length - 1]?.createdAt ?? null;
+      const firstAt = baseline[0]?.at ?? null;
+      const lastAt = baseline[baseline.length - 1]?.at ?? null;
       const spanDays = firstAt && lastAt ? Math.max(0, Math.round((lastAt.getTime() - firstAt.getTime()) / 86400000)) : 0;
       const best = deal.bestPriceCents;
 
@@ -7581,7 +7722,11 @@ export const Actions = {
       const pick = pickBuyOffer(offers, deal.query);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers)]);
       const db = ctx.db<typeof schema>();
-      await db.update(schema.dealRequests).set({ status: "approved", bestPriceCents: pick.totalCents }).where(eq(schema.dealRequests.id, deal.id));
+      // Status only — bestPriceCents is the search's best price and
+      // must never be rewritten with the picked offer's total (the
+      // header "Best price" changed to the selected offer after
+      // approval in the live test).
+      await db.update(schema.dealRequests).set({ status: "approved" }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       const o = pick.offer;
       return {
@@ -7628,7 +7773,7 @@ export const Actions = {
         orderStatus: "ordered",
         notes: "Payment confirmed by you on the retailer's page after Owlget's approval handoff; the receipt scan completes this passport.",
       }).returning({ id: schema.ownedItems.id });
-      await db.update(schema.dealRequests).set({ status: "bought", bestPriceCents: pick.totalCents }).where(eq(schema.dealRequests.id, deal.id));
+      await db.update(schema.dealRequests).set({ status: "bought" }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents: pick.totalCents, protectionUntil };
     },
