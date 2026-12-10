@@ -79,6 +79,7 @@ Car,
 Armchair
 } from "lucide-react";
 import headphonesImg from "./assets/headphones.webp";
+import earbudsImg from "./assets/earbuds.jpg";
 import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
@@ -947,6 +948,11 @@ function DealCard({ deal }: { deal: Deal }) {
     }
     return a.totalCents - b.totalCents || (b.trustScore ?? 0) - (a.trustScore ?? 0);
   });
+  // The "cheapest" badge belongs to the cheapest offer the user can
+  // actually buy — an out-of-stock row keeps its red Out of stock
+  // badge and is dimmed, and never wears the cheapest badge even
+  // when its (unpayable) price is the lowest number in the table.
+  const firstBuyableIdx = displayOffers.findIndex((o) => o.stock !== "out");
 
   return (
     <article className="rounded-[22px] bg-[var(--surface)] shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
@@ -1042,7 +1048,7 @@ function DealCard({ deal }: { deal: Deal }) {
               {displayOffers.map((o, i) => (
                 <tr
                   key={`${o.retailer}-${i}`}
-                  className="border-t border-black/5 dark:border-white/10"
+                  className={`border-t border-black/5 dark:border-white/10 ${o.stock === "out" ? "opacity-55" : ""}`}
                 >
                   <td className="px-3 py-2 font-medium text-[var(--text)]">
                     {offerHref(o) ? (
@@ -1058,7 +1064,7 @@ function DealCard({ deal }: { deal: Deal }) {
                     ) : (
                       <><RetailerLogo name={o.retailer} />{o.retailer}</>
                     )}
-                    {i === 0 && (
+                    {i === firstBuyableIdx && (
                       <span className="ml-2 rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">
                         {t("deal.cheapest")}
                       </span>
@@ -1327,13 +1333,17 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
   // the first row can be the priciest page the user happened to scan
   // (the live test defaulted to Conrad €242.86 over eBay €159.99).
   const cheapestIdx = (() => {
-    let bi = 0;
+    // The default is the cheapest offer the user can actually BUY:
+    // an out-of-stock offer is never the default (the live A–Z test:
+    // the cheapest offer was unavailable, yet Buy preselected it).
+    let bi = -1;
     let bt = Number.POSITIVE_INFINITY;
     deal.offers.forEach((o, i) => {
+      if (o.stock === "out") return;
       const tot = o.totalCents || o.priceCents;
       if (tot < bt) { bt = tot; bi = i; }
     });
-    return bi;
+    return bi >= 0 ? bi : 0;
   })();
   const [offerIdx, setOfferIdx] = useState(cheapestIdx);
   // The filed product name is the EXACT name the retailer/manufacturer
@@ -1403,8 +1413,8 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
           }}
         >
           {deal.offers.map((o, i) => (
-            <option key={i} value={i}>
-              {o.retailer} — {fmt(o.totalCents || o.priceCents)}
+            <option key={i} value={i} disabled={o.stock === "out"}>
+              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : ""}
             </option>
           ))}
         </select>
@@ -4539,7 +4549,13 @@ const DECK_BGS = ["bg-[#fdeeda]", "bg-[#e3d7ff]", "bg-[#e3d7ff]", "bg-[#ffb59d]"
 // uses) instead of a bare icon panel. Anything else keeps the pastel
 // monogram panel — never a stock photo of a different product.
 const DECK_PHOTOS: { match: RegExp; img: string; altKey: string }[] = [
-  { match: /headphone|kopfh[öo]rer|earbud|airpod|in-ear|over-ear|wh-?1000|xm[45]\b/i, img: headphonesImg, altKey: "prod.headphonesAlt" },
+  // Earbuds are NOT headphones: AirPods / in-ears get the real
+  // earbuds photo (AirPods Pro in their case), never the over-ear
+  // headphones shot — the live A–Z test's wrong-image failure. This
+  // entry must stay ABOVE the headphones entry: deckPhoto takes the
+  // first match, and "AirPods" titles also match loose audio words.
+  { match: /airpod|earbud|in-ear|in ear|true wireless|galaxy buds|pixel buds/i, img: earbudsImg, altKey: "prod.earbudsAlt" },
+  { match: /headphone|kopfh[öo]rer|over-ear|wh-?1000|xm[45]\b/i, img: headphonesImg, altKey: "prod.headphonesAlt" },
   { match: /espresso|coffee|kaffee|delonghi|de'longhi|siebtr[äa]ger/i, img: espressoImg, altKey: "prod.espressoAlt" },
   { match: /sneaker|shoe|schuh|trainer|stan smith|jordan/i, img: sneakersImg, altKey: "prod.sneakersAlt" },
   { match: /laptop|macbook|notebook|ultrabook|thinkpad|\bxps\b/i, img: laptopImg, altKey: "prod.laptopAlt" },
@@ -5612,14 +5628,46 @@ export class ChatBoundary extends Component<{ children: ReactNode }, { hasError:
   }
 }
 
+// Error boundary for the tab views: a render failure in any one
+// section (the live A–Z test hit My products and Profile rendering
+// as a blank black page on mobile) degrades to a small recovery
+// panel with a working reload — never a blank page. The boundary is
+// keyed by tab in App, so switching sections always remounts clean.
+export class ViewBoundary extends Component<{ children: ReactNode }, { hasError: boolean; nonce: number }> {
+  override state = { hasError: false, nonce: 0 };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  override componentDidCatch() { /* recovery panel below is the surface */ }
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <section aria-label={t("view.errorTitle")} className="mx-auto grid w-full max-w-[430px] gap-3 rounded-[22px] bg-[var(--surface)] p-6 text-center shadow-[var(--shadow-card)]">
+          <p className="font-display text-lg font-extrabold text-[var(--text)]">{t("view.errorTitle")}</p>
+          <p className="text-sm leading-relaxed text-[var(--dim)]">{t("view.errorBody")}</p>
+          <button
+            type="button"
+            className="mx-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-[#cdf463] px-5 text-sm font-bold text-black"
+            onClick={() => this.setState((st) => ({ hasError: false, nonce: st.nonce + 1 }))}
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden /> {t("view.errorReload")}
+          </button>
+        </section>
+      );
+    }
+    return <div key={this.state.nonce}>{this.props.children}</div>;
+  }
+}
+
 function ChatDealActions({ deal }: { deal: Deal }) {
   const queryClient = useQueryClient();
   const [msg, setMsg] = useState<string | null>(null);
-  const approve = useMutation({
-    mutationFn: () => api.setDealStatus({ dealId: deal.id, status: "approved" as const }),
-    onSuccess: () => { setMsg(t("deal.status.approved")); queryClient.invalidateQueries(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
+  // NO standalone "Approve" here: the old button only flipped the
+  // deal's status to approved — no checkout opened anywhere, yet it
+  // wore the Approve label (the live A–Z failure: "Approve" did not
+  // open the retailer's page). Approving IS the Buy flow: the Buy
+  // button beside this one opens the buy card, whose own Approve
+  // opens the checkout in a NEW tab. What remains here is Track.
   const track = useMutation({
     mutationFn: () => api.addWishlistItem({ name: dealTitle(deal.query), category: "Other", ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}) }),
     onSuccess: () => { setMsg(t("wish.addTitle")); queryClient.invalidateQueries(); },
@@ -5627,7 +5675,6 @@ function ChatDealActions({ deal }: { deal: Deal }) {
   });
   return (
     <>
-      <button type="button" className={btnGhost} disabled={approve.isPending} onClick={() => approve.mutate()}>{t("chat.approve")}</button>
       <button type="button" className={btnGhost} disabled={track.isPending} onClick={() => track.mutate()}>{t("chat.track")}</button>
       {msg && <span className="text-xs font-bold text-[var(--dim)]" role="status">{msg}</span>}
     </>
@@ -5707,8 +5754,17 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
     // browser blocks the tab (win === null) the copy says so and
     // tells the user to tap 'Open the product page' — it never
     // claims a page is open that is not.
-    setPopupBlocked(!win);
-    setPageOpened(!!win);
+    // NEVER SAME TAB: some in-app browsers/webviews answer
+    // window.open(_blank) with a handle to the CURRENT window
+    // (win === window). Navigating that handle would replace
+    // Owlget itself with the retailer's page — the live A–Z
+    // failure. A self-handle counts as "blocked": the approval
+    // still lands on Pending payment and the pending panel's
+    // explicit Open-checkout link (a real target=_blank anchor)
+    // is the way out.
+    const openedNewTab = !!win && win !== window;
+    setPopupBlocked(!openedNewTab);
+    setPageOpened(openedNewTab);
     // Even when the browser blocks the tab, the approval itself must
     // still land on Pending payment — the pending panel below carries
     // the Open checkout link, so the buy never dead-ends here.
@@ -5716,11 +5772,11 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
       onSuccess: (r) => {
         setLocalPhase("pending");
         queryClient.invalidateQueries();
-        if (win) {
+        if (openedNewTab && win) {
           try { win.location.href = r.checkoutUrl; } catch { /* tab already navigated/closed */ }
         }
       },
-      onError: () => { if (win) { try { win.close(); } catch { /* ignore */ } } },
+      onError: () => { if (openedNewTab && win) { try { win.close(); } catch { /* ignore */ } } },
     });
   };
 
@@ -5763,7 +5819,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
 
       {!q.eligible ? (
         <p className="mt-3 rounded-2xl bg-[#ff8a9a]/10 px-3 py-2.5 text-sm font-bold leading-relaxed text-[var(--text)]" role="alert">
-          {q.reason === "no_verified_product" ? t("buy.blockNoProduct") : q.reason === "delivery_unknown" ? t("buy.blockDelivery") : t("buy.blockNoOffers")}
+          {q.reason === "no_verified_product" ? t("buy.blockNoProduct") : q.reason === "out_of_stock" ? t("buy.blockStock") : q.reason === "delivery_unknown" ? t("buy.blockDelivery") : t("buy.blockNoOffers")}
         </p>
       ) : (
         <>
@@ -5784,7 +5840,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
           )}
           {q.skippedCheaper && (
             <p className="mt-2 text-[13px] font-bold leading-relaxed text-[var(--dim)]" role="note">
-              {t("buy.skippedCheaper", { retailer: q.skippedCheaper.retailer, total: fmt(q.skippedCheaper.totalCents), reason: t(q.skippedCheaper.reason === "comparison_site" ? "buy.skipReasonComparison" : q.skippedCheaper.reason === "wrong_product" ? "buy.skipReasonProduct" : "buy.skipReasonPage") })}
+              {t("buy.skippedCheaper", { retailer: q.skippedCheaper.retailer, total: fmt(q.skippedCheaper.totalCents), reason: t(q.skippedCheaper.reason === "out_of_stock" ? "buy.skipReasonStock" : q.skippedCheaper.reason === "comparison_site" ? "buy.skipReasonComparison" : q.skippedCheaper.reason === "wrong_product" ? "buy.skipReasonProduct" : "buy.skipReasonPage") })}
             </p>
           )}
           {phase === "quote" && q.alternatives.length > 0 && (
@@ -6368,7 +6424,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
             <span className="mt-3 grid gap-1.5">
               {deal.offers.slice(0, 3).map((o, i) => (
                 <span key={`${o.retailer}-${i}`} className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3 py-1.5">
-                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{(o.totalCents || o.priceCents) === Math.min(...deal.offers.slice(0, 3).map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}</span>
+                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{o.stock !== "out" && (o.totalCents || o.priceCents) === Math.min(...deal.offers.slice(0, 3).filter((x) => x.stock !== "out").map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}</span>
                   <span className="shrink-0 font-display text-sm font-extrabold text-[var(--text)]">{fmt(o.totalCents || o.priceCents)}</span>
                 </span>
               ))}
@@ -6941,7 +6997,8 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         ) : (
                           <span className="font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
                         )}
-                        {(o.totalCents || o.priceCents) === Math.min(...(m.deal?.offers ?? []).slice(0, 4).map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {o.stock !== "out" && (o.totalCents || o.priceCents) === Math.min(...(m.deal?.offers ?? []).slice(0, 4).filter((x) => x.stock !== "out").map((x) => x.totalCents || x.priceCents)) && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {o.stock === "out" && <span className="ml-2 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
                         {o.note && <span className="block truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
                       <span className="shrink-0 text-right">
@@ -7744,13 +7801,20 @@ function useAnchoredPanel(open: boolean, anchorRef: { current: HTMLElement | nul
 function usePopoverDismiss(open: boolean, onClose: () => void, refs: { current: HTMLElement | null }[]) {
   useEffect(() => {
     if (!open) return;
+    const openedAt = Date.now();
     const inside = (target: EventTarget | null) => {
       const node = target as Node | null;
       return !!node && refs.some((r) => r.current?.contains(node));
     };
     const onDown = (e: PointerEvent) => { if (!inside(e.target)) onClose(); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    const onScroll = (e: Event) => { if (!inside(e.target)) onClose(); };
+    // Mobile browsers fire a small scroll adjustment in the same
+    // gesture as the tap that OPENS the popover (layout shift, the
+    // sticky header settling, the tap highlight) — with no grace
+    // window that scroll closed the panel in the same tap, so the
+    // bell / language menu looked dead ("tap does nothing"). Scroll
+    // only dismisses once the popover has been open a beat.
+    const onScroll = (e: Event) => { if (Date.now() - openedAt < 450) return; if (!inside(e.target)) onClose(); };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
     window.addEventListener("scroll", onScroll, true);
@@ -11820,7 +11884,7 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
         {items.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-black text-white">{items.length}</span>}
       </button>
       {open && panelStyle && createPortal(
-        <div ref={panelRef} style={panelStyle} className="rounded-[24px] bg-[var(--surface)] p-3 text-[var(--text)] shadow-2xl ring-1 ring-[var(--border)]">
+        <div ref={panelRef} style={panelStyle} className="max-h-[calc(100dvh-120px)] overflow-y-auto rounded-[24px] bg-[var(--surface)] p-3 text-[var(--text)] shadow-2xl ring-1 ring-[var(--border)]">
           <p className="px-1 pb-2 font-display text-base font-extrabold">{t("notif.title")}</p>
           {items.length === 0 ? <p className="px-1 pb-1 text-sm text-[var(--dim)]">{t("notif.empty")}</p> : (
             <div className="grid max-h-[50vh] gap-1 overflow-y-auto">
@@ -12261,7 +12325,14 @@ export function App() {
           </div>
         </nav>
         {menuOpen && (
-          <nav aria-label={t("nav.menuAria")} className="border-t border-[var(--border)] bg-[var(--header-bg)] px-4 pb-5 pt-2 sm:px-6 lg:px-10">
+          // The menu lives inside the STICKY header: without its own
+          // height cap + scroll, a long menu (all sections + theme +
+          // language + country) grows past the phone's screen and
+          // its lower items sit unreachable under the page — the
+          // mobile "menu overlaps / can't tap" failure. Capped to
+          // the viewport below the bar, it scrolls internally and
+          // every item stays tappable.
+          <nav aria-label={t("nav.menuAria")} className="max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-[var(--header-bg)] px-4 pb-5 pt-2 sm:px-6 lg:px-10">
             <ul className="mx-auto grid w-full max-w-7xl gap-1 sm:grid-cols-2">
               {tabsList().map((t) => (
                 <li key={t.id}>
@@ -12305,6 +12376,7 @@ export function App() {
       ) : (
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] lg:scroll-mt-[129px]" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
+          <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
@@ -12316,6 +12388,7 @@ export function App() {
           {tab === "admin" && <AdminView go={go} profile={profile} onProfile={persistProfile} />}
           {tab === "premium" && <PremiumPage go={go} />}
           {tab === "info" && <InfoView page={infoPage} go={go} ask={ask} />}
+          </ViewBoundary>
         </div>
       </main>
       )}
