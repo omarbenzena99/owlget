@@ -173,7 +173,7 @@ const extractionSchema = z.object({
 // =====================================================================
 // Localisation + deal-search engine helpers
 // =====================================================================
-type UiLang = "en" | "de" | "es" | "fr" | "it" | "nl" | "pl" | "tr" | "ar";
+type UiLang = "en" | "de" | "es" | "fr" | "it" | "nl" | "pl" | "tr";
 function normLang(v?: string | null): UiLang {
   const x = (v ?? "").toLowerCase();
   if (x.startsWith("de")) return "de";
@@ -183,11 +183,10 @@ function normLang(v?: string | null): UiLang {
   if (x.startsWith("nl")) return "nl";
   if (x.startsWith("pl")) return "pl";
   if (x.startsWith("tr")) return "tr";
-  if (x.startsWith("ar")) return "ar";
   return "en";
 }
-const LANG_LOCALE: Record<UiLang, string> = { en: "en-GB", de: "de-DE", es: "es-ES", fr: "fr-FR", it: "it-IT", nl: "nl-NL", pl: "pl-PL", tr: "tr-TR", ar: "ar-EG" };
-const LANG_NAME: Record<UiLang, string> = { en: "English", de: "German (Deutsch)", es: "Spanish (Español)", fr: "French (Français)", it: "Italian (Italiano)", nl: "Dutch (Nederlands)", pl: "Polish (Polski)", tr: "Turkish (Türkçe)", ar: "Arabic (العربية)" };
+const LANG_LOCALE: Record<UiLang, string> = { en: "en-GB", de: "de-DE", es: "es-ES", fr: "fr-FR", it: "it-IT", nl: "nl-NL", pl: "pl-PL", tr: "tr-TR" };
+const LANG_NAME: Record<UiLang, string> = { en: "English", de: "German (Deutsch)", es: "Spanish (Español)", fr: "French (Français)", it: "Italian (Italiano)", nl: "Dutch (Nederlands)", pl: "Polish (Polski)", tr: "Turkish (Türkçe)" };
 
 
 async function profilePayMode(ctx: Ctx): Promise<{ mode: "cash" | "installments"; term: number | null }> {
@@ -288,12 +287,6 @@ const SRV: Record<UiLang, Record<string, string>> = {
     "tr.noKey": "Groq anahtarı bağlı değil — tarayıcı sesle yazma kullanılıyor.", "tr.cap": "Bu ayın sesle yazma yumuşak sınırına ulaşıldı — tarayıcı sesle yazma kullanılıyor.", "tr.fail": "Groq sesle yazma çalışmadı — tarayıcı sesle yazma kullanılıyor.",
     "test.noKey": "Henüz anahtar kaydedilmedi — önce ücretsiz anahtarınızı ekleyin, sonra test edin.", "test.geminiOk": "Bağlandı — Gemini yanıt verdi. Sohbet, tarama, özetler ve Owlget'nun doğal sesi bu tek ücretsiz anahtarı kullanacak — faturalandırma hesabı gerekmez.", "test.geminiBad": "Google bu anahtarı reddetti. Google AI Studio'dan anahtarın tamamını kopyaladığınızı kontrol edin. Gemini ücretsiz katmanı için faturalandırma gerekmez — herhangi bir faturalandırma istemini atlayın.", "test.geminiErr": "Gemini şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — testi bir dakika sonra tekrar deneyin.", "test.chirpOk": "Bağlandı — isteğe bağlı Chirp yükseltmesi açık. Konuşulan yanıtlar, daha büyük hakkı için Chirp 3 HD'yi tercih edecek.", "test.chirpBad": "Google bu Chirp anahtarını reddetti. Bu yükseltme, faturalandırmanın etkin olmasını ve Cloud Text-to-Speech API'nin etkin olmasını, anahtarın yalnızca o API ile kısıtlanmasını gerektirir. Chirp'i tamamen atlayabilirsiniz — Owlget'nun sesi zaten Gemini üzerinden ücretsiz çalışıyor.", "test.chirpErr": "Google Text-to-Speech şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin veya ücretsiz Gemini sesini kullanın.", "test.groqOk": "Bağlandı — Groq yanıt verdi. Sesle yazma Whisper kullanacak ve Groq sohbet beynini destekleyecek.", "test.groqBad": "Groq bu anahtarı reddetti. Groq konsolundan anahtarın tamamını kopyaladığınızı kontrol edin (gsk_ ile başlar).", "test.groqErr": "Groq şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin.", "test.tavilyOk": "Bağlandı — Tavily yanıt verdi. Fırsat aramaları ve fiyat kontrolleri canlı Tavily sonuçlarını kullanacak.", "test.tavilyBad": "Tavily bu anahtarı reddetti. Tavily panonuzdan anahtarın tamamını kopyaladığınızı kontrol edin.", "test.tavilyErr": "Tavily şu anda yanıt vermedi (hata {status}). Anahtarınız kaydedildi — bir dakika sonra tekrar deneyin.", "test.network": "Sağlayıcıya hiç ulaşılamadı — bu, anahtarınız değil, bir ağ sorunu gibi görünüyor. Bir dakika sonra tekrar deneyin.",
     "scan.notPhoto": "Bu dosya Owlget'nun okuyabileceği bir fotoğraf değil — lütfen bir JPG veya PNG görseli kullanın.", "scan.noGemini": "Fotoğraf tarama ücretsiz Gemini bağlantısını gerektirir. Ücretsiz Gemini anahtarınızı Profil → AI bağlantıları bölümüne ekleyin, sonra tekrar tarayın — veya ayrıntıları yazın.", "scan.noGeminiNote": "Gemini henüz bağlı değil.", "scan.unclear": "Gemini bu fotoğrafı net okuyamadı. Daha yakından, iyi aydınlatılmış bir fotoğraf deneyin veya ayrıntıları yazın.", "scan.failed": "Gemini bu fotoğrafı şu anda okuyamadı. Lütfen bir dakika sonra tekrar deneyin veya ayrıntıları yazın.",
-  },
-  ar: {
-    "rem.priceDrop": "انخفض سعر {name} — الآن {price} لدى {retailer}", "rem.refundBack": "دفعت {paid} — استرداد محتمل {diff}", "rem.warrantyEnds": "ينتهي الضمان: {name}", "rem.boughtFrom": "تم الشراء من {retailer}", "rem.renews": "يتجدد {name}", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "أسبوع", "cycle.monthly": "شهر", "cycle.yearly": "سنة", "rem.targetHit": "وصل {name} إلى سعرك المستهدف", "rem.nowAt": "الآن {price} لدى {retailer}", "rem.aRetailer": "متجر",
-    "tr.noKey": "لا يوجد مفتاح Groq متصل — تُستخدم الكتابة الصوتية للمتصفح.", "tr.cap": "تم الوصول إلى الحد المرن الشهري للكتابة الصوتية — تُستخدم الكتابة الصوتية للمتصفح.", "tr.fail": "لم تعمل الكتابة الصوتية من Groq — تُستخدم الكتابة الصوتية للمتصفح.",
-    "test.noKey": "لم يُحفظ أي مفتاح بعد — أضف مفتاحك المجاني أولًا ثم اختبر.", "test.geminiOk": "متصل — رد Gemini. ستستخدم المحادثة والمسح والملخصات وصوت Owlget الطبيعي هذا المفتاح المجاني الواحد — لا حاجة إلى حساب فوترة.", "test.geminiBad": "رفضت Google هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من Google AI Studio. لا حاجة إلى فوترة لمستوى Gemini المجاني — تخطَّ أي مطالبة بالفوترة.", "test.geminiErr": "لم يرد Gemini الآن (خطأ {status}). مفتاحك محفوظ — أعد الاختبار بعد دقيقة.", "test.chirpOk": "متصل — ترقية Chirp الاختيارية مفعّلة. ستفضّل الردود المنطوقة Chirp 3 HD لحصته الأكبر.", "test.chirpBad": "رفضت Google مفتاح Chirp هذا. تتطلب هذه الترقية تفعيل الفوترة وتفعيل واجهة Cloud Text-to-Speech مع تقييد المفتاح بتلك الواجهة فقط. يمكنك تخطي Chirp تمامًا — صوت Owlget يعمل مجانًا عبر Gemini بالفعل.", "test.chirpErr": "لم يرد Google Text-to-Speech الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة، أو استخدم صوت Gemini المجاني.", "test.groqOk": "متصل — رد Groq. ستستخدم الكتابة الصوتية Whisper، ويدعم Groq عقل المحادثة.", "test.groqBad": "رفض Groq هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من وحدة تحكم Groq (يبدأ بـ gsk_).", "test.groqErr": "لم يرد Groq الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة.", "test.tavilyOk": "متصل — رد Tavily. ستستخدم عمليات البحث عن العروض وفحوصات الأسعار نتائج Tavily المباشرة.", "test.tavilyBad": "رفض Tavily هذا المفتاح. تحقق من أنك نسخت المفتاح كاملًا من لوحة تحكم Tavily.", "test.tavilyErr": "لم يرد Tavily الآن (خطأ {status}). مفتاحك محفوظ — حاول مرة أخرى بعد دقيقة.", "test.network": "تعذّر الوصول إلى المزود إطلاقًا — يبدو هذا مشكلة في الشبكة لا في مفتاحك. حاول مرة أخرى بعد دقيقة.",
-    "scan.notPhoto": "هذا الملف ليس صورة يمكن لـ Owlget قراءتها — استخدم صورة JPG أو PNG.", "scan.noGemini": "يحتاج مسح الصور إلى اتصال Gemini المجاني. أضف مفتاح Gemini المجاني في الملف الشخصي ← اتصالات الذكاء الاصطناعي، ثم امسح مرة أخرى — أو اكتب التفاصيل.", "scan.noGeminiNote": "Gemini غير متصل بعد.", "scan.unclear": "لم يستطع Gemini قراءة تلك الصورة بوضوح. جرّب صورة أقرب ومضاءة جيدًا، أو اكتب التفاصيل.", "scan.failed": "لم يستطع Gemini قراءة تلك الصورة الآن. حاول مرة أخرى بعد لحظة، أو اكتب التفاصيل.",
   },
 };
 
@@ -629,7 +622,6 @@ const VERDICT_T: Record<UiLang, { found: (p: string, n: number, best: string, r:
   nl: { found: (p, n, best, r) => `${n} echte aanbiedingen gevonden voor ${p}. De goedkoopste is ${best} bij ${r}.`, under: (d, b) => `Dat is ${d} onder je budget van ${b}.`, over: (d, b) => `Dat is ${d} boven je budget van ${b} — toch de goedkoopste echte prijs die is gevonden.`, noBudget: "Er is geen budget ingesteld.", none: (p, c) => `Na controle van ${c} is er geen concrete europrijs gevonden voor ${p}. Er is niets verzonnen — probeer opnieuw, controleer het model of zet het op je verlanglijst.`, checkedAt: (t) => `Prijzen gecontroleerd: ${t}.`, deliveryFree: "Gratis verzending", delivery: (d) => `Verzending ${d}`, retry: "Opnieuw zoeken" },
   pl: { found: (p, n, best, r) => `Znaleziono ${n} prawdziwych ofert dla: ${p}. Najtańsza to ${best} w ${r}.`, under: (d, b) => `To ${d} poniżej Twojego budżetu ${b}.`, over: (d, b) => `To ${d} powyżej Twojego budżetu ${b} — to nadal najniższa znaleziona prawdziwa cena.`, noBudget: "Nie ustawiono budżetu.", none: (p, c) => `Po sprawdzeniu ${c} nie znaleziono konkretnej ceny w euro dla: ${p}. Nic nie zostało wymyślone — spróbuj ponownie, sprawdź model lub dodaj do listy życzeń.`, checkedAt: (t) => `Ceny sprawdzono: ${t}.`, deliveryFree: "Darmowa dostawa", delivery: (d) => `Dostawa ${d}`, retry: "Ponów wyszukiwanie" },
   tr: { found: (p, n, best, r) => `${p} için ${n} gerçek teklif bulundu. En ucuzu ${r} üzerinde ${best}.`, under: (d, b) => `Bu, ${b} bütçenizin ${d} altında.`, over: (d, b) => `Bu, ${b} bütçenizin ${d} üzerinde — yine de bulunan en ucuz gerçek fiyat.`, noBudget: "Bütçe belirlenmedi.", none: (p, c) => `${c} kontrol edildikten sonra ${p} için somut bir euro fiyatı bulunamadı. Hiçbir fiyat uydurulmadı — tekrar deneyin, modeli kontrol edin veya istek listenize ekleyin.`, checkedAt: (t) => `Fiyatların kontrol zamanı: ${t}.`, deliveryFree: "Ücretsiz kargo", delivery: (d) => `Kargo ${d}`, retry: "Aramayı tekrarla" },
-  ar: { found: (p, n, best, r) => `تم العثور على ${n} من العروض الحقيقية لـ ${p}. الأرخص هو ${best} لدى ${r}.`, under: (d, b) => `هذا أقل من ميزانيتك البالغة ${b} بمقدار ${d}.`, over: (d, b) => `هذا أعلى من ميزانيتك البالغة ${b} بمقدار ${d} — لكنه ما يزال أرخص سعر حقيقي تم العثور عليه.`, noBudget: "لم يتم تعيين ميزانية.", none: (p, c) => `بعد التحقق من ${c}، لم يتم العثور على سعر محدد باليورو لـ ${p}. لم يتم اختراع أي سعر — حاول مرة أخرى أو تحقق من الطراز أو أضفه إلى قائمة أمنياتك.`, checkedAt: (t) => `تم التحقق من الأسعار: ${t}.`, deliveryFree: "توصيل مجاني", delivery: (d) => `التوصيل ${d}`, retry: "إعادة البحث" },
 };
 
 // =====================================================================
@@ -1381,16 +1373,6 @@ const VOICE_FAIL_NOTE: Record<UiLang, (kind: "noKey" | "limit" | "busy" | "rejec
           : k === "rejected"
             ? "Owlget'nun sesi reddedildi — Gemini anahtarınızı AI bağlantılarından kontrol edin. Hiçbir şey konuşulmadı."
             : "Owlget'nun sesi yanıt vermedi — hiçbir şey konuşulmadı. Tekrar deneye dokunun.",
-  ar: (k, limit) =>
-    k === "noKey"
-      ? "صوت Owlget يحتاج إلى مفتاح Gemini المجاني — وصّله من اتصالات الذكاء الاصطناعي. لم يُنطق شيء."
-      : k === "limit"
-        ? `تم بلوغ حد الصوت المجاني اليوم${limit ? ` (${limit} ردًا منطوقًا)` : ""} — بقي Owlget صامتًا بدل استخدام صوت آخر. يُعاد ضبطه غدًا.`
-        : k === "busy"
-          ? "صوت Owlget مشغول في الخطة المجانية الآن — لم يُنطق شيء. اضغط إعادة المحاولة بعد قليل."
-          : k === "rejected"
-            ? "تم رفض صوت Owlget — تحقق من مفتاح Gemini في اتصالات الذكاء الاصطناعي. لم يُنطق شيء."
-            : "لم يرد صوت Owlget — لم يُنطق شيء. اضغط إعادة المحاولة.",
 };
 
 // One Gemini Flash TTS generation on the Gemini API free tier — the
@@ -1586,7 +1568,6 @@ function dealQueries(product: string, lang: UiLang): string[] {
     nl: [`${product} kopen prijs euro`, `${product} kaufen Preis`, `${product} idealo prijs`],
     pl: [`${product} kupić cena euro`, `${product} kaufen Preis`, `${product} idealo cena`],
     tr: [`${product} satın al fiyat euro`, `${product} kaufen Preis`, `${product} idealo Preis`],
-    ar: [`${product} شراء سعر يورو`, `${product} kaufen Preis`, `${product} buy price EUR`],
   };
   if (lang === "de") return de;
   if (lang === "en") return en;
@@ -2699,6 +2680,46 @@ function fixChatPlan(
   if (out.intent === "deal_search" && !out.product && derived) out = { ...out, product: derived };
   return out;
 }
+// Retailer-only taps from the homepage logo marquee: the message is
+// exactly the translated "Compare prices at {name}" prompt for ONE
+// marquee retailer (Amazon, MediaMarkt, Saturn, OTTO, eBay, Zalando,
+// IKEA) with no product named. It must NEVER become a deal search —
+// and never for a default product such as wireless headphones: the
+// user picked a shop, not a product, so Owlget asks what to look for
+// at that shop. Deterministic, so it holds even if the model
+// classifies the prompt as a search for the retailer name itself.
+const MARQUEE_RETAILERS = ["Amazon", "MediaMarkt", "Saturn", "OTTO", "eBay", "Zalando", "IKEA"];
+const RETAILER_ONLY_PATTERNS: RegExp[] = [
+  /^compare prices at\s+(.+)$/i,
+  /^preise bei\s+(.+?)\s+vergleichen$/i,
+  /^comparar precios en\s+(.+)$/i,
+  /^comparer les prix chez\s+(.+)$/i,
+  /^confronta i prezzi da\s+(.+)$/i,
+  /^prijzen vergelijken bij\s+(.+)$/i,
+  /^porównaj ceny w\s+(.+)$/i,
+  /^(.+?)\s+fiyatlarını karşılaştır$/i,
+];
+function retailerOnlyFromMessage(message: string): string | null {
+  const msg = message.trim().replace(/\s+/g, " ");
+  for (const re of RETAILER_ONLY_PATTERNS) {
+    const m = re.exec(msg);
+    const captured = m?.[1]?.trim().replace(/[.!?]+$/, "");
+    if (!captured) continue;
+    const hit = MARQUEE_RETAILERS.find((r) => r.toLowerCase() === captured.toLowerCase());
+    if (hit) return hit;
+  }
+  return null;
+}
+const RETAILER_ONLY_REPLY: Record<UiLang, (name: string) => string> = {
+  en: (name) => `You picked ${name}. Tell me what product you want to look for at ${name}, and I will compare its price there against the other shops — I will not assume a product for you.`,
+  de: (name) => `Sie haben ${name} gewählt. Sagen Sie mir, welches Produkt Sie bei ${name} suchen, und ich vergleiche den Preis dort mit den anderen Shops — ich lege kein Produkt für Sie fest.`,
+  es: (name) => `Elegiste ${name}. Dime qué producto quieres buscar en ${name} y compararé su precio allí con las demás tiendas; no supondré ningún producto por ti.`,
+  fr: (name) => `Vous avez choisi ${name}. Dites-moi quel produit vous cherchez chez ${name} et je comparerai son prix là-bas avec les autres boutiques — je ne supposerai aucun produit à votre place.`,
+  it: (name) => `Hai scelto ${name}. Dimmi quale prodotto vuoi cercare da ${name} e confronterò il suo prezzo lì con gli altri negozi — non darò per scontato nessun prodotto.`,
+  nl: (name) => `Je koos ${name}. Vertel me welk product je bij ${name} zoekt, dan vergelijk ik de prijs daar met de andere winkels — ik vul geen product voor je in.`,
+  pl: (name) => `Wybrałeś ${name}. Powiedz, jakiego produktu szukasz w ${name}, a porównam jego cenę tam z innymi sklepami — nie założę za Ciebie żadnego produktu.`,
+  tr: (name) => `${name} seçtiniz. Bana ${name} üzerinde aradığınız ürünü söyleyin, fiyatını diğer mağazalarla karşılaştırayım — sizin yerinize bir ürün varsaymayacağım.`,
+};
 const CHAT_FALLBACK_REPLY: Record<UiLang, string> = {
   en: "I can find products cheaper, track prices, draft negotiations, and answer questions about your library, warranties, money and reminders.",
   de: "Ich kann Produkte günstiger finden, Preise verfolgen, Verhandlungen entwerfen und Fragen zu Ihrer Bibliothek, Garantien, Geld und Erinnerungen beantworten.",
@@ -2708,7 +2729,6 @@ const CHAT_FALLBACK_REPLY: Record<UiLang, string> = {
   nl: "Ik kan producten goedkoper vinden, prijzen volgen, onderhandelingen opstellen en vragen beantwoorden over je bibliotheek, garanties, geld en herinneringen.",
   pl: "Mogę znajdować tańsze produkty, śledzić ceny, pisać negocjacje i odpowiadać na pytania o bibliotekę, gwarancje, pieniądze i przypomnienia.",
   tr: "Ürünleri daha ucuza bulabilir, fiyatları takip edebilir, pazarlık metinleri hazırlayabilir ve kitaplığınız, garantileriniz, paranız ve hatırlatıcılarınız hakkında soruları yanıtlayabilirim.",
-  ar: "يمكنني العثور على منتجات أرخص، وتتبع الأسعار، وصياغة التفاوض، والإجابة عن أسئلة حول مكتبتك والضمانات والأموال والتذكيرات.",
 };
 
 
@@ -5393,6 +5413,13 @@ export const Actions = {
         };
       }
       out = fixChatPlan(args.message, out);
+      // Retailer-only marquee tap: a shop was picked, no product was
+      // named — ask what to look for at THAT retailer instead of
+      // running any deal search (and never a default product search).
+      const retailerOnly = retailerOnlyFromMessage(args.message);
+      if (retailerOnly) {
+        out = { intent: "general", product: null, budgetEur: null, topic: null, reply: RETAILER_ONLY_REPLY[uiLang](retailerOnly) };
+      }
       const paymentMode = /\b(installments?|instalments?|monthly|raten|monatlich|finanzierung|pay\s*monthly|in\s*raten)\b/i.test(args.message)
         ? ("installments" as const)
         : /\b(cash\s*only|pay\s*in\s*full|one[- ]?time|einmalzahlung|bar\s*zahlen|sofort\s*zahlen)\b/i.test(args.message)
