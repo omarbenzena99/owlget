@@ -8142,3 +8142,65 @@ const SECTION_NAMES: Record<Lang, Dict> = {
   tr: { "sec.shop": "Fırsatları bul", "nav.deals": "Fırsatları bul", "shop.tab.deals": "Fırsatları bul", "shop.tab.hub": "Pazarlık yap", "sec.own": "Ürünlerim", "nav.library": "Ürünlerim", "sec.sell": "Eşyalarımı sat", "sec.together": "Birlikte alışveriş", "nav.lists": "Birlikte alışveriş", "sec.ownSub": "Garantiler, koruma, kılavuzlar, yeniden satış" },
 };
 for (const l of Object.keys(SECTION_NAMES) as Lang[]) Object.assign(DICTS[l], SECTION_NAMES[l]);
+
+// EXTRA24 — 31-point finish: Stripe/VAPID/Resend readiness rows, the
+// installable-web-app (PWA) card and the Profile push-alerts row.
+// EN + DE are written out; every other language falls back to English
+// per-key, exactly like the rest of the dictionary.
+const EXTRA24: Partial<Record<Lang, Dict>> = {
+  en: {
+    "ready.stripeSecret": "Stripe secret key (STRIPE_SECRET_KEY)",
+    "ready.stripePublishable": "Stripe publishable key (STRIPE_PUBLISHABLE_KEY)",
+    "ready.stripePrice": "Stripe Premium price ID (STRIPE_PRICE_ID)",
+    "ready.vapidPublic": "Push public key (VAPID_PUBLIC_KEY)",
+    "ready.vapidPrivate": "Push private key (VAPID_PRIVATE_KEY)",
+    "ready.resend": "Email provider key (RESEND_API_KEY)",
+    "ready.launchNote": "Launch extras: Premium billing needs all three Stripe rows; push + email alerts need both VAPID rows and the email key. Everything else above is the core.",
+    "pwa.title": "Install Owlget as an app",
+    "pwa.body": "Owlget is an installable web app: same features, full screen, its own icon on your home screen. There is no App Store / Google Play listing yet — installing from the browser is the real app today.",
+    "pwa.install": "Install Owlget",
+    "pwa.installed": "Owlget is already installed on this device.",
+    "pwa.iosSteps": "On iPhone/iPad: tap Share in Safari, then “Add to Home Screen”.",
+    "pwa.androidSteps": "On Android/Chrome: open the browser menu and tap “Install app” or “Add to Home screen”.",
+    "pwa.desktopSteps": "On desktop Chrome/Edge: use the install icon at the right end of the address bar.",
+    "push.title": "Push alerts on this device",
+    "push.hint": "Allow browser notifications so price drops and warranty endings can reach this device even when the tab is in the background.",
+    "push.enable": "Enable push alerts",
+    "push.on": "Push alerts are on for this device.",
+    "push.denied": "Notifications are blocked in your browser settings — allow them for this site to turn push alerts on.",
+    "push.unsupported": "This browser does not support push notifications.",
+    "push.waitingKeys": "Permission is saved. Delivery switches on when the owner adds the push keys (VAPID) to the deployment — until then the in-app bell is where alerts appear.",
+    "push.emailReady": "Email alerts: provider connected — alerts can also be emailed once the owner enables sending.",
+    "push.emailWaiting": "Email alerts: not connected yet — the owner adds an email provider key (e.g. Resend) to switch them on.",
+    "status.app": "App — installable web app (PWA)",
+    "status.appBody": "Owlget installs as a web app today: open the App page and use Install (or your browser's “Add to Home Screen”) — full screen, own icon, same features. A native App Store / Google Play app does not exist yet; the store badges open the honest app page instead of a store listing. Native apps stay an owner step (developer accounts + store review).",
+  },
+  de: {
+    "ready.stripeSecret": "Stripe-Geheimschlüssel (STRIPE_SECRET_KEY)",
+    "ready.stripePublishable": "Stripe-Publishable-Key (STRIPE_PUBLISHABLE_KEY)",
+    "ready.stripePrice": "Stripe-Premium-Preis-ID (STRIPE_PRICE_ID)",
+    "ready.vapidPublic": "Push-Public-Key (VAPID_PUBLIC_KEY)",
+    "ready.vapidPrivate": "Push-Private-Key (VAPID_PRIVATE_KEY)",
+    "ready.resend": "E-Mail-Anbieter-Schlüssel (RESEND_API_KEY)",
+    "ready.launchNote": "Start-Extras: Premium-Abrechnung braucht alle drei Stripe-Zeilen; Push- + E-Mail-Alarme brauchen beide VAPID-Zeilen und den E-Mail-Schlüssel. Alles darüber ist der Kern.",
+    "pwa.title": "Owlget als App installieren",
+    "pwa.body": "Owlget ist eine installierbare Web-App: gleiche Funktionen, Vollbild, eigenes Symbol auf dem Startbildschirm. Einen App-Store-/Google-Play-Eintrag gibt es noch nicht — die Installation aus dem Browser ist heute die echte App.",
+    "pwa.install": "Owlget installieren",
+    "pwa.installed": "Owlget ist auf diesem Gerät bereits installiert.",
+    "pwa.iosSteps": "Auf iPhone/iPad: In Safari auf Teilen tippen, dann „Zum Home-Bildschirm“.",
+    "pwa.androidSteps": "Auf Android/Chrome: Browsermenü öffnen und „App installieren“ oder „Zum Startbildschirm hinzufügen“ tippen.",
+    "pwa.desktopSteps": "Auf dem Desktop (Chrome/Edge): das Installations-Symbol rechts in der Adressleiste nutzen.",
+    "push.title": "Push-Alarme auf diesem Gerät",
+    "push.hint": "Erlauben Sie Browser-Benachrichtigungen, damit Preissenkungen und Garantieenden dieses Gerät auch bei Hintergrund-Tab erreichen.",
+    "push.enable": "Push-Alarme aktivieren",
+    "push.on": "Push-Alarme sind für dieses Gerät an.",
+    "push.denied": "Benachrichtigungen sind in den Browser-Einstellungen blockiert — erlauben Sie sie für diese Seite, um Push-Alarme einzuschalten.",
+    "push.unsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+    "push.waitingKeys": "Erlaubnis gespeichert. Die Zustellung startet, sobald der Besitzer die Push-Schlüssel (VAPID) hinterlegt — bis dahin erscheinen Alarme in der Glocke in der App.",
+    "push.emailReady": "E-Mail-Alarme: Anbieter verbunden — Alarme können auch per E-Mail kommen, sobald der Besitzer den Versand aktiviert.",
+    "push.emailWaiting": "E-Mail-Alarme: noch nicht verbunden — der Besitzer hinterlegt einen E-Mail-Anbieter-Schlüssel (z. B. Resend), um sie einzuschalten.",
+    "status.app": "App — installierbare Web-App (PWA)",
+    "status.appBody": "Owlget lässt sich heute als Web-App installieren: App-Seite öffnen und Installieren nutzen (oder „Zum Home-Bildschirm“ im Browser) — Vollbild, eigenes Symbol, gleiche Funktionen. Eine native App im App Store / bei Google Play gibt es noch nicht; die Store-Badges öffnen die ehrliche App-Seite statt eines Store-Eintrags. Native Apps bleiben ein Besitzer-Schritt (Entwicklerkonten + Store-Prüfung).",
+  },
+};
+for (const l of Object.keys(EXTRA24) as Lang[]) { const d = EXTRA24[l]; if (d) Object.assign(DICTS[l], d); }

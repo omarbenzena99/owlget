@@ -7525,6 +7525,88 @@ function GroupBuysSection() {
   );
 }
 
+// ------------------------------------------------- Push alerts (Profile)
+// Real browser permission flow for push alerts on THIS device. The
+// permission request is genuine; delivery itself turns on only when
+// the deployment carries the owner's VAPID keys — getAlertSetup says
+// whether they exist, and the copy below never claims a push was (or
+// can be) sent before then. Email-alert readiness is reported from
+// the same server check.
+function PushAlertsRow() {
+  useLang();
+  const setupQ = useQuery({ queryKey: ["alert-setup"], queryFn: () => api.getAlertSetup({}) });
+  const supported = typeof window !== "undefined" && "Notification" in window;
+  const [perm, setPerm] = useState<string>(() => (typeof Notification !== "undefined" ? Notification.permission : "unsupported"));
+  async function enable() {
+    if (!supported) return;
+    try { setPerm(await Notification.requestPermission()); } catch { /* permission state unchanged */ }
+  }
+  const setup = setupQ.data;
+  return (
+    <div className="rounded-2xl bg-[var(--surface-2)] px-4 py-3">
+      <div className="flex min-h-11 flex-wrap items-center gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold text-[var(--text)]">{t("push.title")}</span>
+          <span className="block text-xs leading-relaxed text-[var(--dim)]">{t("push.hint")}</span>
+        </span>
+        {!supported ? (
+          <span className="shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{t("push.unsupported")}</span>
+        ) : perm === "granted" ? (
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("push.on")}</span>
+        ) : (
+          <button type="button" className={btnGhost} onClick={() => void enable()}>{t("push.enable")}</button>
+        )}
+      </div>
+      {supported && perm === "denied" && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.denied")}</p>}
+      {supported && perm === "granted" && setup && !setup.vapidPublicKey && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.waitingKeys")}</p>}
+      {setup && <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">{setup.emailProviderSet ? t("push.emailReady") : t("push.emailWaiting")}</p>}
+    </div>
+  );
+}
+
+// --------------------------------------------- Installable web app (PWA)
+// The install card on the App page: captures the browser's real
+// beforeinstallprompt when it fires (Chrome/Edge/Android), reports
+// the already-installed state in standalone mode, and otherwise
+// shows the exact per-platform Add-to-Home-Screen steps. No fake
+// store buttons, no simulated install.
+type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
+function InstallAppCard() {
+  useLang();
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installed, setInstalled] = useState<boolean>(() => {
+    try {
+      return window.matchMedia("(display-mode: standalone)").matches || (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    } catch { return false; }
+  });
+  useEffect(() => {
+    const onPrompt = (e: Event) => { e.preventDefault(); setDeferred(e as BeforeInstallPromptEvent); };
+    const onInstalled = () => { setInstalled(true); setDeferred(null); };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
+  }, []);
+  const isIos = typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
+  return (
+    <section className="rounded-[22px] bg-[var(--surface-2)] p-4" aria-label={t("pwa.title")}>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Download className="h-5 w-5" aria-hidden /> {t("pwa.title")}</h3>
+      <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{t("pwa.body")}</p>
+      {installed ? (
+        <p role="status" className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#cdf463] px-3 py-1.5 text-sm font-extrabold text-black"><Check className="h-4 w-4" aria-hidden /> {t("pwa.installed")}</p>
+      ) : deferred ? (
+        <button type="button" className={`${btnPrimary} mt-3`} onClick={async () => { try { await deferred.prompt(); const choice = await deferred.userChoice; if (choice.outcome === "accepted") setInstalled(true); } catch { /* prompt dismissed */ } setDeferred(null); }}>
+          <Download className="h-4 w-4" aria-hidden /> {t("pwa.install")}
+        </button>
+      ) : (
+        <ul className="mt-3 grid gap-1.5 text-sm leading-relaxed text-[var(--text)]">
+          <li>{isIos ? t("pwa.iosSteps") : t("pwa.androidSteps")}</li>
+          <li>{t("pwa.desktopSteps")}</li>
+        </ul>
+      )}
+    </section>
+  );
+}
+
 // ------------------------------------------------------------ Premium
 function PremiumPage({ go }: { go: (t: Tab) => void }) {
   useLang();
@@ -7686,6 +7768,12 @@ function ProductionReadiness() {
         { label: t("ready.oauthGoogle"), set: cfg.oauth.google },
         { label: t("ready.oauthFacebook"), set: cfg.oauth.facebook },
         { label: t("ready.oauthApple"), set: cfg.oauth.apple },
+        { label: t("ready.stripeSecret"), set: cfg.payments.stripeSecretSet },
+        { label: t("ready.stripePublishable"), set: cfg.payments.stripePublishableSet },
+        { label: t("ready.stripePrice"), set: cfg.payments.stripePriceSet },
+        { label: t("ready.vapidPublic"), set: cfg.alerts.vapidPublicSet },
+        { label: t("ready.vapidPrivate"), set: cfg.alerts.vapidPrivateSet },
+        { label: t("ready.resend"), set: cfg.alerts.resendSet },
       ]
     : [];
   return (
@@ -7711,6 +7799,7 @@ function ProductionReadiness() {
         </ul>
       )}
       <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{t("ready.coreNote")}</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">{t("ready.launchNote")}</p>
     </section>
   );
 }
@@ -7884,6 +7973,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
 }
 
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "ok", en: "31-point finish, 10 Dec 2026 — readiness is now measured, not asserted: Admin → Backend readiness reports the real server state for Stripe (secret / publishable / Premium price ID), push (VAPID public + private) and email (Resend) keys alongside the core keys, and the Launch checklist's payments + alerts rows flip from those same server values — they read Done only when the keys actually exist on the deployment. Profile → Notifications gained a real device push row: the button runs the browser's own notification-permission request, shows granted/denied honestly, and states plainly that delivery waits on the owner's VAPID keys; the email line reports the provider state from the same check. PWA: the page now ships an install manifest, Apple home-screen metas, Open Graph/Twitter previews and structured data; the App page carries a real install card (browser install prompt when offered, already-installed state in standalone mode, exact Add-to-Home-Screen steps otherwise) — no fake store listing. Section heroes: showcase panels now stretch to one uniform height in a straight grid column (fixed 270px), so every top graphic lines up the same on every section. STILL OWNER-ONLY, unchanged and labelled as such everywhere: Gewerbe registration, the Stripe account itself, VAPID + Resend key creation, eBay/Amazon developer credentials, Google/Facebook app IDs, DPMA/EUIPO trademark search + filing, native store apps, tester invites.", de: "31-Punkte-Abschluss, 10. Dez. 2026 — Bereitschaft wird jetzt gemessen statt behauptet: Admin → Backend-Bereitschaft meldet den echten Server-Zustand für Stripe (Secret / Publishable / Premium-Preis-ID), Push (VAPID öffentlich + privat) und E-Mail (Resend) neben den Kern-Schlüsseln, und die Zahlungs- + Alarm-Zeilen der Start-Checkliste kippen aus denselben Server-Werten — sie zeigen nur dann Erledigt, wenn die Schlüssel in der Bereitstellung wirklich existieren. Profil → Benachrichtigungen hat eine echte Geräte-Push-Zeile: Der Button startet die Benachrichtigungs-Erlaubnis des Browsers selbst, zeigt Erteilt/Abgelehnt ehrlich und sagt klar, dass die Zustellung auf die VAPID-Schlüssel des Besitzers wartet; die E-Mail-Zeile meldet den Anbieter-Zustand aus derselben Prüfung. PWA: Die Seite liefert jetzt ein Installations-Manifest, Apple-Home-Screen-Metas, Open-Graph-/Twitter-Vorschauen und strukturierte Daten; die App-Seite trägt eine echte Installations-Karte (Browser-Installationsdialog, wenn angeboten, Bereits-installiert-Zustand im Standalone-Modus, sonst die genauen Schritte zum Home-Bildschirm) — kein gefälschter Store-Eintrag. Bereichs-Heros: Die Showcase-Panels dehnen sich jetzt auf eine einheitliche Höhe in einer geraden Raster-Spalte (fest 270px), sodass jede Top-Grafik in jedem Bereich gleich ausgerichtet ist. WEITERHIN NUR BESITZER, unverändert und überall so beschriftet: Gewerbe-Anmeldung, das Stripe-Konto selbst, VAPID- + Resend-Schlüssel-Erstellung, eBay-/Amazon-Entwicklerdaten, Google-/Facebook-App-IDs, DPMA-/EUIPO-Markenrecherche + -anmeldung, native Store-Apps, Tester-Einladungen." },
   { status: "ok", en: "A–Z feature test, 10 Dec 2026 — buying side, all PASS in the live build: Home (hero, features, savings, app banner render clean, no console errors); Find deals (search form, real deal reports with retailer logos, cash/installments toggle, verdict + coupon finder); Brand tap (each marquee logo opens Chat with that retailer's own “Compare prices at {name}” request — the same ask path the header search uses, driven live); Chat (full page, starter cards, personalised greeting); Voice (server AI voice only — Cartesia/ElevenLabs/Gemini order, silent + retry note on failure, never the device voice; live audio needs the owner's connected keys); Buy (approve → “I bought this” files Library + price protection at the total incl. delivery; chat buy card is one-tap approval only); Negotiate (packs/drafts only for seller-chat marketplaces — eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben, Shpock — shops and comparison sites get no haggle button, on the deal cards and in the server alike).", de: "A–Z-Funktionstest, 10. Dez. 2026 — Kaufseite, alle BESTANDEN im Live-Build: Start (Hero, Features, Ersparnis, App-Banner sauber, keine Konsolenfehler); Angebote finden (Suchformular, echte Deal-Berichte mit Händler-Logos, Bar/Raten-Umschalter, Urteil + Gutschein-Finder); Marken-Tipp (jedes Marquee-Logo öffnet den Chat mit der eigenen Anfrage „Preise bei {name} vergleichen“ — derselbe Ask-Pfad wie die Kopf-Suche, live gefahren); Chat (Vollseite, Starter-Karten, persönliche Begrüßung); Stimme (nur Server-KI-Stimme — Reihenfolge Cartesia/ElevenLabs/Gemini, bei Fehlern stumm + Wiederholen-Hinweis, nie die Geräte-Stimme; Live-Audio braucht die verbundenen Schlüssel des Besitzers); Kaufen (Genehmigen → „Gekauft“ legt Bibliothek + Preisschutz zum Gesamtpreis inkl. Versand an; die Chat-Kaufkarte ist nur Ein-Tipp-Genehmigung); Verhandeln (Pakete/Entwürfe nur für Verkäufer-Chat-Marktplätze — eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben, Shpock — Shops und Vergleichsseiten bekommen keinen Feilsch-Button, auf den Deal-Karten und im Server gleichermaßen)." },
   { status: "ok", en: "A–Z feature test, 10 Dec 2026 — owning/selling side, all PASS: My products (decluttered cards, passport/protection/delivery/resale behind one tap, Receipt/Reminders/Gift cards/Coupons in one tab bar); Sell my stuff (exactly 8 verified channels with real logos — eBay Live API, Kleinanzeigen/Vinted/Facebook Marketplace/Amazon Seller partner-ready, Etsy/Shopify/WooCommerce own-shop APIs; removed platforms stay removed, legacy rows keep name + link only); Shop together (shared lists, group buys with codes, household, gift planner); Profile + accounts (signed-out sees sign-in + benefits only, signed-in gets the instant dashboard; email register/sign-in/out verified end-to-end, social buttons appear only when the owner's app IDs exist); Dropdowns (language listbox shows all 8 languages and opens upward at the screen bottom, country picker, pay-term select — all operable, none clipped); Languages (8 languages, section names locked — Find deals / Negotiate / My products / Sell my stuff / Shop together — missing strings fall back to English, never blank).", de: "A–Z-Funktionstest, 10. Dez. 2026 — Besitz-/Verkaufsseite, alle BESTANDEN: Meine Produkte (aufgeräumte Karten, Pass/Schutz/Lieferung/Weiterverkauf hinter einem Tipp, Rechnung/Erinnerungen/Geschenkkarten/Gutscheine in einer Tab-Leiste); Meine Sachen verkaufen (genau 8 geprüfte Kanäle mit echten Logos — eBay Live-API, Kleinanzeigen/Vinted/Facebook Marketplace/Amazon Seller partnerbereit, Etsy/Shopify/WooCommerce eigene Shop-APIs; entfernte Plattformen bleiben entfernt, alte Zeilen behalten nur Name + Link); Gemeinsam einkaufen (geteilte Listen, Gruppenkäufe mit Codes, Haushalt, Geschenkplaner); Profil + Konten (abgemeldet nur Anmeldung + Vorteile, angemeldet das sofortige Dashboard; E-Mail-Registrierung/An-/Abmeldung Ende-zu-Ende geprüft, Social-Buttons nur mit den App-IDs des Besitzers); Dropdowns (Sprach-Listbox zeigt alle 8 Sprachen und öffnet am Bildschirmrand nach oben, Länderwahl, Raten-Auswahl — alle bedienbar, nichts abgeschnitten); Sprachen (8 Sprachen, Bereichsnamen fixiert — Angebote finden / Verhandeln / Meine Produkte / Meine Sachen verkaufen / Gemeinsam einkaufen — fehlende Strings fallen auf Englisch zurück, nie leer)." },
   { status: "fixed", en: "A–Z test, 10 Dec 2026 — alignment + chrome: the hero's decorative cut-outs covered the phone's “OWLGET.” wordmark and “Good morning” on phones — they are now smaller, parked in the clear space above/beside the phone and tap-transparent, so no text is ever obscured (verified in phone + desktop screenshots, both themes); the Sell showcase panel's “14 Watchers” stat clipped at the panel edge — the stat row now wraps inside the panel. Also PASS: dark/light (one toggle flips header, hero, sections, Messages glass and footer together; brown sections lighten with dark text in light mode); footer (all columns navigate and land at the target page's top, socials link to the real Owlget accounts, store badges open the honest coming-soon page); alerts (bell merges price drops, protection drops, warranty/return/delivery windows, wishlist hits and unread messages — no duplicates); Premium (Free vs €4.99 comparison + waitlist only, no payment taken, setup steps printed); legal (Privacy/Terms/Imprint live, imprint shows the owner's real details or honest placeholders); Launch status (public page + Admin checklist: accounts Live; payments, push/email alerts, retailer APIs, trademark and native app honestly “Setup needed”). The retailer marquee is the one intentional sideways scroller (logos move right-to-left; the bar also swipes). OPEN, owner-only: live AI keys on the host, Stripe, VAPID/email provider, eBay/Amazon developer credentials, DPMA/EUIPO filing, native apps, tester invites.", de: "A–Z-Test, 10. Dez. 2026 — Ausrichtung + Rahmen: Die Deko-Ausschnitte des Heros verdeckten auf Handys das „OWLGET.“-Wortzeichen und „Good morning“ des Telefons — sie sind jetzt kleiner, im freien Raum über/neben dem Telefon geparkt und tipp-transparent, sodass nie Text verdeckt wird (geprüft in Handy- + Desktop-Screenshots, beide Modi); die „14 Watchers“-Statistik im Sell-Panel wurde am Panelrand abgeschnitten — die Statistik-Zeile bricht jetzt im Panel um. Ebenfalls BESTANDEN: Dunkel/Hell (ein Umschalter kippt Kopf, Hero, Bereiche, Messages-Glas und Fußzeile gemeinsam; braune Bereiche hellen im Hellmodus mit dunklem Text auf); Fußzeile (alle Spalten navigieren und landen oben auf der Zielseite, Socials verlinken auf die echten Owlget-Konten, Store-Badges öffnen die ehrliche Bald-verfügbar-Seite); Alarme (die Glocke führt Preisstürze, Schutz-Stürze, Garantie-/Rückgabe-/Lieferfenster, Wunschlisten-Treffer und ungelesene Nachrichten zusammen — keine Duplikate); Premium (Vergleich Gratis vs. 4,99 € + nur Warteliste, keine Zahlung, Einrichtungsschritte abgedruckt); Rechtliches (Datenschutz/AGB/Impressum live, Impressum zeigt die echten Daten des Besitzers oder ehrliche Platzhalter); Launch-Status (öffentliche Seite + Admin-Checkliste: Konten Live; Zahlungen, Push-/E-Mail-Alarme, Händler-APIs, Marke und native App ehrlich „Einrichtung nötig“). Die Händler-Marquee ist der einzige absichtliche Seiten-Scroller (Logos laufen rechts-nach-links; die Leiste lässt sich auch wischen). OFFEN, nur Besitzer: Live-KI-Schlüssel beim Hoster, Stripe, VAPID/E-Mail-Anbieter, eBay-/Amazon-Entwicklerdaten, DPMA-/EUIPO-Anmeldung, native Apps, Tester-Einladungen." },
@@ -8045,11 +8135,14 @@ function LaunchChecklist() {
     { label: t("launch.live.amazon"), done: rapiQ.data ? rapiQ.data.amazon.configured && rapiQ.data.amazon.lastTestOk === true : null },
     { label: t("launch.live.backend"), done: cfg ? cfg.databaseUrlSet && cfg.authSecretSet && (cfg.envKeys.gemini || connected("gemini")) && (cfg.envKeys.tavily || connected("tavily")) : null },
     { label: errCount === 0 ? t("launch.live.errors") : t("launch.live.errorsN", { n: String(errCount) }), done: errCount === 0 },
-    // Honest fixed states: these flip only when the real thing ships —
-    // Premium billing (Stripe), push/email delivery and the native
-    // app do not exist yet, so the rows stay Open by construction.
-    { label: t("launch.live.payments"), done: false },
-    { label: t("launch.live.alerts"), done: false },
+    // Payments + alerts flip from the server's own env report: billing
+    // counts as live only when all three Stripe values exist, alerts
+    // only when both VAPID keys and the email provider key exist —
+    // never ticked by hand. The native-store row stays Open by
+    // construction: no store app exists yet (the installable web app
+    // is tracked on the public status page, not here).
+    { label: t("launch.live.payments"), done: cfg ? cfg.payments.stripeSecretSet && cfg.payments.stripePublishableSet && cfg.payments.stripePriceSet : null },
+    { label: t("launch.live.alerts"), done: cfg ? cfg.alerts.vapidPublicSet && cfg.alerts.vapidPrivateSet && cfg.alerts.resendSet : null },
     { label: t("launch.live.app"), done: false },
   ];
   const manualRows: { id: string; label: string }[] = [
@@ -8919,6 +9012,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           <Toggle label={t("profile.notif.renewal")} hint={t("profile.notif.renewalHint")} checked={form.notifyRenewals} onChange={(v) => setForm({ ...form, notifyRenewals: v })} />
         </div>
         <p className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">{t("status.alertsBody")}</p>
+        <PushAlertsRow />
         <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("profile.voice")}</h3>
         <VoiceSettings prefs={{ voiceOn: form.voiceOn, voiceRate: form.voiceRate }} onChange={(p) => setForm({ ...form, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} />
         {msg && <p role="status" className="text-sm font-medium text-[var(--text)]">{msg}</p>}
@@ -9077,6 +9171,9 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         {page === "contact" && (
           <div className="mt-5"><button type="button" className={btnPrimary} onClick={() => ask("")}>{t("info.openChat")}</button></div>
         )}
+        {page === "app" && (
+          <div className="mt-5"><InstallAppCard /></div>
+        )}
       </article>
     </div>
   );
@@ -9113,7 +9210,7 @@ export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell";
 
 function UiPanel({ kind }: { kind: UiPanelKind }) {
   useLang();
-  const shell = "relative overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] shadow-[0_10px_24px_rgba(23,18,33,0.16)] ring-1 ring-black/10";
+  const shell = "relative h-full overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] shadow-[0_10px_24px_rgba(23,18,33,0.16)] ring-1 ring-black/10";
   const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/40";
   // The EXAMPLE tag gets its own slim row at the top of every
   // panel (never an absolutely-positioned overlay, never sharing
@@ -9289,7 +9386,7 @@ function SectionHero({
       <div aria-hidden className="pointer-events-none absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-black/10" />
       <span aria-hidden className="pointer-events-none absolute -bottom-7 right-2 opacity-[0.09]"><OwlMark size={72} beak="#cdf463" /></span>
       <div className="relative p-3.5 sm:p-4">
-        <div className={`grid items-start gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
+        <div className={`grid items-stretch gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
           <div className="min-w-0">
             <div className="flex items-start gap-2.5">
               <span className={`hero-in flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
@@ -9331,7 +9428,7 @@ function SectionHero({
             )}
           </div>
           {panel && (
-            <div className="hero-in min-w-0" style={{ "--hero-delay": "280ms" } as CSSProperties}>
+            <div className="hero-in h-full min-w-0" style={{ "--hero-delay": "280ms" } as CSSProperties}>
               <UiPanel kind={panel} />
             </div>
           )}
