@@ -8300,3 +8300,49 @@ const EXTRA26: Partial<Record<Lang, Dict>> = {
   },
 };
 for (const l of Object.keys(EXTRA26) as Lang[]) { const d = EXTRA26[l]; if (d) Object.assign(DICTS[l], d); }
+
+const EXTRA27: Partial<Record<Lang, Dict>> = {
+  en: {
+    // Cheapest-default buy: risk is warned about, never a silent
+    // override; the trusted offer is an explicit switch option.
+    "buy.riskTitle": "Cheapest offer — but check this seller first",
+    "buy.riskBody": "This is the cheapest offer Owlget found, so it stays the pick. The seller is flagged higher-risk: {reasons} Check the seller's ratings, returns policy and buyer protection on the product page before you pay — or switch to a trusted alternative below.",
+    "buy.riskFlag": "Higher-risk seller",
+    "buy.trustedAlt": "Trusted alternative",
+    "buy.switchOffer": "Switch to {retailer} — {total}",
+    "buy.altRisky": "higher-risk seller",
+    "buy.altTrusted": "trusted seller",
+    "buy.skippedCheaper": "A cheaper offer at {retailer} ({total}) was skipped: {reason}.",
+    "buy.skipReasonPage": "it has no verified product page — only a category, search or guide link, so there is no exact item to buy",
+    "buy.skipReasonProduct": "it is a different product or generation than the one you asked for",
+    "buy.skipReasonComparison": "it is a price-comparison page — you cannot pay there",
+    // Pending payment copy tells the truth about the tab: the opened
+    // wording is used ONLY when window.open returned a real handle.
+    "buy.pendingOpened": "The exact product page at {retailer} opened in a new tab (for Amazon, your basket with the item in it). The shop may ask you to sign in or verify it's you: check the item and the total there, then pay with your saved card or wallet. Owlget never sees your card, and nothing is filed until you confirm below.",
+    "buy.pendingBody": "Your approval is saved as Pending payment and nothing is filed yet. Tap 'Open the product page' below to go to the exact item at {retailer}: check the item and the total there, then pay with your saved card or wallet. The shop may ask you to sign in or verify it's you. Owlget never sees your card.",
+    "buy.popupBlocked": "Your browser blocked the product page tab, so the page did NOT open. Your approval is saved as Pending payment — tap 'Open the product page' below to go to the exact item.",
+    // Orb: a real Pending payment step + a spoken greeting on open.
+    "live.stepPending": "Pending payment",
+    "live.greeting": "Hi, I'm Owlget. Tell me what you're looking for — a product, a brand, a budget — and I'll search real shops for the best price. I never buy anything without your approval.",
+  },
+  de: {
+    "buy.riskTitle": "Günstigstes Angebot — aber prüfen Sie diesen Verkäufer zuerst",
+    "buy.riskBody": "Das ist das günstigste Angebot, das Owlget gefunden hat — es bleibt deshalb die Auswahl. Der Verkäufer ist als riskanter markiert: {reasons} Prüfen Sie auf der Produktseite Bewertungen, Rückgaberecht und Käuferschutz, bevor Sie zahlen — oder wechseln Sie unten zu einer vertrauenswürdigen Alternative.",
+    "buy.riskFlag": "Verkäufer mit höherem Risiko",
+    "buy.trustedAlt": "Vertrauenswürdige Alternative",
+    "buy.switchOffer": "Zu {retailer} wechseln — {total}",
+    "buy.altRisky": "Verkäufer mit höherem Risiko",
+    "buy.altTrusted": "vertrauenswürdiger Verkäufer",
+    "buy.skippedCheaper": "Ein günstigeres Angebot bei {retailer} ({total}) wurde übersprungen: {reason}.",
+    "buy.skipReasonPage": "es hat keine geprüfte Produktseite — nur einen Kategorie-, Such- oder Ratgeber-Link, also keinen exakten Artikel zum Kaufen",
+    "buy.skipReasonProduct": "es ist ein anderes Produkt oder eine andere Generation als gesucht",
+    "buy.skipReasonComparison": "es ist eine Preisvergleichs-Seite — dort kann man nicht bezahlen",
+    "buy.pendingOpened": "Die exakte Produktseite bei {retailer} wurde in einem neuen Tab geöffnet (bei Amazon: Ihr Warenkorb mit dem Artikel darin). Der Shop fragt Sie eventuell nach einer Anmeldung oder einer Bestätigung Ihrer Identität: Prüfen Sie dort Artikel und Gesamtpreis und zahlen Sie dann mit Ihrer gespeicherten Karte oder Wallet. Owlget sieht Ihre Karte nie, und angelegt wird erst etwas, wenn Sie unten bestätigen.",
+    "buy.pendingBody": "Ihre Genehmigung ist als Zahlung ausstehend gespeichert, angelegt ist noch nichts. Tippen Sie unten auf „Produktseite öffnen“, um zum exakten Artikel bei {retailer} zu gelangen: Prüfen Sie dort Artikel und Gesamtpreis und zahlen Sie dann mit Ihrer gespeicherten Karte oder Wallet. Der Shop fragt Sie eventuell nach einer Anmeldung oder einer Bestätigung Ihrer Identität. Owlget sieht Ihre Karte nie.",
+    "buy.popupBlocked": "Ihr Browser hat den Tab mit der Produktseite blockiert — die Seite wurde NICHT geöffnet. Ihre Genehmigung ist als Zahlung ausstehend gespeichert — tippen Sie unten auf „Produktseite öffnen“, um zum exakten Artikel zu gelangen.",
+    "live.stepPending": "Zahlung ausstehend",
+    "live.greeting": "Hallo, ich bin Owlget. Sagen Sie mir, wonach Sie suchen — ein Produkt, eine Marke, ein Budget — und ich durchsuche echte Shops nach dem besten Preis. Ich kaufe nie etwas ohne Ihre Genehmigung.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA27[l] = { ...EXTRA27.en };
+for (const l of Object.keys(EXTRA27) as Lang[]) { const d = EXTRA27[l]; if (d) Object.assign(DICTS[l], d); }

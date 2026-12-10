@@ -5639,13 +5639,16 @@ function ChatDealActions({ deal }: { deal: Deal }) {
 // state machine Omar asked for, as automatic as a web app can
 // honestly be:
 //   1. The SERVER picks the one buyable offer (prepareBuy): the
-//      cheapest eligible offer (verified product page + exact title,
-//      category / search links refused, risky sellers only when
-//      nothing trusted exists). The single total = price + delivery
-//      is quoted as VERIFIED only when delivery is known; with
-//      delivery unknown the card shows "price + delivery at
-//      checkout" and the verified step stays unticked. No
-//      client-side "cheapest" math exists.
+//      cheapest eligible offer by total (verified product page +
+//      exact title, category / search links refused). A risk flag
+//      NEVER silently overrides the cheapest pick — the card warns
+//      clearly, lists the flagged reasons, and offers the trusted
+//      alternatives as explicit switch buttons; only true
+//      ineligibility skips a cheaper offer, and the card says why.
+//      The single total = price + delivery is quoted as VERIFIED
+//      only when delivery is known; with delivery unknown the card
+//      shows "price + delivery at checkout" and the verified step
+//      stays unticked. No client-side "cheapest" math exists.
 //   2. One Approve tap: the checkout tab opens FROM THE TAP (popup-
 //      safe — the old code opened it after an async call, so mobile
 //      browsers blocked it and Approve dead-ended), prefilled as far
@@ -5661,17 +5664,26 @@ function ChatDealActions({ deal }: { deal: Deal }) {
 function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiResponse<typeof api, "confirmDealBought">) => void }) {
   useLang();
   const queryClient = useQueryClient();
-  const quoteQ = useQuery({ queryKey: ["prepare-buy", dealId], queryFn: () => api.prepareBuy({ dealId }) });
+  // The user's explicit offer selection (from the alternatives
+  // list). Null = the server default: the cheapest eligible offer.
+  const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
+  const quoteQ = useQuery({
+    queryKey: ["prepare-buy", dealId, selectedUrl],
+    queryFn: () => api.prepareBuy({ dealId, ...(selectedUrl ? { offerUrl: selectedUrl } : {}) }),
+  });
   const [localPhase, setLocalPhase] = useState<"pending" | "done" | null>(null);
   const [filed, setFiled] = useState<ApiResponse<typeof api, "confirmDealBought"> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [popupBlocked, setPopupBlocked] = useState(false);
+  // True ONLY when window.open returned a real handle — the pending
+  // copy may claim the product page opened only then.
+  const [pageOpened, setPageOpened] = useState(false);
   const approveMut = useMutation({
-    mutationFn: async () => api.buyDealForMe({ dealId }),
+    mutationFn: async () => api.buyDealForMe({ dealId, ...(selectedUrl ? { offerUrl: selectedUrl } : {}) }),
     onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
   });
   const confirmMut = useMutation({
-    mutationFn: async () => api.confirmDealBought({ dealId }),
+    mutationFn: async () => api.confirmDealBought({ dealId, ...(selectedUrl ? { offerUrl: selectedUrl } : {}) }),
     onSuccess: (r) => {
       setFiled(r);
       setLocalPhase("done");
@@ -5690,10 +5702,16 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
     // navigates once the server confirms the approval — opening it
     // after the await (the old code) got it blocked as a popup.
     const win = window.open("about:blank", "_blank");
+    // Track the REAL result: the pending copy claims the product
+    // page opened only when window.open returned a handle. When the
+    // browser blocks the tab (win === null) the copy says so and
+    // tells the user to tap 'Open the product page' — it never
+    // claims a page is open that is not.
+    setPopupBlocked(!win);
+    setPageOpened(!!win);
     // Even when the browser blocks the tab, the approval itself must
     // still land on Pending payment — the pending panel below carries
     // the Open checkout link, so the buy never dead-ends here.
-    if (!win) setPopupBlocked(true);
     approveMut.mutate(undefined, {
       onSuccess: (r) => {
         setLocalPhase("pending");
@@ -5755,6 +5773,31 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
             <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-1.5"><dt className="font-bold">{q.deliveryAtCheckout ? t("buy.totalPlusDelivery") : t("chat.buyTotal")}</dt><dd className="font-display text-lg font-black">{fmt(q.totalCents)}</dd></div>
           </dl>
 
+          {/* Risk is warned about, never silently routed around: the
+              cheapest pick stays the pick, the warning is loud, and
+              the trusted offers below are the user's to switch to. */}
+          {q.isRisky && (
+            <div className="mt-3 rounded-2xl bg-[#ff8a9a]/15 px-3 py-2.5 ring-1 ring-[#ff8a9a]/40" role="alert">
+              <p className="flex items-center gap-1.5 font-display text-sm font-extrabold"><CircleAlert className="h-4 w-4 shrink-0" aria-hidden /> {t("buy.riskTitle")}</p>
+              <p className="mt-1 text-[13px] leading-relaxed">{t("buy.riskBody", { reasons: q.trustReasons.length > 0 ? q.trustReasons.join(" · ") : t("buy.riskFlag") })}</p>
+            </div>
+          )}
+          {q.skippedCheaper && (
+            <p className="mt-2 text-[13px] font-bold leading-relaxed text-[var(--dim)]" role="note">
+              {t("buy.skippedCheaper", { retailer: q.skippedCheaper.retailer, total: fmt(q.skippedCheaper.totalCents), reason: t(q.skippedCheaper.reason === "comparison_site" ? "buy.skipReasonComparison" : q.skippedCheaper.reason === "wrong_product" ? "buy.skipReasonProduct" : "buy.skipReasonPage") })}
+            </p>
+          )}
+          {phase === "quote" && q.alternatives.length > 0 && (
+            <div className="mt-3 grid gap-1.5">
+              {q.alternatives.map((a) => (
+                <button key={a.offerUrl} type="button" onClick={() => { setSelectedUrl(a.offerUrl); setErr(null); }} className="flex min-h-11 items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3 py-2 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]">
+                  <span className="flex min-w-0 items-center text-sm font-bold"><RetailerLogo name={a.retailer} /><span className="truncate">{t("buy.switchOffer", { retailer: a.retailer, total: fmt(a.totalCents) })}</span></span>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${a.isRisky ? "bg-[#ff8a9a]/25 text-[var(--text)]" : "bg-[#cdf463] text-black"}`}>{a.isRisky ? t("buy.altRisky") : t("buy.trustedAlt")}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           <ol className="mt-3 grid gap-1.5" aria-label={t("buy.stepsAria")}>
             {steps.map((s, i) => (
               <li key={i} className={`flex items-center gap-2 text-[13px] font-bold ${s.state === "todo" ? "text-[var(--dim)]" : "text-[var(--text)]"}`}>
@@ -5774,8 +5817,16 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
           {phase === "pending" && (
             <div className="mt-3 rounded-2xl bg-[#cdf463]/20 px-3 py-3">
               <p className="flex items-center gap-2 font-display text-sm font-extrabold"><Clock className="h-4 w-4" aria-hidden /> {t("buy.pendingTitle")}</p>
-              <p className="mt-1 text-[13px] leading-relaxed">{t("buy.pendingBody", { retailer: q.retailer ?? "" })}</p>
-              {popupBlocked && <p className="mt-1 text-[13px] font-bold leading-relaxed" role="alert">{t("buy.popupBlocked")}</p>}
+              {/* The copy follows the REAL window.open result: blocked
+                  → say it did NOT open and point at the button;
+                  opened → say it opened; unknown (deal was already
+                  pending when the card loaded) → neutral wording
+                  that claims nothing about a tab. */}
+              {popupBlocked ? (
+                <p className="mt-1 text-[13px] font-bold leading-relaxed" role="alert">{t("buy.popupBlocked")}</p>
+              ) : (
+                <p className="mt-1 text-[13px] leading-relaxed">{t(pageOpened ? "buy.pendingOpened" : "buy.pendingBody", { retailer: q.retailer ?? "" })}</p>
+              )}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {q.checkoutUrl && (
                   <a href={q.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
@@ -5859,7 +5910,7 @@ type LiveRecog = {
 };
 type LiveState = "listening" | "thinking" | "speaking" | "muted" | "blocked";
 
-function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInterrupt, voiceNote, voiceFailed, onRetryVoice, deal, stage, onOpenDeal }: {
+function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInterrupt, voiceNote, voiceFailed, onRetryVoice, deal, steps, onOpenDeal }: {
   onClose: () => void;
   onUtterance: (text: string) => void;
   speaking: boolean;
@@ -5876,7 +5927,12 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   // its real picture, retailer logos and prices, plus the pipeline
   // stage — the orb informs, it doesn't just glow.
   deal: Deal | null;
-  stage: "searching" | "comparing" | "negotiating" | "ready" | null;
+  // The pipeline steps, derived by the chat from REAL state only:
+  // Searching/Comparing are ticked only when a search actually ran,
+  // Negotiating appears only when a real negotiation record exists
+  // for the deal, and a Pending payment step replaces "Ready to
+  // approve" when the deal is actually pending payment.
+  steps: { key: string; label: string; state: "done" | "current" | "todo" }[];
   onOpenDeal: () => void;
 }) {
   useLang();
@@ -6174,13 +6230,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   // search query or a category page wearing a product's name.
   const leadOffer = deal?.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0) ?? null;
   const photo = leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
-  const stageIdx = stage === "searching" ? 0 : stage === "comparing" ? 1 : stage === "negotiating" ? 2 : stage === "ready" ? 3 : -1;
-  const stageSteps = [
-    { key: "searching", label: t("live.stepSearch") },
-    { key: "comparing", label: t("live.stepCompare") },
-    { key: "negotiating", label: t("live.stepNegotiate") },
-    { key: "ready", label: t("live.stepReady") },
-  ];
+  const stageSteps = steps;
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-[var(--bg)] text-[var(--text)]" role="dialog" aria-modal="true" aria-label={t("live.title")}>
@@ -6295,17 +6345,17 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
               </span>
               <ArrowRight className="h-5 w-5 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
             </span>
-            {stageIdx >= 0 && (
+            {stageSteps.length > 0 && (
               <span className="mt-3 flex flex-wrap items-center gap-1.5" aria-label={t("live.stepsAria")}>
-                {stageSteps.map((s, i) => {
-                  // One rule for every stage: steps before the current
-                  // one are done, the current one is lit, later ones
-                  // are pending. (The old special case left
-                  // "Negotiating" grey and unfinished while "Ready to
-                  // approve" already showed as current — the steps
-                  // contradicted each other.)
-                  const done = i < stageIdx;
-                  const current = i === stageIdx;
+                {stageSteps.map((s) => {
+                  // Each step carries its OWN state from the chat's
+                  // real-state derivation — no positional rule, so a
+                  // step can never show done for work that never
+                  // happened (the old linear index ticked
+                  // "Negotiating" whenever the deal was ready, even
+                  // with no negotiation in existence).
+                  const done = s.state === "done";
+                  const current = s.state === "current";
                   return (
                     <span key={s.key} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold ${current ? "bg-[#cdf463] text-black" : done ? "bg-[#cdf463]/25 text-[var(--text)]" : "bg-[var(--surface)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
                       {done ? <Check className="h-3 w-3" aria-hidden /> : current ? <span className="h-2 w-2 animate-pulse rounded-full bg-black/60" aria-hidden /> : null}
@@ -6448,20 +6498,38 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     } catch { /* storage full/blocked — the in-chat card still works */ }
   }, [orbDealFromChat]);
   const orbDeal = orbDealFromChat ?? storedDeal;
-  const orbStage = useMemo<"searching" | "comparing" | "negotiating" | "ready" | null>(() => {
-    let lastUser = -1;
-    let lastDeal = -1;
-    let lastDraft = -1;
-    messages.forEach((m, i) => {
-      if (m.role === "user") lastUser = i;
-      if (m.deal && m.deal.offers.length > 0) lastDeal = i;
-      if (m.draft || m.negId != null) lastDraft = i;
-    });
-    if (busy) return lastDeal > lastUser ? "comparing" : "searching";
-    if (lastDraft > lastUser && lastDraft > lastDeal) return "negotiating";
-    if (lastDeal >= 0) return "ready";
-    return null;
-  }, [messages, busy]);
+  // Real negotiation records, for the orb's Negotiating step: the
+  // step exists ONLY when a negotiation row exists for this deal
+  // (server-side record linked to the deal, or a negotiation draft
+  // the server created in this chat). No record → no step at all,
+  // never a ticked "Negotiating" for work that never happened.
+  const negsQ = useQuery({ queryKey: ["negotiations"], queryFn: () => api.listNegotiations({}) });
+  const orbSteps = useMemo<{ key: string; label: string; state: "done" | "current" | "todo" }[]>(() => {
+    const deal = orbDeal;
+    if (!deal && !busy) return [];
+    const hasNeg = !!deal && (
+      (negsQ.data?.negotiations ?? []).some((n) => n.dealRequestId === deal.id) ||
+      messages.some((m) => m.negId != null && m.deal?.id === deal.id)
+    );
+    const pending = deal?.status === "approved";
+    const bought = deal?.status === "bought";
+    const steps: { key: string; label: string; state: "done" | "current" | "todo" }[] = [
+      // Searching/Comparing tick ONLY because a search actually ran
+      // and returned this deal — while a search is in flight and no
+      // deal exists yet, Searching is the current step, nothing more.
+      { key: "searching", label: t("live.stepSearch"), state: deal ? "done" : "current" },
+      { key: "comparing", label: t("live.stepCompare"), state: deal ? "done" : "todo" },
+    ];
+    if (hasNeg) steps.push({ key: "negotiating", label: t("live.stepNegotiate"), state: pending || bought ? "done" : "current" });
+    if (pending) {
+      // The deal IS pending payment — the orb says exactly that
+      // instead of "Ready to approve".
+      steps.push({ key: "pending", label: t("live.stepPending"), state: "current" });
+    } else if (deal) {
+      steps.push({ key: "ready", label: t("live.stepReady"), state: bought ? "done" : "current" });
+    }
+    return steps;
+  }, [orbDeal, busy, messages, negsQ.data]);
 
   // Continue ids after any restored history, persist every change, and
   // restore the scroll position once after a reload/remount.
@@ -6962,7 +7030,19 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label htmlFor="chat-input" className="sr-only">{t("chat.placeholder")}</label>
           <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
-          <button type="button" onClick={() => { unlockVoiceAudio(); stopSpeaking(); setLiveOn(true); }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+          <button type="button" onClick={() => {
+            // Orb open: unlock the shared audio element INSIDE this
+            // tap (the gesture iOS requires), then speak the greeting
+            // through it in the locked voice. The greeting is pure
+            // TTS — it never waits for, or depends on, microphone
+            // permission; if the voice fails, speak() surfaces the
+            // honest note + retry inside the orb (voiceNote props).
+            unlockVoiceAudio();
+            stopSpeaking();
+            liveRef.current = true;
+            setLiveOn(true);
+            speak(t("live.greeting"));
+          }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
             <span aria-hidden className="h-5 w-5 rounded-full bg-white/25 shadow-[inset_0_0_6px_rgba(255,255,255,0.7)]" />
             <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
@@ -6985,7 +7065,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           voiceFailed={!!voiceFailedText && !speaking}
           onRetryVoice={retryVoice}
           deal={orbDeal}
-          stage={orbStage}
+          steps={orbSteps}
           onOpenDeal={() => { setLiveOn(false); go("deals"); }}
         />
       )}
@@ -8663,6 +8743,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
 }
 
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "fixed", en: "CHEAPEST-DEFAULT + PENDING COPY + ORB STATE FIX, 10 Dec 2026 — the live retest still failed Buy: it defaulted to Conrad €242.86 over the eBay €159.99 the report itself showed cheapest. ROOT CAUSE: the previous fix made pickBuyOffer silently drop trust-flagged RISKY sellers whenever a trusted offer existed — an honest-sounding rule that broke the user's plain expectation: the cheapest eligible offer shown IS the buy default. NOW: (1) BUY DEFAULT = CHEAPEST ELIGIBLE, ALWAYS: pickBuyOffer ranks the eligible pool (verified product page + exact title) by true total with NO trust filter; a risk flag changes nothing about the pick. The card warns loudly instead — red risk panel with the seller's flagged reasons ('check the seller's ratings, returns and buyer protection before you pay') — and the other eligible offers (Conrad included) are explicit 'Switch to …' alternative buttons with trusted/higher-risk badges; the user's selection (offerUrl) is honoured by prepareBuy, buyDealForMe AND confirmDealBought, so the filed order is the offer they actually paid on. A cheaper offer is skipped ONLY for true ineligibility (no verified product page / category-search-guide link, wrong product or generation, or a price-comparison page nobody can pay on) and prepareBuy reports it in skippedCheaper with the reason, which the card prints. (2) PENDING COPY FOLLOWS window.open: the card tracks the real handle — null/blocked shows 'Your browser blocked the product page tab, so the page did NOT open … tap Open the product page'; a real handle shows the opened wording; a deal that was already pending when the card loaded uses neutral copy that claims nothing about a tab. Nothing is filed until 'I paid' either way, and unknown delivery still reads 'price + delivery at checkout'. (3) ORB STEPS DERIVE FROM REAL STATE: the orb no longer runs a linear Searching→Comparing→Negotiating→Ready index (which ticked Negotiating for free). Each step carries its own state from the chat: Searching/Comparing tick only when a search actually ran and returned the deal; the Negotiating step EXISTS only when a real negotiation record exists for that deal (server row linked to the deal, or a server-created draft in this chat); a deal in Pending payment (status approved) shows a current 'Pending payment' step instead of 'Ready to approve'. (4) ORB GREETING TTS: opening the orb now speaks a greeting through the gesture-unlocked shared audio element in the one locked voice — pure TTS that never waits for microphone permission; a failure surfaces the honest note + Retry inside the orb via the existing voiceNote path instead of being swallowed. Mic-blocked stays the honest BLOCKED state with the mute button hidden, as before.", de: "FIX: GÜNSTIGSTE ALS STANDARD + PENDING-TEXT + KUGEL-STATUS, 10. Dez. 2026 — der Live-Nachtest fiel beim Kauf weiter durch: Standard war Conrad 242,86 € statt des im Bericht als günstigstes gezeigten eBay-Angebots zu 159,99 €. URSACHE: Der vorherige Fix ließ pickBuyOffer Verkäufer mit RISIKO-Markierung still fallen, sobald ein vertrauenswürdiges Angebot existierte — eine ehrlich klingende Regel, die die klare Erwartung des Nutzers brach: Das günstigste kaufbare gezeigte Angebot IST der Kauf-Standard. JETZT: (1) KAUF-STANDARD = GÜNSTIGSTES KAUFBARES ANGEBOT, IMMER: pickBuyOffer sortiert die kaufbaren Angebote (geprüfte Produktseite + exakter Titel) nach echtem Gesamtpreis OHNE Vertrauens-Filter; eine Risiko-Markierung ändert an der Auswahl nichts. Die Karte warnt stattdessen laut — rotes Risiko-Panel mit den markierten Gründen („Prüfen Sie Bewertungen, Rückgaberecht und Käuferschutz, bevor Sie zahlen“) — und die anderen kaufbaren Angebote (Conrad inklusive) sind explizite „Wechseln zu …“-Buttons mit Vertrauens-/Risiko-Badge; die Auswahl des Nutzers (offerUrl) respektieren prepareBuy, buyDealForMe UND confirmDealBought, sodass die abgelegte Bestellung das Angebot ist, für das wirklich gezahlt wurde. Ein günstigeres Angebot wird NUR bei echter Nicht-Kaufbarkeit übersprungen (keine geprüfte Produktseite / Kategorie-Such-Ratgeber-Link, falsches Produkt oder falsche Generation oder eine Preisvergleichs-Seite, auf der man nicht zahlen kann), und prepareBuy meldet es in skippedCheaper samt Grund, den die Karte ausdruckt. (2) PENDING-TEXT FOLGT window.open: Die Karte verfolgt das echte Handle — null/blockiert zeigt „Ihr Browser hat den Tab blockiert, die Seite wurde NICHT geöffnet … tippen Sie auf Produktseite öffnen“; ein echtes Handle zeigt die Geöffnet-Formulierung; ein Deal, der beim Laden der Karte schon ausstand, nutzt neutrale Formulierung ohne Tab-Behauptung. Angelegt wird bis „Ich habe bezahlt“ in jedem Fall nichts, und unbekannter Versand heißt weiter „Preis + Versand im Checkout“. (3) KUGEL-SCHRITTE AUS ECHTEM STATUS: Die Kugel nutzt keinen linearen Suchen→Vergleichen→Verhandeln→Bereit-Index mehr (der Verhandeln gratis abhakte). Jeder Schritt trägt seinen eigenen Status aus dem Chat: Suchen/Vergleichen haken nur ab, wenn eine Suche wirklich lief und den Deal lieferte; der Schritt Verhandeln EXISTIERT nur, wenn ein echter Verhandlungs-Datensatz für diesen Deal existiert (Server-Zeile mit Deal-Verknüpfung oder ein server-erstellter Entwurf in diesem Chat); ein Deal mit Zahlung ausstehend (Status genehmigt) zeigt einen aktuellen Schritt „Zahlung ausstehend“ statt „Bereit zur Genehmigung“. (4) KUGEL-BEGRÜSSUNG PER TTS: Beim Öffnen spricht die Kugel jetzt eine Begrüßung über das in der Tipp-Geste entsperrte gemeinsame Audio-Element in der einen gesperrten Stimme — reine TTS, die nie auf die Mikrofon-Erlaubnis wartet; ein Fehler zeigt den ehrlichen Hinweis + Wiederholen in der Kugel über den bestehenden voiceNote-Pfad statt verschluckt zu werden. Mikrofon blockiert bleibt der ehrliche BLOCKIERT-Status mit verstecktem Stumm-Button wie bisher." },
   { status: "fixed", en: "LIVE HONESTY FAIL FIX, 10 Dec 2026 — the live retest PASSED search (Sony: eBay €159.99, Geizhals €211.89, Conrad €242.86) and Pending payment, but Buy still defaulted to Conrad, and seven honesty defects sat behind it. ROOT CAUSES + FIXES: (1) BUY PICK: the live link checker treated eBay's bot-wall redirect (/splashui/ etc.) as proof the /itm/ page was dead, downgraded the cheapest offer to a search link and silently removed it from the Buy pick — bot-wall redirects (splash/captcha/challenge/consent/sign-in) no longer count as dead, and the pick now also never defaults to a trust-flagged RISKY seller while a trusted eligible offer exists; Buy defaults to the cheapest eligible offer. The 'I bought this' form also defaulted to offers[0] (the scanned page leads its report — Conrad) and now defaults to the cheapest offer by true total. (2) TOTAL VERIFIED: the buy card ticked 'Exact product & total verified' even when delivery was unknown — the step is now ticked ONLY when delivery is known; otherwise it stays unticked and reads 'Exact product verified — the total is only final at checkout', with the total labelled price + delivery at checkout. (3) CHECKOUT CLAIM: 'Your checkout at {retailer} is open' was not true — approval opens the exact PRODUCT page (Amazon: the basket with the item). The pending copy now says exactly that and warns the shop may ask for sign-in or identity verification; the button reads 'Open the product page'. (4) BEST PRICE HEADER: 'Best price' was offers[0]'s price at save time and was OVERWRITTEN by buyDealForMe / confirmDealBought / approveDealPurchase with the selected offer's price — it is now always the minimum price across the offers the report shows, derived on read, and no buy action writes it again. (5) ADVICE MATHS: getPriceHistory compared the LAST recorded row (the most expensive offer, by insertion order) against the average of all rows and called the current price 'high' next to a far cheaper offer; dealInsights compared a first search against an average/lowest that contained itself. Both now share one maths (checkMinSeries): per-check minimums, latest = the newest check's best, and dealInsights' baseline EXCLUDES the deal's own check — a first search honestly reports no baseline. (6) 'FIND A PRODUCT' CHIP: tapping it sent the literal words as a search for 'a product'. The chip now asks 'Which product are you looking for?' in place and focuses the input; the server refuses the same generic phrase typed or spoken (and any classifier output whose 'product' is generic) with the same question, in all 8 languages. (7) GUIDE/BLOG OFFERS: review/test/guide pages could still surface as offers — NON_PRODUCT_URL now also rejects /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N and blog. paths; known content hosts (YouTube, Reddit, Wikipedia, chip.de, computerbild, test.de, WhatHiFi, TechRadar, RTINGS and peers) are non-product on any path; and a result whose own headline calls itself a review/test/buying guide is rejected in pass 1 and in the model's citable set. (8) ORB: the mute button is HIDDEN while the mic is blocked (there is no live mic to mute; Retry mic is the control), the stage steps use ONE done/current rule (the old special case left 'Negotiating' unfinished while 'Ready' already showed current), and the item card only ever renders a REAL product offer (verified product page + exact source title) — a search-link-only deal shows no item card, in chat, on-device storage and the orb alike.", de: "LIVE-EHRLICHKEITS-FIX, 10. Dez. 2026 — der Live-Nachtest BESTAND die Suche (Sony: eBay 159,99 €, Geizhals 211,89 €, Conrad 242,86 €) und „Zahlung ausstehend“, aber Kauf wählte weiter Conrad, und dahinter lagen sieben Ehrlichkeitsfehler. URSACHEN + FIXES: (1) KAUF-AUSWAHL: Die Live-Linkprüfung wertete eBays Bot-Wall-Weiterleitung (/splashui/ usw.) als Beweis, dass die /itm/-Seite tot sei, stufte das günstigste Angebot auf einen Suchlink herab und entfernte es still aus der Kauf-Auswahl — Bot-Wall-Weiterleitungen (Splash/Captcha/Challenge/Consent/Anmeldung) zählen nicht mehr als tot, und die Auswahl nimmt nie einen als RISKANT markierten Verkäufer als Standard, solange ein vertrauenswürdiges kaufbares Angebot existiert; Kauf startet mit dem günstigsten kaufbaren Angebot. Auch das Formular „Ich habe das gekauft“ startete bei offers[0] (die gescannte Seite führt ihren Bericht — Conrad) und startet jetzt beim günstigsten Angebot nach echtem Gesamtpreis. (2) GESAMTPREIS GEPRÜFT: Die Kaufkarte hakte „Exaktes Produkt & Gesamtpreis geprüft“ auch bei unbekanntem Versand ab — der Schritt ist jetzt NUR bei bekanntem Versand abgehakt; sonst bleibt er offen und lautet „Exaktes Produkt geprüft — der Gesamtpreis steht erst im Checkout fest“, mit dem Label „Preis + Versand im Checkout“. (3) CHECKOUT-BEHAUPTUNG: „Ihr Checkout bei {Händler} ist geöffnet“ stimmte nicht — die Genehmigung öffnet die exakte PRODUKTSEITE (Amazon: der Warenkorb mit dem Artikel). Der Text sagt jetzt genau das und weist darauf hin, dass der Shop eine Anmeldung oder Identitätsprüfung verlangen kann; der Button heißt „Produktseite öffnen“. (4) BESTPREIS-KOPF: „Bester Preis“ war beim Speichern der Preis von offers[0] und wurde von buyDealForMe / confirmDealBought / approveDealPurchase mit dem Preis des gewählten Angebots ÜBERSCHRIEBEN — er ist jetzt immer der Mindestpreis über die Angebote, die der Bericht zeigt, beim Lesen abgeleitet, und keine Kauf-Aktion schreibt ihn mehr. (5) RATGEBER-MATHEMATIK: getPriceHistory verglich die ZULETZT gespeicherte Zeile (das teuerste Angebot, nach Einfügereihenfolge) mit dem Durchschnitt aller Zeilen und nannte den aktuellen Preis „hoch“ — direkt neben einem viel günstigeren Angebot; dealInsights verglich eine erste Suche mit einem Durchschnitt/Tiefstwert, der sie selbst enthielt. Beide teilen jetzt EINE Mathematik (checkMinSeries): Mindestpreis pro Prüfung, „aktuell“ = Bester der neuesten Prüfung, und die Basis von dealInsights SCHLIESST die eigene Prüfung des Deals AUS — eine erste Suche meldet ehrlich „keine Basis“. (6) CHIP „EIN PRODUKT FINDEN“: Tippen sandte die Worte wörtlich als Suche nach „a product“. Der Chip fragt jetzt an Ort und Stelle „Welches Produkt suchen Sie?“ und fokussiert die Eingabe; der Server lehnt dieselbe generische Phrase getippt oder gesprochen ab (und jede Klassifikation, deren „Produkt“ generisch ist) — mit derselben Frage, in allen 8 Sprachen. (7) RATGEBER-/BLOG-ANGEBOTE: Test-/Guide-Seiten konnten weiter als Angebote auftauchen — NON_PRODUCT_URL lehnt jetzt auch /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N und blog.-Pfade ab; bekannte Content-Hosts (YouTube, Reddit, Wikipedia, chip.de, Computerbild, test.de, WhatHiFi, TechRadar, RTINGS u. a.) sind auf jedem Pfad kein Produkt; und ein Ergebnis, dessen eigene Überschrift es als Test/Review/Kaufberatung bezeichnet, wird in Pass 1 und in der zitierbaren Menge des Modells abgelehnt. (8) KUGEL: Der Stumm-Button ist VERSTECKT, solange das Mikrofon blockiert ist (es gibt kein aktives Mikrofon zum Stummschalten; „Mikrofon erneut versuchen“ ist die Kontrolle), die Schritte nutzen EINE Erledigt/Aktuell-Regel (der alte Sonderfall ließ „Verhandeln“ unfertig, während „Bereit“ schon aktuell zeigte), und die Artikelkarte rendert nur je ein ECHTES Produktangebot (geprüfte Produktseite + exakter Quelltitel) — ein Deal nur mit Suchlinks zeigt keine Artikelkarte, im Chat, im Geräte-Speicher und in der Kugel gleichermaßen." },
   { status: "fixed", en: "SEARCH PIPELINE + BUY + ORB + PASSPORT IDENTITY, 10 Dec 2026 — LIVE SEARCH ROOT CAUSE: every Tavily call sent the API key in the JSON body; Tavily only accepts it in the Authorization: Bearer header, so every call failed, callers swallowed the errors, evidence was empty and verdicts fell back to the default source list. Now: Bearer auth everywhere (search, extract, connection test); on auth/quota failure (401/403/429) — or with no key at all — the same call retries in Tavily keyless mode (X-Tavily-Access-Mode: keyless); provider failures are RECORDED (Admin → AI connections shows the last search-provider status) and an empty verdict carries the honest search-status note instead of silence. QUOTA: retailer domain groups are deduped (country shops first, defaults fill the rest — no shop is searched twice) and a search costs at most ~6 provider calls; the internal usage counter only gates KEYED calls and can no longer block a search outright — keyless takes over. CACHE: empty or price-less evidence is never cached, and Search again (Find deals + chat + Shop scan) sends forceFresh so a retry genuinely re-runs. SCAN LINK: the pasted product URL is now actually used — extracted first (Tavily extract, then a direct fetch parsing JSON-LD Product offers + og:price) so that retailer's exact offer leads, with comparison offers around it; the same direct-fetch fallback rescues price-less search results, and if the provider is down entirely, idealo/Geizhals search pages are fetched directly (exact product links with printed prices only — never category prices, never invented). Price parsing covers German formats (1.299,00 €, 212,– €, EUR 212.00) and JSON-LD prices; EANs are only accepted with a valid EAN-13 checksum. BUY: unknown delivery no longer dead-ends Approve — the buy proceeds with the total labelled 'Price + delivery at checkout' (never a fake all-in total); the standalone status-flip 'Approve' button on deal cards is gone (approving IS the buy flow), approved deals read 'Pending payment', and a popup-blocked checkout still lands on Pending payment with the Open checkout link in the card. ORB: one state source of truth — a denied/blocked mic is the BLOCKED state (red, 'Microphone blocked', Retry mic button inside the orb that re-asks for the mic), never 'Listening'; the item card always renders from the last real search (persisted on-device across chats/reloads) with photo, exact title, retailer logos/prices and stage steps. PASSPORT IDENTITY: My products are named with the exact brand product name/model from the retailer/manufacturer (the offer's source title — the Buy form defaults to it and follows the chosen offer; chat text never names a product), and the passport shows serial number (or the honest 'Serial not provided — add it from the receipt or the product box'), model number, EAN and MPN where the source page's structured data carries them — all editable, serial included. Chat suggestion chip 1 is now the generic 'Find a product'.", de: "SUCH-PIPELINE + KAUF + KUGEL + PASS-IDENTITÄT, 10. Dez. 2026 — LIVE-SUCH-URSACHE: Jeder Tavily-Aufruf schickte den API-Schlüssel im JSON-Body; Tavily akzeptiert ihn nur im Authorization-Bearer-Header, also scheiterte jeder Aufruf, die Fehler wurden verschluckt, die Belege waren leer und die Urteile fielen auf die Standard-Quellenliste zurück. Jetzt: Bearer-Auth überall (Suche, Extract, Verbindungstest); bei Auth-/Quota-Fehlern (401/403/429) — oder ganz ohne Schlüssel — läuft derselbe Aufruf im Tavily-Keyless-Modus (X-Tavily-Access-Mode: keyless); Anbieterfehler werden PROTOKOLLIERT (Admin → KI-Verbindungen zeigt den letzten Such-Anbieterstatus) und ein leeres Urteil trägt den ehrlichen Suchstatus statt Schweigen. QUOTA: Händler-Domain-Gruppen sind dedupliziert (Landesshops zuerst, Standard füllt auf — kein Shop wird doppelt gesucht), eine Suche kostet höchstens ~6 Anbieter-Aufrufe; der interne Zähler sperrt nur KEYED-Aufrufe und kann eine Suche nicht mehr komplett blockieren — Keyless übernimmt. CACHE: Leere oder preislose Belege werden nie gecacht, und „Erneut suchen“ (Angebote finden + Chat + Shop-Scan) sendet forceFresh, sodass ein Retry wirklich neu läuft. SCAN-LINK: Die eingefügte Produkt-URL wird jetzt wirklich genutzt — zuerst extrahiert (Tavily Extract, dann Direktabruf mit JSON-LD-Produktangeboten + og:price), sodass das exakte Angebot dieses Händlers führt, mit Vergleichsangeboten darum; derselbe Direktabruf rettet preislose Suchergebnisse, und bei komplettem Anbieter-Ausfall werden idealo-/Geizhals-Suchseiten direkt gelesen (nur exakte Produktlinks mit gedruckten Preisen — nie Kategoriepreise, nie erfunden). Preis-Parsen deckt deutsche Formate (1.299,00 €, 212,– €, EUR 212.00) und JSON-LD-Preise ab; EANs werden nur mit gültiger EAN-13-Prüfsumme akzeptiert. KAUF: Unbekannter Versand blockiert Genehmigen nicht mehr — der Kauf läuft mit dem ehrlichen Label „Preis + Versand im Checkout“ (nie ein falscher Gesamtpreis); der eigenständige Status-Kipp-Button „Genehmigen“ auf Deal-Karten ist weg (Genehmigen IST der Kaufablauf), genehmigte Deals heißen „Zahlung ausstehend“, und ein popup-blockierter Checkout landet trotzdem auf Zahlung ausstehend mit Checkout-Link in der Karte. KUGEL: Eine einzige Zustands-Wahrheit — ein blockiertes Mikrofon ist der Zustand BLOCKIERT (rot, „Mikrofon blockiert“, Button „Mikrofon erneut versuchen“ IN der Kugel, der das Mikrofon erneut anfragt), nie „Ich höre zu“; die Artikelkarte rendert immer aus der letzten echten Suche (geräte-lokal über Chats/Reloads gespeichert) mit Foto, exaktem Titel, Händler-Logos/Preisen und Schritten. PASS-IDENTITÄT: Meine Produkte tragen den exakten Marken-Produktnamen/das Modell von Händler/Hersteller (der Quelltitel des Angebots — das Kaufformular startet damit und folgt dem gewählten Angebot; Chat-Text benennt nie ein Produkt), und der Pass zeigt Seriennummer (oder ehrlich „Seriennummer nicht angegeben — vom Kassenbon oder der Verpackung eintragen“), Modellnummer, EAN und MPN, wo die strukturierten Daten der Quellseite sie tragen — alles editierbar, Seriennummer inklusive. Chat-Vorschlag 1 ist jetzt das generische „Ein Produkt finden“." },
   { status: "fixed", en: "ORB TALK-BACK + BUY IT FOR ME STATE MACHINE, 10 Dec 2026 — THE ORB NEVER TALKED BACK, ROOT CAUSE FOUND AND FIXED: every spoken chunk created a brand-new Audio element and called play() on it AFTER an async fetch, outside any user gesture; iOS Safari blocks exactly that (NotAllowedError), the rejection was swallowed by a bare .catch, and the failure note rendered in the chat composer BEHIND the full-screen orb (z-70) — so the user heard nothing and saw nothing. Now: ONE shared audio element is unlocked inside the tap that opens the orb (silent-WAV play + AudioContext resume in the gesture) and reused for every chunk; a blocked play() surfaces the honest note + Retry INSIDE the orb; the voice stays the one locked voice (same provider + voice ID retry, then silence, never the device voice, never a persona switch). INFORMATIVE ORB: the orb is now a living avatar — breathing/pulse/spin states, a waveform that rides the REAL mic level while listening and animates while speaking — and it shows what it is working on: the current item's real photo, exact product title, retailer logos with the single-source totals, and the stage steps Searching → Comparing → Negotiating → Ready to approve (derived from real chat state only); tapping the card closes the orb into Find deals. STT no longer loops silently: recorder turns send their REAL duration (was hardcoded 4s), repeated transcription/recognition failures show 'I couldn't make out what you said — tap the orb and try again' and stop until tapped. Utterances sent while Owlget is busy are QUEUED, never dropped (the old send() returned silently when busy). BUY IT FOR ME REBUILT as a state machine after Omar's live failure (§119.99 Alternate category link, no model name, total claimed with delivery 'shown at checkout', order/passport/protection filed before payment, seller page never opened, Find deals had no Buy button at all): the server alone picks the ONE buyable offer (prepareBuy) — a verified PRODUCT page only (category/search links are rejected with an honest explanation), delivery KNOWN (unknown delivery = no total is ever quoted), exact product title from the source page/API, and the single total = price + delivery computed in one place (the search pipeline also stopped re-parsing delivery from the short note — the Conrad €4.99 vs €138.65 and Amazon free vs €4.99 splits came from two different parses of the same offer). Approve is ONE tap: the checkout tab opens synchronously from the tap (popup-safe; the old post-await window.open was blocked), prefilled as far as the retailer allows (Amazon basket deep link when the product URL carries an ASIN, otherwise the exact product page), and the deal goes PENDING PAYMENT — nothing is filed. A web app cannot drive a third-party checkout cross-origin or past login/CAPTCHA, and no card detail ever touches chat, code or storage: the user confirms payment on the retailer's page with their saved card/wallet, and only their 'I paid' confirmation (confirmDealBought) files the tracked order, passport and 30-day price protection. Find deals now has the same Buy it for me flow on every deal card. EN + DE copy throughout; other languages fall back to English as everywhere.", de: "SPRACHKUGEL-ANTWORT + „KAUF ES FÜR MICH“-ZUSTANDSMASCHINE, 10. Dez. 2026 — WARUM DIE KUGEL NIE ANTWORTETE, URSACHE GEFUNDEN UND BEHOBEN: Jeder Sprachabschnitt erzeugte ein neues Audio-Element und rief play() erst NACH einem asynchronen Abruf auf, außerhalb jeder Tipp-Geste; iOS Safari blockiert genau das (NotAllowedError), die Ablehnung wurde von einem bloßen .catch verschluckt, und der Fehlerhinweis erschien im Chat-Eingabebereich HINTER der Vollbild-Kugel (z-70) — der Nutzer hörte nichts und sah nichts. Jetzt: EIN gemeinsames Audio-Element wird im Tipp, der die Kugel öffnet, entsperrt (stilles WAV + AudioContext-Fortsetzung in der Geste) und für jeden Abschnitt wiederverwendet; ein blockiertes play() zeigt den ehrlichen Hinweis + Wiederholen IN der Kugel; die Stimme bleibt die eine gesperrte Stimme (Wiederholung mit demselben Anbieter + derselben Stimm-ID, dann Stille, nie die Gerätestimme, nie ein Persona-Wechsel). INFORMATIVE KUGEL: Die Kugel ist jetzt ein lebendiger Avatar — Atem-/Puls-/Wirbel-Zustände, eine Wellenform, die beim Zuhören dem ECHTEN Mikrofonpegel folgt und beim Sprechen animiert — und sie zeigt, woran sie arbeitet: das echte Foto des aktuellen Artikels, den exakten Produkttitel, Händler-Logos mit den Gesamtpreisen aus einer Quelle und die Schritte Suchen → Vergleichen → Verhandeln → Bereit zur Genehmigung (nur aus echtem Chat-Zustand abgeleitet); Tippen auf die Karte schließt die Kugel in „Angebote finden“. Spracherkennung schleift nicht mehr stumm: Aufnahmen senden ihre ECHTE Dauer (vorher hartcodiert 4 s), wiederholte Erkennungsfehler zeigen „Ich konnte Sie nicht verstehen — tippen Sie auf die Kugel und versuchen Sie es noch einmal“ und stoppen bis zum Tipp. Äußerungen während einer laufenden Antwort werden EINGEREIHT, nie verworfen (das alte send() kehrte bei busy stumm zurück). „KAUF ES FÜR MICH“ NEU GEBAUT als Zustandsmaschine nach Omars Live-Fehler (119,99 € Alternate-Kategorie-Link, kein Modellname, Gesamtpreis trotz Lieferung „wird im Checkout angezeigt“ behauptet, Bestellung/Pass/Schutz vor jeder Zahlung angelegt, Händlerseite nie geöffnet, „Angebote finden“ hatte gar keinen Kauf-Button): Der Server allein wählt das EINE kaufbare Angebot (prepareBuy) — nur eine geprüfte PRODUKTSEITE (Kategorie-/Such-Links werden mit ehrlicher Erklärung abgelehnt), BEKANNTE Lieferung (unbekannte Lieferung = es wird nie ein Gesamtpreis genannt), exakter Produkttitel von der Quellseite/API, und der einzige Gesamtpreis = Preis + Lieferung an einer Stelle berechnet (die Such-Pipeline parst die Lieferung auch nicht mehr aus der Kurznote — die Conrad-4,99-€-vs.-138,65-€- und Amazon-kostenlos-vs.-4,99-€-Widersprüche kamen aus zwei verschiedenen Parses desselben Angebots). Genehmigen ist EIN Tipp: Der Checkout-Tab öffnet synchron aus dem Tipp (popup-sicher; das alte window.open nach dem Await wurde blockiert), so weit vorbefüllt, wie der Händler es erlaubt (Amazon-Warenkorb-Deep-Link, wenn die Produkt-URL eine ASIN trägt, sonst die exakte Produktseite), und der Deal geht auf ZAHLUNG AUSSTEHEND — angelegt wird nichts. Eine Web-App kann einen fremden Checkout nicht herkunftsübergreifend oder an Login/CAPTCHA vorbei steuern, und keine Kartendaten berühren je Chat, Code oder Speicher: Der Nutzer bestätigt die Zahlung auf der Händlerseite mit gespeicherter Karte/Wallet, und erst seine „Ich habe bezahlt“-Bestätigung (confirmDealBought) legt Bestellung, Pass und 30 Tage Preisschutz an. „Angebote finden“ hat jetzt denselben „Kauf es für mich“-Ablauf auf jeder Deal-Karte. Texte auf EN + DE; andere Sprachen fallen wie überall auf Englisch zurück." },
