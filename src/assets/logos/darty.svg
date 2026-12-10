@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:svg="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 216.83 217.32">
+  <!-- Generator: Adobe Illustrator 29.8.2, SVG Export Plug-In . SVG Version: 2.1.1 Build 3)  -->
+  <defs>
+    <style>
+      .st0 {
+        fill: #fff;
+      }
+
+      .st1 {
+        fill: none;
+      }
+
+      .st2 {
+        fill: #e30613;
+      }
+
+      .st3 {
+        fill: #1d1d1b;
+      }
+
+      .st4 {
+        clip-path: url(#clippath);
+      }
+    </style>
+    <clipPath id="clippath">
+      <polygon class="st1" points="0 217.32 216.83 217.32 216.83 0 0 0 0 217.32 0 217.32"/>
+    </clipPath>
+  </defs>
+  <g id="svg3946" inkscape:version="0.91 r13725">
+    <sodipodi:namedview id="base" bordercolor="#666666" borderopacity="1.0" fit-margin-bottom="0" fit-margin-left="0" fit-margin-right="0" fit-margin-top="0" inkscape:current-layer="layer1" inkscape:cx="90.513104" inkscape:cy="142.69439" inkscape:document-units="px" inkscape:pageopacity="0.0" inkscape:pageshadow="2" inkscape:window-height="978" inkscape:window-maximized="1" inkscape:window-width="1920" inkscape:window-x="0" inkscape:window-y="31" inkscape:zoom="0.7" pagecolor="#ffffff" showgrid="false"/>
+    <g id="layer1" inkscape:groupmode="layer" inkscape:label="Ebene 1">
+      <g id="g552">
+        <g class="st4">
+          <g id="g554">
+            <g id="g560">
+              <ellipse class="st0" cx="108.42" cy="108.65" rx="104.68" ry="104.45" transform="translate(-.49 216.81) rotate(-89.86)"/>
+              <path id="path562" class="st2" d="M108.51,211.91c-57.03,0-103.26-46.23-103.26-103.27S51.48,5.38,108.51,5.38s103.26,46.24,103.26,103.26-46.24,103.27-103.26,103.27M-45.77,262.5h306.86V-45.94H-45.77v308.44Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g564">
+              <path id="path566" class="st3" d="M29.69,125.02v-32.76s7.72-1.79,7.72,16.43-7.72,16.33-7.72,16.33M33.6,81.31H13.71s1.69,11.8,1.69,27.39-1.69,27.28-1.69,27.28h19.89c6.67,0,18.09-4.42,18.09-27.28s-11.32-27.39-18.09-27.39" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g568">
+              <path id="path570" class="st3" d="M68.73,110.7l3.39-18.43,3.38,18.43h-6.77ZM95.81,135.98s-4.44-14.22-7.09-27.28c-2.64-13.05-4.02-27.39-4.02-27.39h-25.18s-1.38,14.33-4.02,27.39c-2.65,13.06-6.98,27.28-6.98,27.28h17.56s-.63-2.42,0-7.16,1.8-7.16,1.8-7.16h8.46s1.38,2.74,1.8,7.27c.44,4.67,0,7.06,0,7.06,0,0,17.67,0,17.67,0Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g572">
+              <path id="path574" class="st3" d="M110.2,104.8v-14.22s6.03-.1,6.03,7.06-6.03,7.16-6.03,7.16M135.49,135.98s-3.07-6.67-7.19-13.69c-4.02-6.85-6.35-10.32-6.35-10.32,0,0,9.52-2.84,9.52-15.27s-9.31-15.38-12.8-15.38h-24.44s1.59,10.01,1.59,27.39-1.8,27.28-1.8,27.28h17.88s-1.06-3.27-1.69-9.16c-.63-5.9,0-9.38,0-9.38,0,0,2.54,3.37,4.44,9.27,1.9,5.9,1.59,9.27,1.59,9.27,0,0,19.26,0,19.26,0Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g576">
+              <path id="path578" class="st3" d="M130.62,81.31v12.54s3.28-1.58,9.41-1.58c0,0,.53,9.89,0,19.28-.53,9.48-1.69,24.44-1.69,24.44h17.56s-1.16-15.06-1.59-24.44,0-19.28,0-19.28c0,0,4.66-.21,9.2,1.58v-12.54h-32.9Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g580">
+              <path id="path582" class="st3" d="M178.76,81.31h-15.98s7.09,13.48,10.16,27.39c3.07,13.91,1.27,27.28,1.27,27.28h17.67s-1.9-13.48,1.16-27.28c3.07-13.8,10.26-27.39,10.26-27.39h-15.98l-4.34,15.91-4.23-15.91Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g584">
+              <path id="path586" class="st3" d="M130.62,81.31v12.54s3.28-1.58,9.41-1.58c0,0,.53,9.89,0,19.28-.53,9.48-1.69,24.44-1.69,24.44h17.56s-1.16-15.06-1.59-24.44,0-19.28,0-19.28c0,0,4.66-.21,9.2,1.58v-12.54h-32.9Z" inkscape:connector-curvature="0"/>
+            </g>
+            <g id="g588">
+              <path id="path590" class="st3" d="M178.76,81.31h-15.98s7.09,13.48,10.16,27.39c3.07,13.91,1.27,27.28,1.27,27.28h17.67s-1.9-13.48,1.16-27.28c3.07-13.8,10.26-27.39,10.26-27.39h-15.98l-4.34,15.91-4.23-15.91Z" inkscape:connector-curvature="0"/>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
