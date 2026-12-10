@@ -65,6 +65,10 @@ const offerSchema = z.object({
   modelNumber: z.string().nullable().optional(),
   ean: z.string().nullable().optional(),
   mpn: z.string().nullable().optional(),
+  // Exact product image from the source page/API (og:image, JSON-LD
+  // image, retailer API image). An offer without one is not a verified
+  // exact-product offer and is rejected by the search/read gates.
+  imageUrl: z.string().nullable().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -88,7 +92,7 @@ const dealRow = z.object({
 // product title instead. Display-only — stored rows are never
 // rewritten. Mirrors dealTitle() in the client.
 const DEAL_TITLE_LEAD =
-  /^(ok(ay)?|hi|hey|hello|please|pls|so|well|um|i see|i want|i need|i would like|i'?m looking for|looking for|find me|find|get me|buy me|show me|search for|can you|could you|the cheapest|cheapest|best price for|me|ich suche|ich möchte|ich will|such mir|finde mir|die günstigsten?|günstigsten?)[\s,:\-]+/i;
+  /^(ok(ay)?|hi|hey|hello|please|pls|so|well|um|i see|i want|i need|i would like|i'?m looking for|looking for|find me|find|get me|buy me|show me|search for|can you|could you|help me|help|the cheapest|cheapest|best price for|a cheap|an cheap|cheap|a|an|the|me|ich suche|ich möchte|ich will|such mir|finde mir|die günstigsten?|günstigsten?|günstige[nrsm]?|billige[nrsm]?)[\s,:\-]+/i;
 const DEAL_TITLE_TRAIL =
   /[\s,]+(and\s+)?(buy|get|order|purchase)(\s+(it|this|that|one))?(\s+for\s+me)?[.!?]*$|\s+(for me|please|thanks|thank you)[.!?]*$|[.!?]+$/i;
 function cleanDealTitle(raw: string): string {
@@ -144,13 +148,39 @@ const BRAND_CASING: [RegExp, string][] = [
 ];
 function exactProductName(raw: string): string {
   let s = cleanDealTitle(raw);
+  // Chat filler that survives the lead strip ("a cheap …" after
+  // "I want", "help me a cheap …") is never part of a product name.
+  s = s.replace(/^(a|an|the)\s+(cheap|cheapest|best)\s+/i, "").replace(/^(cheap|cheapest)\s+/i, "");
+  // Spelled-out console generations ("PlayStation five").
+  s = s.replace(/\bplaystation\s+five\b/gi, "PlayStation 5").replace(/\bplaystation\s+four\b/gi, "PlayStation 4");
   if (!/playstation/i.test(s)) {
     s = s.replace(/\bps5\b/gi, "PlayStation 5").replace(/\bps4\b/gi, "PlayStation 4");
   } else {
     s = s.replace(/playstation\s+ps5\b/gi, "PlayStation 5").replace(/playstation\s+ps4\b/gi, "PlayStation 4");
   }
   for (const [re, rep] of BRAND_CASING) s = s.replace(re, rep);
+  // Manufacturer prefix + model casing for the unambiguous families:
+  // PlayStation is Sony's, iPhone/AirPods are Apple's. Only added
+  // when the product itself is named — a generic category
+  // ("Wireless headphones") stays a category, no brand invented.
+  if (/^PlayStation\b/.test(s)) s = `Sony ${s}`;
+  if (/^iPhone\b/.test(s)) {
+    s = s.replace(/\bpro\s+max\b/gi, "Pro Max").replace(/\bpro\b/gi, "Pro").replace(/\bmax\b/gi, "Max").replace(/\bplus\b/gi, "Plus").replace(/\bmini\b/gi, "mini");
+    s = `Apple ${s}`;
+  }
+  if (/^AirPods\b/.test(s)) {
+    s = s.replace(/\bpro\b/gi, "Pro").replace(/\bmax\b/gi, "Max");
+    s = `Apple ${s}`;
+  }
+  if (/^wireless headphones$/i.test(s)) s = "Wireless headphones";
   return s;
+}
+// A future/unreleased model named in chat (iPhone 18 in Dec 2026)
+// must not be filed as if it were a bought, released product.
+function unreleasedModelNote(name: string): string | null {
+  const ip = /iPhone\s+(\d{1,2})\b/i.exec(name);
+  if (ip && Number(ip[1]) >= 18) return "Unreleased model — verify before buying";
+  return null;
 }
 
 // Exact product name recovered from the retailer's own offer URL
@@ -234,6 +264,9 @@ function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): nu
   if (offers.length === 0) return row.bestPriceCents;
   offers = offers.map((o) => sanitizeOfferLink(o, row.query));
   offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
+  // Stored category/search/filter shells + junk scrape titles are
+  // dropped on read, never re-shown as offers (live AirPods failure).
+  offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   offers = sanitizePriceOffers(row.query, offers).offers;
   return offers.length > 0 ? Math.min(...offers.map((o) => o.priceCents)) : row.bestPriceCents;
 }
@@ -257,6 +290,7 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // the cleanup existed are cut back to the product name here too
   // (display-level only — stored rows are not rewritten).
   offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
+  offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
   // at €2,808). Those offers are purged here so they never render —
@@ -587,7 +621,29 @@ function retailerFromUrl(url: string | null): string {
 // the exact product, labelled urlKind "search", or dropped entirely.
 // =====================================================================
 const NON_PRODUCT_URL =
-  /\/(content|themen|themen-specials|magazin|ratgeber|blogs?|news|category|kategorie|categorie|marken|brands?)\/|\/liste\/|\/list\/|productcategory|\/producttype\/|\/toplist\/|\/top-liste\/|bestseller|[?&]_nkw=|[?&]q=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|refurbished|secondhand|second-hand|b-ware|\/reviews?\/|\/guides?\/|\/kaufberatung|\/how-to\/|\/tests?\/|\/vergleich\/|\/bestenliste|\/top-\d+|\/blog[.\-_]/i;
+  /\/(content|themen|themen-specials|magazin|ratgeber|blogs?|news|category|kategorie|categorie|marken|brands?)\/|\/liste\/|\/list\/|listing\.xhtml|\/listing(\/|\.|$)|productcategory|\/producttype\/|\/toplist\/|\/top-liste\/|bestseller|[?&]_nkw=|[?&]q=|[?&]query=|[?&]search=|[?&]filter|[?&]sort=|\/suche\/|\/suche\?|\/search\?|\/search\/|\/sch\/|\/filter(\/|\.|$)|refurbished|secondhand|second-hand|b-ware|\/reviews?\/|\/guides?\/|\/kaufberatung|\/how-to\/|\/tests?\/|\/vergleich\/|\/bestenliste|\/top-\d+|\/blog[.\-_]/i;
+
+// Scrape chrome, never a product title: filter/sort/loading/consent
+// widgets a category page renders before its products ("Filter
+// werden geladen" was filed as an AirPods offer title live), bot
+// walls and placeholders. A title like this means the page scraped
+// was a category/search/filter shell — reject the whole offer.
+const JUNK_SCRAPE_TITLE =
+  /^(product page|result|results|search results?|suchergebnisse?|filter|sortierung|sort by|loading|please wait|just a moment|access denied|attention required|cookie|consent|enable javascript|are you a robot|captcha)\b|filter werden geladen|filter wird geladen|wird geladen|werden geladen|bitte warten|einen moment|zugriff verweigert|cookies? (akzeptieren|einstellungen)|javascript (aktivieren|enable)/i;
+function isJunkScrapeTitle(title: string | null | undefined): boolean {
+  const t = (title ?? "").trim();
+  return t.length < 4 || JUNK_SCRAPE_TITLE.test(t);
+}
+function isExactProductOffer(o: Offer): boolean {
+  return (
+    o.urlKind === "product" &&
+    !!o.url &&
+    isStructurallyValidOfferUrl(o.url) &&
+    !isJunkScrapeTitle(o.title) &&
+    !!o.imageUrl &&
+    /^https:\/\//i.test(o.imageUrl)
+  );
+}
 
 // Pure content hosts: review/guide/news/video/forum outlets whose
 // pages merely TALK about a product (and print prices while doing
@@ -638,6 +694,11 @@ function isCategoryOrSearchUrl(raw: string): boolean {
     return true;
   }
   if (NON_PRODUCT_URL.test(raw)) return true;
+  // Filter/sort/search query params mark a listing shell, not a
+  // product page (Alternate /listing.xhtml?q=…&filter=…).
+  for (const k of u.searchParams.keys()) {
+    if (/^(q|query|search|searchtext|keyword|filter|filters|sort|sorting|facet|facets|_nkw)$/i.test(k)) return true;
+  }
   const path = u.pathname;
   if (path === "/" || path === "") return true; // retailer homepage
   const host = u.hostname.toLowerCase();
@@ -651,6 +712,9 @@ function isCategoryOrSearchUrl(raw: string): boolean {
   // A lone short word segment with no digits and no file suffix is a
   // category/landing slug, not a product ("…/headphones").
   if (segs.length === 1 && !/\d/.test(last) && !last.includes(".") && last.length < 24 && !last.includes("-")) return true;
+  // Alternate: real products live under …/product/<id>; brand/category
+  // landing paths without /product/ are listings, not offers.
+  if (host.includes("alternate.") && !/\/product\//i.test(path)) return true;
   // Category modifier slugs ("kopfhoerer-damen", "headphones-women")
   // with no article number anywhere in the path.
   if (!/\d/.test(path) && /(damen|herren|women|men|kinder|kids|sale|neuheiten)/i.test(last) && /(kopfhoerer|headphones|kopfhörer)/i.test(last)) return true;
@@ -1982,7 +2046,7 @@ async function geminiTts(
   throw new Error(`Gemini voice failed (${lastStatus}).`);
 }
 
-type EvidenceItem = { title: string; source: string; url: string | null; text: string };
+type EvidenceItem = { title: string; source: string; url: string | null; text: string; imageUrl?: string | null };
 const evidenceCache = new Map<string, { at: number; items: EvidenceItem[]; sources: string[] }>();
 
 // ---------------------------------------------------------------------
@@ -2090,20 +2154,27 @@ async function tavilyPost(
   throw new Error(`Tavily request failed (${k.status}).`);
 }
 
+function imageFromMarkdown(text: string): string | null {
+  const m = /!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/.exec(text) ?? /(https:\/\/[^\s"')]+\.(?:jpg|jpeg|png|webp)(?:\?[^\s"')]*)?)/i.exec(text);
+  const u = m?.[1] ?? null;
+  return u && !/logo|icon|sprite|favicon|placeholder/i.test(u) ? u : null;
+}
 async function tavilySearchOnce(ctx: Ctx, key: string | null, query: string, maxResults: number, domains?: string[]): Promise<EvidenceItem[]> {
   const data = await tavilyPost(ctx, key, "/search", {
     query,
     search_depth: "basic",
     max_results: maxResults,
     include_answer: false,
+    include_images: true,
     ...(domains && domains.length > 0 ? { include_domains: domains } : {}),
   });
-  const results = (data.results as { title?: string; url?: string; content?: string }[] | undefined) ?? [];
+  const results = (data.results as { title?: string; url?: string; content?: string; images?: string[] }[] | undefined) ?? [];
   return results.map((r) => ({
     title: r.title ?? "Result",
     source: r.url ? retailerFromUrl(r.url) : "tavily",
     url: r.url ?? null,
     text: (r.content ?? "").slice(0, 1600),
+    imageUrl: (r.images ?? []).find((u) => /^https:\/\//i.test(u)) ?? imageFromMarkdown(r.content ?? ""),
   }));
 }
 
@@ -2120,12 +2191,13 @@ async function tavilyExtract(ctx: Ctx, key: string | null, urls: string[]): Prom
       const firstLine = (r.raw_content ?? "")
         .split("\n")
         .map((l) => l.replace(/^#+\s*/, "").trim())
-        .find((l) => l.length >= 10 && l.length <= 200 && /[A-Za-zÄÖÜäöü]/.test(l));
+        .find((l) => l.length >= 10 && l.length <= 200 && /[A-Za-zÄÖÜäöü]/.test(l) && !isJunkScrapeTitle(l));
       return {
         title: firstLine ?? "Product page",
         source: retailerFromUrl(r.url ?? null),
         url: r.url ?? null,
         text: (r.raw_content ?? "").slice(0, 5000),
+        imageUrl: imageFromMarkdown(r.raw_content ?? ""),
       };
     });
   } catch {
@@ -2144,12 +2216,14 @@ async function tavilyExtract(ctx: Ctx, key: string | null, urls: string[]): Prom
 // ---------------------------------------------------------------------
 const BROWSER_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
 
-function jsonLdProduct(html: string): { name: string | null; priceCents: number | null; model: string | null; mpn: string | null; ean: string | null } {
+function jsonLdProduct(html: string): { name: string | null; priceCents: number | null; model: string | null; mpn: string | null; ean: string | null; image: string | null; availability: string | null } {
   let name: string | null = null;
   let priceCents: number | null = null;
   let model: string | null = null;
   let mpn: string | null = null;
   let ean: string | null = null;
+  let image: string | null = null;
+  let availability: string | null = null;
   const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : typeof v === "number" ? String(v) : null);
   const blocks = html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) ?? [];
   const walk = (v: unknown): void => {
@@ -2166,8 +2240,14 @@ function jsonLdProduct(html: string): { name: string | null; priceCents: number 
       if (!mpn) mpn = str(o.mpn);
       if (!ean) ean = str(o.gtin13) ?? str(o.gtin) ?? str(o.gtin14) ?? str(o.ean);
       if (!model) model = str(o.sku);
+      if (!image) {
+        const im = o.image as unknown;
+        const first = Array.isArray(im) ? im[0] : im;
+        image = typeof first === "string" ? first : first && typeof first === "object" ? str((first as Record<string, unknown>).url) : null;
+      }
       const offers = o.offers as Record<string, unknown> | Record<string, unknown>[] | undefined;
       const off = Array.isArray(offers) ? offers[0] : offers;
+      if (!availability && typeof off?.availability === "string") availability = off.availability;
       const p = off?.price ?? off?.lowPrice;
       if (priceCents == null && (typeof p === "number" || typeof p === "string")) {
         const n = Number(String(p).replace(/\s/g, "").replace(",", "."));
@@ -2181,7 +2261,7 @@ function jsonLdProduct(html: string): { name: string | null; priceCents: number 
     try { walk(JSON.parse(inner)); } catch { /* malformed JSON-LD */ }
     if (name && priceCents != null) break;
   }
-  return { name, priceCents, model, mpn, ean };
+  return { name, priceCents, model, mpn, ean, image, availability };
 }
 
 // Product identifiers printed on a product page (structured data or
@@ -2225,10 +2305,10 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&euro;/g, "€");
 }
 
-async function fetchRetailerPage(url: string): Promise<{ title: string; text: string } | null> {
+async function fetchRetailerPage(url: string, timeoutMs = 10000): Promise<{ title: string; text: string; imageUrl: string | null } | null> {
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(url, {
         redirect: "follow",
@@ -2236,6 +2316,8 @@ async function fetchRetailerPage(url: string): Promise<{ title: string; text: st
         headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
       });
       if (!res.ok) return null;
+      // Redirected onto a category/search/filter shell = not a product.
+      if (res.url && res.url !== url && isCategoryOrSearchUrl(res.url)) return null;
       const html = (await res.text()).slice(0, 900_000);
       const meta = (prop: string): string | null => {
         const m =
@@ -2247,7 +2329,9 @@ async function fetchRetailerPage(url: string): Promise<{ title: string; text: st
       const ogPriceRaw = meta("product:price:amount") ?? meta("og:price:amount");
       const priceCents = ld.priceCents ?? (ogPriceRaw ? toCentsFromParts(ogPriceRaw) : null);
       const docTitle = /<title[^>]*>([^<]+)<\/title>/i.exec(html)?.[1];
-      const title = decodeHtmlEntities(ld.name ?? meta("og:title") ?? docTitle ?? "Product page")
+      const rawTitle = ld.name ?? meta("og:title") ?? docTitle ?? "Product page";
+      if (isJunkScrapeTitle(rawTitle) && !ld.name) return null;
+      const title = decodeHtmlEntities(rawTitle)
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 200);
@@ -2271,7 +2355,12 @@ async function fetchRetailerPage(url: string): Promise<{ title: string; text: st
         ld.mpn ? `\nMPN: ${ld.mpn}` : "",
         ld.ean ? `\nEAN: ${ld.ean}` : "",
       ].join("");
-      return { title: title || "Product page", text: `${text}${priceLine}${idLines}` };
+      const imageRaw = ld.image ?? meta("og:image") ?? meta("twitter:image");
+      let imageUrl: string | null = null;
+      if (imageRaw) { try { imageUrl = new URL(imageRaw, url).toString(); } catch { imageUrl = null; } }
+      if (imageUrl && !/^https:\/\//i.test(imageUrl)) imageUrl = null;
+      const availLine = ld.availability ? `\nAvailability: ${ld.availability}` : "";
+      return { title: title || "Product page", text: `${text}${priceLine}${idLines}${availLine}`, imageUrl };
     } finally {
       clearTimeout(timer);
     }
@@ -2421,7 +2510,7 @@ async function gatherEvidence(
         // offer titles (and passport names) come from these titles.
         const placeholder = /^(product page|result)$/i.test(it.title.trim());
         const keepTitle = placeholder && prev && !/^(product page|result)$/i.test(prev.title.trim());
-        byUrl.set(k, keepTitle ? { ...it, title: prev.title } : it);
+        byUrl.set(k, { ...(keepTitle ? { ...it, title: prev.title } : it), imageUrl: it.imageUrl ?? prev?.imageUrl ?? null });
       }
       sources.add(it.source);
     }
@@ -2451,7 +2540,7 @@ async function gatherEvidence(
     if (!scanned || parseEuroPrices(scanned.text).length === 0) {
       const page = await fetchRetailerPage(scannedUrl);
       if (page && (!scanned || parseEuroPrices(scanned.text).length === 0 || page.text.length > scanned.text.length)) {
-        scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text };
+        scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text, imageUrl: page.imageUrl };
       }
     }
     if (scanned) add([scanned]);
@@ -2498,7 +2587,7 @@ async function gatherEvidence(
     const seenRetailers = new Set<string>();
     const candidates: string[] = [];
     const sorted = [...byUrl.values()]
-      .filter((it) => it.url && /^https:\/\//.test(it.url))
+      .filter((it) => it.url && /^https:\/\//.test(it.url) && !isCategoryOrSearchUrl(it.url) && !isJunkScrapeTitle(it.title))
       .sort((a, b) => {
         const am = offerRelevant(a.title, a.url, a.text, product) ? 0 : 1;
         const bm = offerRelevant(b.title, b.url, b.text, product) ? 0 : 1;
@@ -2537,7 +2626,7 @@ async function gatherEvidence(
       .map((it) => it.url!);
     for (const u of urls) {
       const page = await fetchRetailerPage(u);
-      if (page) add([{ title: page.title, source: retailerFromUrl(u), url: u, text: page.text }]);
+      if (page) add([{ title: page.title, source: retailerFromUrl(u), url: u, text: page.text, imageUrl: page.imageUrl }]);
       if (hasUsablePrice()) break;
     }
   }
@@ -2585,6 +2674,7 @@ type ApiOffer = {
   sellerName: string | null;
   sellerRatingPct: number | null;
   sellerReviews: number | null;
+  imageUrl: string | null;
 };
 
 type EbayCreds = { clientId: string; clientSecret: string; ruName: string };
@@ -2651,6 +2741,7 @@ type EbayItemSummary = {
   price?: { value?: string; currency?: string };
   shippingOptions?: { shippingCost?: { value?: string; currency?: string } }[];
   seller?: { username?: string; feedbackPercentage?: string; feedbackScore?: number };
+  image?: { imageUrl?: string };
 };
 type EbayBrowseResult = { items: ApiOffer[] } | { error: "no_token" | "http" | "network"; status?: number };
 async function ebayBrowseSearchRaw(ctx: Ctx, product: string, country: string): Promise<EbayBrowseResult> {
@@ -2699,6 +2790,7 @@ async function ebayBrowseSearchRaw(ctx: Ctx, product: string, country: string): 
       sellerName: it.seller?.username ?? null,
       sellerRatingPct: Number.isFinite(pct) ? pct : null,
       sellerReviews: typeof it.seller?.feedbackScore === "number" ? it.seller.feedbackScore : null,
+      imageUrl: it.image?.imageUrl ?? null,
     });
   }
   return { items: out.slice(0, 4) };
@@ -2742,7 +2834,7 @@ async function hmacSha256Bytes(key: Uint8Array, text: string): Promise<Uint8Arra
   return new Uint8Array(sig);
 }
 
-type PaapiItem = { title: string; url: string | null; priceCents: number; freeShipping: boolean };
+type PaapiItem = { title: string; url: string | null; priceCents: number; freeShipping: boolean; imageUrl: string | null };
 type PaapiResult = { items: PaapiItem[] } | { error: string };
 async function amazonPaapiSearch(creds: AmazonPaapiCreds, keywords: string, count: number): Promise<PaapiResult> {
   const market = AMAZON_PAAPI_MARKETS[creds.marketplace];
@@ -2755,7 +2847,7 @@ async function amazonPaapiSearch(creds: AmazonPaapiCreds, keywords: string, coun
     PartnerType: "Associates",
     Marketplace: creds.marketplace,
     Condition: "New",
-    Resources: ["ItemInfo.Title", "Offers.Listings.Price", "Offers.Listings.DeliveryInfo.IsFreeShippingEligible"],
+    Resources: ["ItemInfo.Title", "Offers.Listings.Price", "Offers.Listings.DeliveryInfo.IsFreeShippingEligible", "Images.Primary.Large"],
   });
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
@@ -2796,7 +2888,7 @@ async function amazonPaapiSearch(creds: AmazonPaapiCreds, keywords: string, coun
   }
   const rawBody = await res.text().catch(() => "");
   type PaapiResponse = {
-    SearchResult?: { Items?: { DetailPageURL?: string; ItemInfo?: { Title?: { DisplayValue?: string } }; Offers?: { Listings?: { Price?: { Amount?: number; Currency?: string }; DeliveryInfo?: { IsFreeShippingEligible?: boolean } }[] } }[] };
+    SearchResult?: { Items?: { DetailPageURL?: string; ItemInfo?: { Title?: { DisplayValue?: string } }; Images?: { Primary?: { Large?: { URL?: string } } }; Offers?: { Listings?: { Price?: { Amount?: number; Currency?: string }; DeliveryInfo?: { IsFreeShippingEligible?: boolean } }[] } }[] };
     Errors?: { Code?: string; Message?: string }[];
   };
   let data: PaapiResponse | null = null;
@@ -2819,7 +2911,7 @@ async function amazonPaapiSearch(creds: AmazonPaapiCreds, keywords: string, coun
     if (!Number.isFinite(cents) || cents < 1500) continue;
     const title = (it.ItemInfo?.Title?.DisplayValue ?? "").trim();
     if (!title) continue;
-    items.push({ title, url: it.DetailPageURL ?? null, priceCents: cents, freeShipping: listing?.DeliveryInfo?.IsFreeShippingEligible === true });
+    items.push({ title, url: it.DetailPageURL ?? null, priceCents: cents, freeShipping: listing?.DeliveryInfo?.IsFreeShippingEligible === true, imageUrl: it.Images?.Primary?.Large?.URL ?? null });
   }
   return { items };
 }
@@ -2842,6 +2934,7 @@ async function amazonPaapiOffers(ctx: Ctx, product: string): Promise<ApiOffer[]>
       sellerName: null,
       sellerRatingPct: null,
       sellerReviews: null,
+      imageUrl: it.imageUrl,
     }));
 }
 
@@ -2885,6 +2978,7 @@ async function searchOffers(
     // buying guide / best-of list is an article, not an offer — its
     // printed prices are editorial, and its link lands on content.
     if (!isScanned && isGuideTitle(it.title)) continue;
+    if (isJunkScrapeTitle(it.title)) continue;
     if (it.url && !/^https:\/\//i.test(it.url)) continue;
     // Never present used/refurbished stock as a normal offer: reject
     // pages whose URL marks them as refurbished/second-hand outlets.
@@ -2935,7 +3029,7 @@ async function searchOffers(
     else if (delivery != null) noteParts.push(T.delivery(fmtEur(delivery, lang)));
     noteParts.push(T.checkedAt(fmtTime(checkedAt, lang)));
     pushCand(
-      { retailer, priceCents: price, url: it.url, urlKind: "product" as const, note: noteParts.join(" · "), totalCents: price, deliveryCents: delivery, score: 0, sellerType: "retailer", modelNumber: ids.modelNumber, ean: ids.ean, mpn: ids.mpn },
+      { retailer, priceCents: price, url: it.url, urlKind: "product" as const, note: noteParts.join(" · "), totalCents: price, deliveryCents: delivery, score: 0, sellerType: "retailer", modelNumber: ids.modelNumber, ean: ids.ean, mpn: ids.mpn, imageUrl: it.imageUrl ?? null },
       isNiche(it.title, product),
     );
     const justAdded = cands.get(`${retailer.toLowerCase()}|${price}|${it.url ?? ""}`);
@@ -2950,7 +3044,7 @@ async function searchOffers(
   // (or a blog post that merely mentions a price) up as an offer.
   // The user's own scanned link stays citable — it is authoritative.
   const citable = evidenceItems.filter(
-    (it) => (scannedUrl != null && it.url === scannedUrl) || (!isGuideTitle(it.title) && (!it.url || !isCategoryOrSearchUrl(it.url))),
+    (it) => !isJunkScrapeTitle(it.title) && ((scannedUrl != null && it.url === scannedUrl) || (!isGuideTitle(it.title) && (!it.url || !isCategoryOrSearchUrl(it.url)))),
   );
   const allowedUrls = new Set(citable.map((r) => r.url).filter((u): u is string => typeof u === "string"));
   const allParsed = new Set<number>();
@@ -3015,7 +3109,7 @@ async function searchOffers(
       if (url) {
         const cand = cands.get(`${o.retailer.toLowerCase()}|${cents}|${url}`);
         const page = evidenceItems.find((e) => e.url === url);
-        if (cand && page?.title) cand.title = page.title;
+        if (cand && page?.title) { cand.title = page.title; cand.imageUrl = page.imageUrl ?? cand.imageUrl ?? null; }
       }
     }
   }
@@ -3040,7 +3134,7 @@ async function searchOffers(
         totalCents: a.priceCents, deliveryCents: a.deliveryCents, score: 0,
         sellerType: a.retailer === "eBay" ? "marketplace" : "retailer",
         apiSource: a.apiSource, sellerName: a.sellerName, sellerRatingPct: a.sellerRatingPct, sellerReviews: a.sellerReviews,
-        verifiedFromSource: true,
+        verifiedFromSource: true, imageUrl: a.imageUrl,
       },
       false,
     );
@@ -3089,20 +3183,20 @@ async function searchOffers(
       offers = branded
         .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
         .slice(0, 8)
-        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
+        .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn, imageUrl }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null, imageUrl: imageUrl ?? null }));
     } else if (branded.length > 0) {
       const rest = candList.filter((c) => !branded.includes(c));
       offers = [
         ...branded.sort((a, b) => a.total - b.total),
         ...rest.sort((a, b) => a.total - b.total),
-      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
+      ].slice(0, 8).map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn, imageUrl }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null, imageUrl: imageUrl ?? null }));
     }
   }
   if (!offers) {
     offers = candList
       .sort((a, b) => a.total - b.total || a.priceCents - b.priceCents)
       .slice(0, 8)
-      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null }));
+      .map(({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title, modelNumber, ean, mpn, imageUrl }) => ({ retailer, priceCents, url, urlKind, note, totalCents, deliveryCents, score, sellerType, title: title ? cleanOfferTitle(title, url) : null, modelNumber: modelNumber ?? null, ean: ean ?? null, mpn: mpn ?? null, imageUrl: imageUrl ?? null }));
   }
 
   // API-sourced offers carry facts the web pipeline cannot see (the
@@ -3135,7 +3229,8 @@ async function searchOffers(
     // pages are the long ones) so payment/seller/stock facts come from
     // the retailer's OWN page, not from a search snippet.
     const pageTextByUrl = new Map<string, string>();
-    for (const it of evidenceItems) { if (it.url) { const prev = pageTextByUrl.get(it.url) ?? ""; if (it.text.length > prev.length) pageTextByUrl.set(it.url, `${it.title}\n${it.text}`); } }
+    const imageByUrl = new Map<string, string>();
+    for (const it of evidenceItems) { if (it.url) { const prev = pageTextByUrl.get(it.url) ?? ""; if (it.text.length > prev.length) pageTextByUrl.set(it.url, `${it.title}\n${it.text}`); if (it.imageUrl && !imageByUrl.has(it.url)) imageByUrl.set(it.url, it.imageUrl); } }
     offers = offers
       .map((o) => {
         // ONE delivery figure per offer, everywhere: the cost parsed
@@ -3186,6 +3281,7 @@ async function searchOffers(
           depositCents: inst.depositCents, aprPercent: inst.aprPercent, financeProvider: inst.provider,
           reviewRating: reviewRating != null && reviewRating >= 1 && reviewRating <= 5 ? reviewRating : null, reviewCount,
           sellerName: seller.name, sellerRatingPct: seller.ratingPct, sellerReviews: seller.reviews,
+          imageUrl: o.imageUrl ?? (o.url ? imageByUrl.get(o.url) ?? null : null),
           sellerVerified: seller.verified, sellerTopRated: seller.topRated, sellerLocation: seller.location,
           returnsPolicy: seller.returnsPolicy, trustScore: trust.score, trustLabel: trust.label, trustReasons: trust.reasons, isRisky: trust.risky,
         };
@@ -3239,7 +3335,33 @@ async function searchOffers(
   // are replaced by the retailer's labelled search page or dropped —
   // a deal report never ships a link that does not work.
   if (offers.length > 0) {
+    // Exact-product gate: every offer must carry the exact product
+    // URL, a real (non-junk) title and the product image. Missing
+    // image/title facts are fetched once from the product page
+    // itself (og:image / JSON-LD); anything still missing — or a
+    // category/search/filter shell — is dropped, never shown.
+    offers = await Promise.all(offers.map(async (o) => {
+      if (o.url && (!o.imageUrl || isJunkScrapeTitle(o.title))) {
+        const page = await fetchRetailerPage(o.url, 4500);
+        if (page) {
+          const sc2 = parseStockCondition(page.text);
+          return {
+            ...o,
+            title: isJunkScrapeTitle(o.title) ? page.title : o.title,
+            imageUrl: o.imageUrl ?? page.imageUrl,
+            stock: sc2.stock !== "unknown" ? sc2.stock : o.stock,
+          };
+        }
+      }
+      return o;
+    }));
+    offers = offers.filter(isExactProductOffer);
+  }
+  if (offers.length > 0) {
     offers = await validateOfferLinks(offers, product);
+    // Link validation may downgrade a dead link to a search page —
+    // a search page is not an offer, so those rows leave the report.
+    offers = offers.filter(isExactProductOffer);
     // A pasted/scanned product link LEADS the report: the user
     // pointed at that exact page, so its own retailer's offer for
     // that product is the headline offer and comparison offers
@@ -3264,6 +3386,10 @@ async function searchOffers(
       parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
       verdict = parts.join(" ");
     }
+  }
+  if (offers.length === 0 && !verdict.includes("No concrete") && !/kein konkreter|ningún precio|aucun prix|nessun prezzo|geen concrete|nie znaleziono|somut bir/.test(verdict)) {
+    const checkedList = allSources.length > 0 ? allSources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
+    verdict = `${T.none(product, checkedList)} ${T.checkedAt(fmtTime(checkedAt, lang))}`;
   }
   return { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
 }
@@ -3374,11 +3500,14 @@ function computeTrust(o: { retailer: string; sellerType: string; priceCents: num
   return { score, label, reasons: reasons.slice(0, 4), risky: label === "avoid" || (isMkt && r != null && r < 95) };
 }
 function parseStockCondition(text: string): { stock: string; condition: string; deliveryTime: string | null } {
-  const t = (text ?? "").slice(0, 4000);
+  const t = (text ?? "").slice(0, 12000);
   let stock = "unknown";
-  if (/nicht\s*verfügbar|out\s*of\s*stock|ausverkauft|currently\s*unavailable/i.test(t)) stock = "out";
+  // Out-of-stock phrases FIRST (a page can say "nicht lagernd" and
+  // still contain "verfügbar" elsewhere — the negative wins; the
+  // live Alternate offer was mislabelled in stock exactly this way).
+  if (/nicht\s*(?:lagernd|verfügbar|lieferbar|auf\s*lager)|out\s*of\s*stock|ausverkauft|currently\s*unavailable|derzeit\s*nicht|momentan\s*nicht|nicht\s*mehr\s*(?:verfügbar|lieferbar)|vergriffen|outofstock|schema\.org\/outofstock/i.test(t)) stock = "out";
   else if (/nur\s*noch\s*\d+\s*(?:stück|auf\s*lager)|low\s*stock|wenige\s*verfügbar/i.test(t)) stock = "low";
-  else if (/auf\s*lager|in\s*stock|sofort\s*lieferbar|verfügbar/i.test(t)) stock = "in_stock";
+  else if (/auf\s*lager|in\s*stock|sofort\s*lieferbar|lieferbar|verfügbar|instock|schema\.org\/instock/i.test(t)) stock = "in_stock";
   let condition = "new";
   if (/\b(b[-\u2010-\u2015]ware|refurbished|gebraucht|used|pre-owned)\b/i.test(t)) condition = "refurbished";
   const mDel = /(?:lieferzeit|delivery\s*time|lieferung)[^.\n]{0,40}?(\d{1,2}\s*(?:-\s*\d{1,2}\s*)?(?:werktage|arbeitstage|business\s*days|tage|days))/i.exec(t);
@@ -3403,7 +3532,7 @@ async function runProtectionCheck(
   checkedAt: string;
 }> {
   const { lang } = await profileLocale(ctx);
-  const { offers } = await searchOffers(ctx, item.name, null, lang);
+  const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
   // A price drop only counts against a price the user could actually
   // pay: an out-of-stock offer is not a buyable price, so the check
   // compares against the cheapest IN-STOCK offer (and finds no drop
@@ -4013,14 +4142,17 @@ function isVerifiedProductUrl(raw: string): boolean {
   if (host.includes("ebay.")) return path.includes("/itm/");
   if (host.includes("amazon.")) return path.includes("/dp/") || path.includes("/gp/product/");
   if (host.includes("otto.")) return path.includes("/p/");
-  return true;
+  if (host.includes("alternate.")) return path.includes("/product/");
+  return !isCategoryOrSearchUrl(raw);
 }
 function isBuyableOffer(o: Offer): boolean {
   return (
     o.urlKind === "product" &&
     !!o.url &&
     isVerifiedProductUrl(o.url) &&
-    !!o.title?.trim()
+    !isJunkScrapeTitle(o.title) &&
+    !!o.imageUrl &&
+    /^https:\/\//i.test(o.imageUrl)
   );
 }
 function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPick | null {
@@ -4161,6 +4293,7 @@ async function loadDealForBuy(
   // a checkout handoff), and aggregator titles are cleaned.
   offers = offers
     .map((o) => sanitizeOfferLink(o, deal.query))
+    .filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title))
     .map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
   return { deal, offers, writeId: scope.writeId };
 }
@@ -4634,7 +4767,7 @@ export const Actions = {
           // "Other" category likewise shows the category the
           // product's own name implies.
           name: exactProductName(r.name),
-          category: r.category === "Other" ? inferCategory(r.name) : r.category,
+          category: r.category === "Other" ? inferCategory(exactProductName(r.name)) : r.category,
           productUrl: r.productUrl,
           retailer: r.retailer,
           targetPriceCents: r.targetPriceCents,
@@ -4826,7 +4959,7 @@ export const Actions = {
           // "Other" category likewise shows the category the
           // product's own name implies.
           name: exactProductName(r.name),
-          category: r.category === "Other" ? inferCategory(r.name) : r.category,
+          category: r.category === "Other" ? inferCategory(exactProductName(r.name)) : r.category,
           retailer: r.retailer,
           purchaseDate: r.purchaseDate,
           pricePaidCents: r.pricePaidCents,
@@ -4838,7 +4971,7 @@ export const Actions = {
           modelNumber: r.modelNumber,
           ean: r.ean,
           mpn: r.mpn,
-          notes: r.notes,
+          notes: [r.notes, unreleasedModelNote(exactProductName(r.name))].filter(Boolean).join(" · ") || null,
           protectionStatus: r.protectionStatus,
           protectionUntil: r.protectionUntil,
           protectionBestCents: r.protectionBestCents,
@@ -5411,7 +5544,7 @@ export const Actions = {
         if ((o.protectionStatus === "drop_found" || o.protectionStatus === "claimed") && o.protectionBestCents != null) {
           out.push({
             id: `protection-${o.id}`,
-            title: srv(lang, "rem.priceDrop", { name: o.name, price: fmtEur(o.protectionBestCents, lang), retailer: o.protectionRetailer ?? "" }),
+            title: srv(lang, "rem.priceDrop", { name: exactProductName(o.name), price: fmtEur(o.protectionBestCents, lang), retailer: o.protectionRetailer ?? "" }),
             dueDate: new Date().toISOString().slice(0, 10),
             note: srv(lang, "rem.refundBack", { paid: fmtEur(o.pricePaidCents, lang), diff: fmtEur(Math.max(0, o.pricePaidCents - o.protectionBestCents), lang) }),
             kind: "protection",
@@ -5599,7 +5732,7 @@ export const Actions = {
       const item = rows[0];
       if (!item) throw new Error("That product is no longer in your library.");
       const { lang } = await profileLocale(ctx);
-      const { offers } = await searchOffers(ctx, item.name, null, lang);
+      const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
       const newBest = offers[0]?.totalCents ?? null;
       const basisCents = newBest ?? item.pricePaidCents;
       const ageMonths = Math.max(0, Math.round((Date.now() - new Date(`${item.purchaseDate}T00:00:00`).getTime()) / (30.44 * 24 * 3600 * 1000)));
@@ -5608,9 +5741,9 @@ export const Actions = {
       const lowCents = Math.round(basisCents * cond.lo * ageFactor);
       const highCents = Math.round(basisCents * cond.hi * ageFactor);
       const condLabel = args.condition === "like_new" ? "like new" : args.condition;
-      const title = `${item.name} — ${condLabel}`;
+      const title = `${exactProductName(item.name)} — ${condLabel}`;
       const fallbackDesc = [
-        `${item.name} for sale in ${condLabel} condition.`,
+        `${exactProductName(item.name)} for sale in ${condLabel} condition.`,
         item.retailer ? `Originally bought at ${item.retailer} on ${item.purchaseDate} for €${(item.pricePaidCents / 100).toFixed(2)}.` : `Bought on ${item.purchaseDate} for €${(item.pricePaidCents / 100).toFixed(2)}.`,
         item.warrantyEndDate ? `Warranty runs until ${item.warrantyEndDate}.` : "",
         item.serialNumber ? `Serial number available on request.` : "",
@@ -7918,6 +8051,7 @@ export const Actions = {
       eligible: z.boolean(),
       reason: z.enum(["no_offers", "no_verified_product", "delivery_unknown", "out_of_stock"]).nullable(),
       productTitle: z.string(),
+      imageUrl: z.string().nullable(),
       retailer: z.string().nullable(),
       priceCents: z.number().nullable(),
       deliveryCents: z.number().nullable(),
@@ -7966,6 +8100,7 @@ export const Actions = {
           eligible: false,
           reason: buyBlockReason(offers),
           productTitle: cleanDealTitle(deal.query),
+          imageUrl: null,
           retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
           deliveryAtCheckout: false,
           deliveryTime: null, checkoutUrl: null, status: deal.status,
@@ -7978,6 +8113,7 @@ export const Actions = {
         eligible: true,
         reason: null,
         productTitle: o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query)),
+        imageUrl: o.imageUrl ?? null,
         retailer: o.retailer,
         priceCents: o.priceCents,
         deliveryCents: o.deliveryCents,
@@ -8119,10 +8255,10 @@ export const Actions = {
         if (o.protectionStatus === "watching") watching++;
         if (o.protectionStatus === "drop_found") {
           protectionDrops++;
-          events.push({ kind: "protection_drop", name: o.name, amountCents: o.protectionBestCents != null ? Math.max(0, o.pricePaidCents - o.protectionBestCents) : null, status: "drop_found", at: (o.protectionCheckedAt ?? o.createdAt).toISOString() });
+          events.push({ kind: "protection_drop", name: exactProductName(o.name), amountCents: o.protectionBestCents != null ? Math.max(0, o.pricePaidCents - o.protectionBestCents) : null, status: "drop_found", at: (o.protectionCheckedAt ?? o.createdAt).toISOString() });
         }
         if (o.warrantyEndDate && o.warrantyEndDate >= todayS && o.warrantyEndDate <= soon) {
-          events.push({ kind: "warranty", name: o.name, amountCents: null, status: o.warrantyEndDate, at: o.createdAt.toISOString() });
+          events.push({ kind: "warranty", name: exactProductName(o.name), amountCents: null, status: o.warrantyEndDate, at: o.createdAt.toISOString() });
         }
       }
       const soldListings = await db.select().from(schema.listings).where(and(inArray(schema.listings.userId, scope.visible), eq(schema.listings.status, "sold"))).orderBy(desc(schema.listings.id)).limit(3);
