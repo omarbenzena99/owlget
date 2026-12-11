@@ -1281,21 +1281,68 @@ function currentDay(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// Secret settings (AI keys, retailer credentials/tokens, VAPID private
+// key) are encrypted at rest with AES-GCM when a server secret is
+// configured (OWLGET_SETTINGS_KEY, else AUTH_SECRET; >=16 chars).
+// Stored form: `enc:v1:<base64(iv||ciphertext)>`. Legacy plaintext rows
+// stay readable and are re-encrypted on next save, so enabling the env
+// secret never locks the owner out; with no env secret configured the
+// previous plaintext behaviour is kept (guest/private deployment) —
+// set AUTH_SECRET on any public deployment. Rotating/removing that
+// secret makes saved secrets unreadable (treated as not configured;
+// re-enter them), it never returns ciphertext to callers.
+const SECRET_SETTING_KEY = /^(ai_key_|mp_cred_|mp_token_)|^vapid_json$/;
+const ENC_PREFIX = "enc:v1:";
+async function settingsCryptoKey(ctx: Ctx): Promise<Awaited<ReturnType<typeof crypto.subtle.importKey>> | null> {
+  const secret = (await envValue(ctx, "OWLGET_SETTINGS_KEY")) ?? (await envValue(ctx, "AUTH_SECRET"));
+  if (!secret || secret.length < 16) return null;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return crypto.subtle.importKey("raw", digest, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function encryptSetting(ctx: Ctx, key: string, value: string): Promise<string> {
+  if (!SECRET_SETTING_KEY.test(key) || value.startsWith(ENC_PREFIX)) return value;
+  const ck = await settingsCryptoKey(ctx);
+  if (!ck) return value;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv.buffer as ArrayBuffer }, ck, new TextEncoder().encode(value)));
+  const packed = new Uint8Array(iv.length + ct.length);
+  packed.set(iv); packed.set(ct, iv.length);
+  return ENC_PREFIX + bytesToB64(packed);
+}
+async function decryptSetting(ctx: Ctx, key: string, value: string): Promise<string | null> {
+  if (!value.startsWith(ENC_PREFIX)) return value; // legacy plaintext
+  const ck = await settingsCryptoKey(ctx);
+  if (!ck) return null;
+  try {
+    const packed = b64ToBytes(value.slice(ENC_PREFIX.length));
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.slice(0, 12).buffer as ArrayBuffer }, ck, packed.slice(12).buffer as ArrayBuffer);
+    return new TextDecoder().decode(pt);
+  } catch { return null; }
+}
+// Last-4 mask that never reveals a short value whole (<=8 chars: no
+// suffix at all — last 4 would be half or more of the secret).
+function maskSecret(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return v.length > 8 ? `••••${v.slice(-4)}` : "••••";
+}
+
 async function getSettingValue(ctx: Ctx, key: string): Promise<string | null> {
   const db = ctx.db<typeof schema>();
   const rows = await db
     .select()
     .from(schema.settings)
     .where(eq(schema.settings.key, key));
-  return rows[0]?.value ?? null;
+  const raw = rows[0]?.value ?? null;
+  return raw == null ? null : decryptSetting(ctx, key, raw);
 }
 
 async function setSettingValue(ctx: Ctx, key: string, value: string): Promise<void> {
   const db = ctx.db<typeof schema>();
+  const stored = await encryptSetting(ctx, key, value);
   await db
     .insert(schema.settings)
-    .values({ key, value })
-    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+    .values({ key, value: stored })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value: stored } });
 }
 
 async function deleteSettingValue(ctx: Ctx, key: string): Promise<void> {
@@ -1429,11 +1476,28 @@ async function firstUserId(ctx: Ctx): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-async function resolveScope(ctx: Ctx, token?: string | null): Promise<Scope> {
+// Env-gated hard auth: OWLGET_REQUIRE_AUTH=1 (Vercel env) makes
+// anonymous != owner — every scoped action then needs a valid session
+// (register/sign-in/OAuth/legal/waitlist-count actions stay open; the
+// first registered account is the owner). Default off preserves the
+// live guest/private-artifact behaviour exactly, so flipping it is an
+// explicit deployment decision, never a surprise lockout. Only
+// getAccessInfo/getAlertSetup pass allowAnonymous, and they then see
+// an empty scope (signedIn/isOwner false, zero subscriptions).
+async function requireAuthEnabled(ctx: Ctx): Promise<boolean> {
+  return (await envValue(ctx, "OWLGET_REQUIRE_AUTH")) === "1";
+}
+async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnonymous?: boolean }): Promise<Scope> {
   const ownerId = await firstUserId(ctx);
   const user = token ? await userForToken(ctx, token) : null;
-  const isOwner = user == null || ownerId == null || user.id === ownerId;
-  const visible = !user || isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
+  const hardAuth = await requireAuthEnabled(ctx);
+  if (hardAuth && !user && !opts?.allowAnonymous) {
+    throw new Error("Please sign in to use Owlget on this deployment.");
+  }
+  const isOwner = hardAuth
+    ? user != null && (ownerId == null || user.id === ownerId)
+    : user == null || ownerId == null || user.id === ownerId;
+  const visible = hardAuth && !user ? [] : !user || isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
   const own = user != null && !isOwner;
   return {
     user,
@@ -1475,8 +1539,11 @@ const ALL_ENV_NAMES = [
   "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY",
   "AWIN_PUBLISHER_ID", "AWIN_FEED_API_KEY",
   "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME", "EBAY_CAMPAIGN_ID",
+  "OWLGET_REQUIRE_AUTH", "OWLGET_SETTINGS_KEY",
 ];
 let envCache: Record<string, string | null> | null = null;
+// Test-only: env is static in production; tests flip OWLGET_REQUIRE_AUTH.
+export function __resetEnvCacheForTests(): void { envCache = null; }
 async function loadEnv(ctx: Ctx): Promise<Record<string, string | null>> {
   if (envCache) return envCache;
   try {
@@ -9245,7 +9312,7 @@ export const Actions = {
         db.select().from(schema.giftCards).where(inArray(schema.giftCards.userId, scope.visible)).orderBy(desc(schema.giftCards.id)),
         db.select().from(schema.coupons).where(inArray(schema.coupons.userId, scope.visible)).orderBy(desc(schema.coupons.id)),
       ]);
-      const mask = (v: string | null) => (v && v.length > 4 ? `••••${v.slice(-4)}` : v);
+      const mask = (v: string | null) => (v ? (v.length > 4 ? `••••${v.slice(-4)}` : "••••") : null);
       return {
         accounts: accs.map((a) => ({ id: a.id, program: a.program, kind: a.kind, memberMasked: mask(a.memberNumber), points: a.points, valueCents: a.valueCents, expiryDate: a.expiryDate, note: a.note })),
         giftCards: gifts.map((g) => ({ id: g.id, store: g.store, balanceCents: g.balanceCents, codeHint: g.codeHint, expiryDate: g.expiryDate })),
@@ -9431,16 +9498,17 @@ export const Actions = {
   getPriceHistory: defineAction({
     privileged: [privileged.readEnv],
     description: "Returns recorded verified price points for a product (from the user's own deal checks) with a good-price verdict versus the recorded average.",
-    request: z.object({ query: z.string().trim().min(2).max(300) }),
+    request: z.object({ sessionToken: optSessionToken, query: z.string().trim().min(2).max(300) }),
     response: z.object({
       points: z.array(z.object({ at: z.string(), retailer: z.string(), priceCents: z.number() })),
       averageCents: z.number().nullable(), bestCents: z.number().nullable(), latestCents: z.number().nullable(),
       verdict: z.enum(["great", "good", "fair", "high", "unknown"]),
     }),
     async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
       const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
-      const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
+      const rows = await db.select().from(schema.priceHistory).where(and(eq(schema.priceHistory.productKey, key), inArray(schema.priceHistory.userId, scope.visible))).orderBy(asc(schema.priceHistory.id));
       const points = rows.slice(-60).map((r) => ({ at: r.createdAt.toISOString(), retailer: r.retailer, priceCents: r.priceCents }));
       if (points.length === 0) return { points, averageCents: null, bestCents: null, latestCents: null, verdict: "unknown" as const };
       // Same maths as dealInsights (checkMinSeries): "latest" is the
@@ -9466,7 +9534,7 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description:
       "Deterministic wait-or-buy verdict for a deal report plus a fake-sale check. Uses ONLY the user's recorded price history for the product (grouped into per-check minimums), the report's best price, and fixed European sale-season windows. The history baseline EXCLUDES the check that produced this report, so a first-ever search has no baseline and advises 'either' at low confidence instead of comparing the price against itself. Confidence scales with how much earlier history exists. The fake-sale check compares the largest 'was/RRP' price claimed in an offer note against the highest price ever recorded for the product.",
-    request: z.object({ dealId: z.number().int().positive() }),
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive() }),
     response: z.object({
       verdict: z.enum(["buy", "wait", "either"]),
       confidence: z.enum(["low", "medium", "high"]),
@@ -9489,13 +9557,14 @@ export const Actions = {
       }).nullable(),
     }),
     async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const dealRows = await db.select().from(schema.dealRequests).where(eq(schema.dealRequests.id, args.dealId));
+      const dealRows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
       const dealRow = dealRows[0];
       if (!dealRow) throw new Error("Deal report not found.");
       const deal = toDeal(dealRow);
       const key = dealRow.query.trim().toLowerCase().replace(/\s+/g, " ");
-      const rows = await db.select().from(schema.priceHistory).where(eq(schema.priceHistory.productKey, key)).orderBy(asc(schema.priceHistory.id));
+      const rows = await db.select().from(schema.priceHistory).where(and(eq(schema.priceHistory.productKey, key), inArray(schema.priceHistory.userId, scope.visible))).orderBy(asc(schema.priceHistory.id));
       // Group recorded rows into checks (one search ≈ one minute
       // bucket) and keep each check's minimum — that is the honest
       // "best price at that check" series (checkMinSeries, shared
@@ -10097,14 +10166,15 @@ export const Actions = {
     response: z.object({
       accounts: z.array(z.object({ platform: z.string(), state: z.enum(["connected", "ready", "not_configured", "partner_gated", "api_available", "no_api"]), clientIdMasked: z.string().nullable() })),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const credsRaw = await getSettingValue(ctx, "mp_cred_ebay");
       const tokenRaw = await getSettingValue(ctx, "mp_token_ebay");
       let clientIdMasked: string | null = null;
       if (credsRaw) {
         try {
           const c = JSON.parse(credsRaw) as { clientId?: string };
-          if (c.clientId) clientIdMasked = `••••${c.clientId.slice(-4)}`;
+          if (c.clientId && scope.isOwner) clientIdMasked = maskSecret(c.clientId);
         } catch { /* ignore */ }
       }
       const ebayState = tokenRaw ? "connected" as const : credsRaw ? "ready" as const : "not_configured" as const;
@@ -10222,7 +10292,8 @@ export const Actions = {
       amazon: z.object({ configured: z.boolean(), partnerTag: z.string().nullable(), marketplace: z.string().nullable(), accessKeyMasked: z.string().nullable(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
       awin: z.object({ configured: z.boolean(), publisherId: z.string().nullable(), advertisers: z.array(z.string()), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const readTest = async (id: string): Promise<{ ok: boolean | null; message: string | null }> => {
         const raw = await getSettingValue(ctx, `retailer_test_${id}`);
         if (!raw) return { ok: null, message: null };
@@ -10248,28 +10319,30 @@ export const Actions = {
         } catch { /* ignore */ }
       }
       return {
+        // Non-owner accounts see configured/not only: no masks, tags,
+        // publisher id, advertiser list or test messages (owner data).
         ebay: {
           configured: ebay != null,
-          oauthConnected: (await getSettingValue(ctx, "mp_token_ebay")) != null,
-          clientIdMasked: ebay ? `••••${ebay.clientId.slice(-4)}` : null,
-          campaignSet: Boolean(ebay?.campaignId),
-          lastTestOk: ebayTest.ok,
-          lastTestMessage: ebayTest.message,
+          oauthConnected: scope.isOwner && (await getSettingValue(ctx, "mp_token_ebay")) != null,
+          clientIdMasked: scope.isOwner && ebay ? maskSecret(ebay.clientId) : null,
+          campaignSet: scope.isOwner && Boolean(ebay?.campaignId),
+          lastTestOk: scope.isOwner ? ebayTest.ok : null,
+          lastTestMessage: scope.isOwner ? ebayTest.message : null,
         },
         amazon: {
           configured: amazon != null,
-          partnerTag: amazon?.partnerTag ?? null,
+          partnerTag: scope.isOwner ? amazon?.partnerTag ?? null : null,
           marketplace: amazon?.marketplace ?? null,
-          accessKeyMasked: amazon ? `••••${amazon.accessKey.slice(-4)}` : null,
-          lastTestOk: amazonTest.ok,
-          lastTestMessage: amazonTest.message,
+          accessKeyMasked: scope.isOwner && amazon ? maskSecret(amazon.accessKey) : null,
+          lastTestOk: scope.isOwner ? amazonTest.ok : null,
+          lastTestMessage: scope.isOwner ? amazonTest.message : null,
         },
         awin: {
           configured: awin != null,
-          publisherId: awin?.publisherId ?? null,
-          advertisers: awinAdvertisers,
-          lastTestOk: awinTest.ok,
-          lastTestMessage: awinTest.message,
+          publisherId: scope.isOwner ? awin?.publisherId ?? null : null,
+          advertisers: scope.isOwner ? awinAdvertisers : [],
+          lastTestOk: scope.isOwner ? awinTest.ok : null,
+          lastTestMessage: scope.isOwner ? awinTest.message : null,
         },
       };
     },
@@ -10958,7 +11031,7 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const profileRaw = await getSettingValue(ctx, "profile_json");
+      const profileRaw = await getSettingValue(ctx, scope.profileKey);
       let autopilotOn = true;
       if (profileRaw) {
         try {
@@ -11084,8 +11157,8 @@ export const Actions = {
   getAiConnections: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Returns the status of Owlget's free AI provider connections (Cartesia + ElevenLabs + Gemini — the locked voice chain; Gemini also brain + scanning; Groq; Tavily; OpenRouter; Cloudflare): whether a key is saved (masked, never the full key), the last connection-test result, and local usage counters (including daily Gemini voice generations) against the free allowances.",
-    request: z.object({}),
+      "Returns the status of Owlget's free AI provider connections (Cartesia + ElevenLabs + Gemini — the locked voice chain; Gemini also brain + scanning; Groq; Tavily; OpenRouter; Cloudflare): whether a key is saved (masked, never the full key), the last connection-test result, and local usage counters (including daily Gemini voice generations) against the free allowances. Masks/usage/test detail are owner-only; other accounts see connected/not only.",
+    request: z.object({ sessionToken: optSessionToken }),
     response: z.object({
       providers: z.array(
         z.object({
@@ -11124,8 +11197,9 @@ export const Actions = {
       // are never swallowed silently — they land here for Admin.
       searchProviderNote: z.string().nullable(),
     }),
-    async handler(ctx) {
-      const usage = await getAiUsage(ctx);
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const usage = scope.isOwner ? await getAiUsage(ctx) : { chatRequests: 0, searches: 0, voiceChars: 0, voiceGenerations: 0, cartesiaChars: 0, elevenChars: 0, transcriptionSeconds: 0, dayChatRequests: 0, daySearches: 0, dayVoiceGenerations: 0 };
       const providers = [];
       for (const id of AI_PROVIDER_IDS) {
         const key = await getAiKey(ctx, id);
@@ -11145,9 +11219,9 @@ export const Actions = {
           id,
           connected: key != null,
           source: (await envAiKey(ctx, id)) ? "env" : key ? "saved" : "none",
-          masked: key ? `••••${key.slice(-4)}` : null,
-          lastTestOk,
-          lastTestMessage,
+          masked: scope.isOwner ? maskSecret(key) : null,
+          lastTestOk: scope.isOwner ? lastTestOk : null,
+          lastTestMessage: scope.isOwner ? lastTestMessage : null,
         });
       }
       return {
@@ -11174,7 +11248,7 @@ export const Actions = {
           elevenChars: 10000,
           transcriptionMinutes: AI_LIMITS.transcriptionMinutes,
         },
-        searchProviderNote: await readSearchProviderNote(ctx),
+        searchProviderNote: scope.isOwner ? await readSearchProviderNote(ctx) : null,
       };
     },
   }),
@@ -12008,7 +12082,7 @@ export const Actions = {
       accountsExist: z.boolean(),
     }),
     async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken, { allowAnonymous: true });
       return {
         signedIn: scope.user != null,
         isOwner: scope.isOwner,
@@ -12112,7 +12186,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const keys = await vapidKeys(ctx);
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken, { allowAnonymous: true });
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.userId, scope.visible));
       return {
