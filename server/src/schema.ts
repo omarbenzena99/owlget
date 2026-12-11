@@ -61,6 +61,23 @@ export const ownedItems = sqliteTable("owned_items", {
   modelNumber: text("model_number"),
   ean: text("ean"),
   mpn: text("mpn"),
+  // Car passport (category "Motors"): the fields a car owner tracks —
+  // VIN, plate, mileage, fuel/gearbox, first registration and the
+  // three dates that matter (TÜV/inspection, insurance renewal, next
+  // service), all YYYY-MM-DD calendar dates like the other passport
+  // dates. documents_json is a JSON array of document keys the owner
+  // has stored (registration, service book, TÜV report, insurance
+  // policy, purchase contract, spare key) — a checklist, not files.
+  vin: text("vin"),
+  licensePlate: text("license_plate"),
+  mileageKm: integer("mileage_km"),
+  fuelType: text("fuel_type"),
+  gearbox: text("gearbox"),
+  firstRegistration: text("first_registration"),
+  tuvUntil: text("tuv_until"),
+  insuranceUntil: text("insurance_until"),
+  serviceUntil: text("service_until"),
+  documentsJson: text("documents_json").notNull().default("[]"),
   notes: text("notes"),
   dealRequestId: integer("deal_request_id"),
   // Price protection: watching / drop_found / claimed / refund_received
@@ -386,6 +403,23 @@ export const listings = sqliteTable("listings", {
   soldPriceCents: integer("sold_price_cents"),
   soldPlatform: text("sold_platform"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+// Web Push subscriptions: one row per browser/device that opted in.
+// endpoint is the push service URL the browser issued; p256dh/auth are
+// the subscription's own encryption keys (RFC 8291) — payloads are
+// encrypted to them, the push service only relays ciphertext. Rows
+// are deleted when the user turns push off on that device or the
+// push service reports the subscription gone (404/410).
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull().default(0),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
 export const listingChannels = sqliteTable("listing_channels", {
