@@ -22,6 +22,16 @@
 // inference only to extract offers that actually appear in the search
 // text — a price is never invented.
 
+// Owlget actions. Money crosses the wire in integer cents (EUR).
+// The Deal Agent uses live web search for retailer prices and model
+// inference only to extract offers that actually appear in the search
+// text — a price is never invented.
+
+// Owlget actions. Money crosses the wire in integer cents (EUR).
+// The Deal Agent uses live web search for retailer prices and model
+// inference only to extract offers that actually appear in the search
+// text — a price is never invented.
+
 import { defineAction, z, type ActionsModule, type Ctx } from "./sdk.js";
 import { privileged } from "./privileged.js";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
@@ -1402,7 +1412,7 @@ const ALL_ENV_NAMES = [
   "GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_TTS_API_KEY", "GOOGLE_CLOUD_API_KEY",
   "GROQ_API_KEY", "TAVILY_API_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY",
   "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENROUTER_API_KEY", "DATABASE_URL", "AUTH_SECRET",
-  "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
+  "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "APPLE_CLIENT_ID",
   "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
   "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY",
   "AWIN_PUBLISHER_ID", "AWIN_FEED_API_KEY",
@@ -5097,7 +5107,7 @@ async function autoPrepareNegotiationPacks(
     const haveRetailers = new Set(existing.filter((n) => n.status !== "rejected" && n.status !== "bought").map((n) => n.retailer.trim().toLowerCase()));
     const totals = offers.map((o) => o.totalCents || o.priceCents);
     const bestVerified = Math.min(...totals);
-    const top = offers.slice(0, 3).filter((o) => !haveRetailers.has(o.retailer.trim().toLowerCase()));
+    const top = offers.filter((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer)).slice(0, 3).filter((o) => !haveRetailers.has(o.retailer.trim().toLowerCase()));
     for (const offer of top) {
       const sellerPrice = offer.totalCents || offer.priceCents;
       const opening = targetCents != null ? Math.min(targetCents, Math.round(sellerPrice * 0.92)) : Math.round(sellerPrice * 0.88);
@@ -6447,7 +6457,17 @@ export const Actions = {
         includeAuctions: args.includeAuctions ?? false,
       };
       if (!CAR_MARKETS[spec.market]) spec.market = "DE";
-      const { offers, verdict } = await searchCars(ctx, spec, lang);
+      const searched = await searchCars(ctx, spec, lang);
+      // Enforce the stated filters on known specs: a listing whose
+      // own page states a year/km/price outside the ask never shows.
+      const offers = searched.offers.filter((o) =>
+        (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
+        (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
+        (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
+        (spec.budgetCents == null || o.priceCents <= spec.budgetCents));
+      const verdict = offers.length === searched.offers.length ? searched.verdict
+        : offers.length === 0 ? `No verified live listing matched your filters (${searched.offers.length} found outside them). Widen the year, mileage or budget and search again.`
+        : searched.verdict;
       const label = carSpecLabel(spec);
       const query = spec.includeAuctions ? `${label} · auctions` : label;
       if ((args.purpose ?? "buy") === "value" || offers.length === 0) {
@@ -7971,6 +7991,10 @@ export const Actions = {
       // negotiates a bulk discount with a shop as one buyer). A haggle
       // pack for a corporate retailer would promise a conversation
       // that cannot happen.
+      if (args.groupBuyId) {
+        const gb = await db.select().from(schema.groupBuys).where(and(eq(schema.groupBuys.id, args.groupBuyId), inArray(schema.groupBuys.userId, scope.visible)));
+        if (!gb[0]) throw new Error("That group buy was not found in your account.");
+      }
       if (!args.groupBuyId && !SELLER_CHAT_MARKETPLACE_RE.test(args.retailer)) {
         throw new Error(
           "Negotiating only works with a marketplace seller you can chat with — eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, willhaben or Shpock. Shops like Amazon or MediaMarkt don't haggle; for them, use the price-match ask instead.",
@@ -10268,7 +10292,7 @@ export const Actions = {
       // must never be rewritten with the picked offer's total (the
       // header "Best price" changed to the selected offer after
       // approval in the live test).
-      await db.update(schema.dealRequests).set({ status: "approved" }).where(eq(schema.dealRequests.id, deal.id));
+      await db.update(schema.dealRequests).set({ status: "approved", approvedOfferUrl: pick.offer.url ?? null }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       const o = pick.offer;
       return {
@@ -10293,7 +10317,8 @@ export const Actions = {
       const { deal, offers, writeId } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
-      const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
+      if (deal.approvedOfferUrl && args.offerUrl && deal.approvedOfferUrl !== args.offerUrl) throw new Error("That is not the offer you approved — approve the buy again for this offer.");
+      const pick = pickBuyOffer(offers, deal.query, deal.approvedOfferUrl ?? args.offerUrl);
       if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const o = pick.offer;
       const today = new Date();
@@ -10592,7 +10617,7 @@ export const Actions = {
       // The approval lands exactly like buyDealForMe: Pending
       // payment, nothing filed, nothing charged.
       const db = ctx.db<typeof schema>();
-      await db.update(schema.dealRequests).set({ status: "approved" }).where(eq(schema.dealRequests.id, deal.id));
+      await db.update(schema.dealRequests).set({ status: "approved", approvedOfferUrl: pick.offer.url ?? null }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       const ucpOut = profile
         ? { supported: profile.supported, version: profile.version, capabilities: profile.capabilities, paymentHandlers: profile.paymentHandlers, mcpEndpoint: profile.mcpEndpoint }
@@ -11606,11 +11631,22 @@ export const Actions = {
           });
           if (!res.ok) return authFail("oauth");
           const info = (await res.json()) as Record<string, unknown>;
-          if (typeof info.email !== "string" || info.email_verified === "false") return authFail("oauth");
+          const googleAud = (await envValue(ctx, "GOOGLE_OAUTH_CLIENT_ID")) ?? (await getSettingValue(ctx, "oauth_google_client_id"));
+          if (!googleAud || info.aud !== googleAud) return authFail("oauth");
+          if (typeof info.email !== "string" || (info.email_verified !== true && info.email_verified !== "true")) return authFail("oauth");
           email = info.email.toLowerCase();
           name = typeof info.name === "string" ? info.name : "";
           sub = typeof info.sub === "string" ? info.sub : null;
         } else if (args.provider === "facebook") {
+          const fbAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
+          const fbSecret = await envValue(ctx, "FACEBOOK_APP_SECRET");
+          if (!fbAppId || !fbSecret) return authFail("oauth");
+          const dbg = await fetch(`https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(args.token)}`, {
+            headers: { Authorization: `Bearer ${fbAppId}|${fbSecret}` },
+          });
+          if (!dbg.ok) return authFail("oauth");
+          const dbgInfo = (await dbg.json()) as { data?: { app_id?: string; is_valid?: boolean } };
+          if (!dbgInfo.data?.is_valid || String(dbgInfo.data.app_id) !== String(fbAppId)) return authFail("oauth");
           // Bearer header, not a query string, so the token stays out of URLs.
           const res = await fetch("https://graph.facebook.com/me?fields=id,name,email", {
             headers: { Authorization: `Bearer ${args.token}` },
@@ -11622,15 +11658,10 @@ export const Actions = {
           name = typeof info.name === "string" ? info.name : "";
           sub = typeof info.id === "string" ? info.id : null;
         } else {
-          // Apple: the ID token arrives via Apple's fragment flow; its
-          // signature is verified by Apple at issue time and the audience
-          // is Omar's own Service ID. Payload claims only — email is used
-          // solely to match/create the local account.
-          const payload = decodeJwtPayload(args.token);
-          if (!payload || typeof payload.email !== "string") return authFail("oauth");
-          if (payload.email_verified !== true && payload.email_verified !== "true") return authFail("oauth");
-          email = payload.email.toLowerCase();
-          sub = typeof payload.sub === "string" ? payload.sub : null;
+          // Apple sign-in DISABLED until ID-token signature is verified
+          // against Apple JWKS (iss/aud/exp): payload-only decoding is
+          // forgeable and would allow account takeover by email.
+          return authFail("oauth");
         }
       } catch {
         return authFail("oauth");
