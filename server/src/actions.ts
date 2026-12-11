@@ -595,13 +595,17 @@ const LANG_LOCALE: Record<UiLang, string> = { en: "en-GB", de: "de-DE", es: "es-
 const LANG_NAME: Record<UiLang, string> = { en: "English", de: "German (Deutsch)", es: "Spanish (Español)", fr: "French (Français)", it: "Italian (Italiano)", nl: "Dutch (Nederlands)", pl: "Polish (Polski)", tr: "Turkish (Türkçe)" };
 
 
-async function profilePayMode(ctx: Ctx): Promise<{ mode: "cash" | "installments"; term: number | null }> {
-  const raw = await getSettingValue(ctx, "profile_json");
+async function profilePayMode(ctx: Ctx, profileKey: string | null = "profile_json"): Promise<{ mode: "cash" | "installments"; term: number | null }> {
+  const raw = profileKey ? await getSettingValue(ctx, profileKey) : null;
   if (!raw) return { mode: "cash", term: null };
   try { const pr = JSON.parse(raw) as Record<string, unknown>; return { mode: pr.payMode === "installments" ? "installments" : "cash", term: typeof pr.payTermMonths === "number" ? pr.payTermMonths : null }; } catch { return { mode: "cash", term: null }; }
 }
-async function profileLocale(ctx: Ctx): Promise<{ lang: UiLang; country: string; currency: string }> {
-  const raw = await getSettingValue(ctx, "profile_json");
+// profileKey MUST be the caller's scoped key (scope.profileKey):
+// reading the unscoped "profile_json" here gave every signed-in
+// non-owner the owner/guest language, country, currency and pay mode.
+// null = no profile may be read (hard-auth anonymous) -> defaults.
+async function profileLocale(ctx: Ctx, profileKey: string | null = "profile_json"): Promise<{ lang: UiLang; country: string; currency: string }> {
+  const raw = profileKey ? await getSettingValue(ctx, profileKey) : null;
   let lang: UiLang = "en";
   let country = "Germany";
   let currency = "EUR";
@@ -616,6 +620,14 @@ async function profileLocale(ctx: Ctx): Promise<{ lang: UiLang; country: string;
   return { lang, country, currency };
 }
 
+// For actions that carry only a session token (no resolved scope):
+// the caller's own profile key, or null under hard-auth anonymous so
+// the owner profile is never read for a signed-out caller.
+async function profileKeyForToken(ctx: Ctx, token?: string | null): Promise<string | null> {
+  const scope = await resolveScope(ctx, token, { allowAnonymous: true });
+  if (!scope.user && (await requireAuthEnabled(ctx))) return null;
+  return scope.profileKey;
+}
 function fmtEur(cents: number, lang: UiLang): string {
   try {
     return new Intl.NumberFormat(LANG_LOCALE[lang], { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -2931,7 +2943,7 @@ async function gatherEvidence(
   ctx: Ctx,
   product: string,
   lang: UiLang,
-  opts?: { forceFresh?: boolean; scannedUrl?: string | null },
+  opts?: { forceFresh?: boolean; scannedUrl?: string | null; profileKey?: string | null },
 ): Promise<{ items: EvidenceItem[]; sources: string[]; providerNote: string | null }> {
   const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
   const cacheKey = `${lang}|${product.trim().toLowerCase()}${scannedUrl ? `|${scannedUrl}` : ""}`;
@@ -3005,7 +3017,7 @@ async function gatherEvidence(
   // calls per search against the daily cap).
   const domainList: string[] = [];
   try {
-    const prof = await profileLocale(ctx);
+    const prof = await profileLocale(ctx, opts?.profileKey ?? "profile_json");
     const local = countryDomains(prof.country);
     if (local) for (const d of local) if (!domainList.includes(d)) domainList.push(d);
   } catch { /* keep default market */ }
@@ -4168,9 +4180,9 @@ async function searchOffers(
   langOpt?: UiLang,
   payMode: "cash" | "installments" = "cash",
   termMonthsPref: number | null = null,
-  opts?: { forceFresh?: boolean; scannedUrl?: string | null },
+  opts?: { forceFresh?: boolean; scannedUrl?: string | null; profileKey?: string | null },
 ): Promise<{ offers: Offer[]; verdict: string; checkedAt: string; sources: string[] }> {
-  const prof = await profileLocale(ctx);
+  const prof = await profileLocale(ctx, opts?.profileKey ?? "profile_json");
   const lang = langOpt ?? prof.lang;
   const T = VERDICT_T[lang];
   // The free Shop catalog search runs in parallel with the web
@@ -4836,6 +4848,7 @@ function parseStockCondition(text: string): { stock: string; condition: string; 
 async function runProtectionCheck(
   ctx: Ctx,
   item: typeof schema.ownedItems.$inferSelect,
+  profileKey: string | null = "profile_json",
 ): Promise<{
   status: string;
   bestPriceCents: number | null;
@@ -4845,8 +4858,8 @@ async function runProtectionCheck(
   claimDraft: string | null;
   checkedAt: string;
 }> {
-  const { lang } = await profileLocale(ctx);
-  const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
+  const { lang } = await profileLocale(ctx, profileKey);
+  const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang, "cash", null, { profileKey });
   // A price drop only counts against a price the user could actually
   // pay: an out-of-stock offer is not a buyable price, and neither is
   // refurbished stock standing in for the new item the user bought —
@@ -5267,7 +5280,7 @@ async function autoPrepareNegotiationPacks(
       if (p.autopilot === false || p.autoNegotiation === false) return;
     }
     if (offers.length === 0) return;
-    const { lang } = await profileLocale(ctx);
+    const { lang } = await profileLocale(ctx, profileKey);
     const db = ctx.db<typeof schema>();
     const existing = await db.select().from(schema.negotiations).where(eq(schema.negotiations.dealRequestId, dealId));
     const haveRetailers = new Set(existing.filter((n) => n.status !== "rejected" && n.status !== "bought").map((n) => n.retailer.trim().toLowerCase()));
@@ -6516,16 +6529,16 @@ async function executeDealSearch(
 ): Promise<{ deal: z.infer<typeof dealRow> }> {
   const scope = await resolveScope(ctx, sessionToken);
   rateLimit("dealSearch", 12, 60_000);
-  const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
-  const payMode = args.paymentMode ?? ((await profilePayMode(ctx)).mode);
+  const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
+  const payMode = args.paymentMode ?? ((await profilePayMode(ctx, scope.profileKey)).mode);
   const { offers, verdict } = await searchOffers(
     ctx,
     args.query,
     args.budgetCents ?? null,
     lang,
     payMode,
-    args.termMonths ?? (await profilePayMode(ctx)).term,
-    { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null },
+    args.termMonths ?? (await profilePayMode(ctx, scope.profileKey)).term,
+    { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null, profileKey: scope.profileKey },
   );
   const db = ctx.db<typeof schema>();
   // Price history: every verified check is recorded so Shop can
@@ -6781,8 +6794,8 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       rateLimit("carSearch", 8, 60_000);
-      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
-      const prof = await profileLocale(ctx);
+      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
+      const prof = await profileLocale(ctx, scope.profileKey);
       const spec: CarSpec = {
         make: args.make,
         model: args.model ?? "",
@@ -6939,7 +6952,7 @@ export const Actions = {
         parsed.budgetCents != null && parsed.budgetCents < best.priceCents
           ? parsed.budgetCents
           : Math.round(best.priceCents * 0.9);
-      const negLang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const negLang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
       const negotiationPrompt = `Write a short, polite negotiation message in ${LANG_NAME[negLang]} from a buyer to ${best.retailer} about "${parsed.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Keep it friendly, specific and under 90 words. Plain text only, no subject line.`;
       const fromProvider = await providerText(ctx, negotiationPrompt);
       const message =
@@ -7230,7 +7243,7 @@ export const Actions = {
           retailer: item.retailer,
         };
       }
-      const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents);
+      const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents, undefined, "cash", null, { profileKey: scope.profileKey });
       // The tracked price is the ONE best offer by the headline rule
       // — never an out-of-stock or unasked-refurbished headline.
       const bestIdx = bestOfferIndex(offers, item.name);
@@ -7248,7 +7261,7 @@ export const Actions = {
       // price that stays low never spams the device on every check.
       if (best && item.targetPriceCents != null && best.priceCents <= item.targetPriceCents
         && (item.currentPriceCents == null || item.currentPriceCents > item.targetPriceCents)) {
-        const { lang } = await profileLocale(ctx);
+        const { lang } = await profileLocale(ctx, scope.profileKey);
         await sendPushToScope(ctx, scope, {
           title: srv(lang, "push.dropTitle", { name: exactProductName(item.name) }),
           body: srv(lang, "push.dropBody", { price: fmtEur(best.priceCents, lang), retailer: best.retailer }),
@@ -7898,7 +7911,7 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       const [manual, owned, subs, wish] = await Promise.all([
         db
           .select()
@@ -8064,9 +8077,9 @@ export const Actions = {
       const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       const item = rows[0];
       if (!item) throw new Error("That product is no longer in your library.");
-      const out = await runProtectionCheck(ctx, item);
+      const out = await runProtectionCheck(ctx, item, scope.profileKey);
       if (out.status === "drop_found" && item.protectionStatus !== "drop_found" && out.bestPriceCents != null) {
-        const { lang } = await profileLocale(ctx);
+        const { lang } = await profileLocale(ctx, scope.profileKey);
         await sendPushToScope(ctx, scope, {
           title: srv(lang, "push.protectTitle", { name: exactProductName(item.name) }),
           body: srv(lang, "push.protectBody", { price: fmtEur(out.bestPriceCents, lang), retailer: out.retailer ?? srv(lang, "rem.aRetailer"), paid: fmtEur(item.pricePaidCents, lang) }),
@@ -8134,8 +8147,8 @@ export const Actions = {
       const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       const item = rows[0];
       if (!item) throw new Error("That product is no longer in your library.");
-      const { lang } = await profileLocale(ctx);
-      const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
+      const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang, "cash", null, { profileKey: scope.profileKey });
       const eligibleNew = offers.filter((o) => o.stock !== "out" && o.condition !== "refurbished" && (o.totalCents || o.priceCents) > 0);
       const newBest = eligibleNew.length > 0 ? Math.min(...eligibleNew.map((o) => o.totalCents || o.priceCents)) : null;
       const basisCents = newBest ?? item.pricePaidCents;
@@ -8379,7 +8392,7 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       // Seller-chat marketplaces only (group buys are exempt: a group
       // negotiates a bulk discount with a shop as one buyer). A haggle
       // pack for a corporate retailer would promise a conversation
@@ -8408,7 +8421,7 @@ export const Actions = {
         }
       }
       if (offers.length === 0) {
-        const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang);
+        const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
         offers = res.offers;
       }
       const totals = offers.map((o) => o.totalCents || o.priceCents);
@@ -8497,7 +8510,7 @@ export const Actions = {
       const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
       const n = rows[0];
       if (!n) throw new Error("That negotiation no longer exists.");
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       const extractSchema = z.object({
         priceEur: z.number().nullable(),
         terms: z.string(),
@@ -8850,7 +8863,7 @@ export const Actions = {
         } catch { /* defaults on */ }
       }
       if (!autopilot) return none;
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       let wishlistChecked = 0;
       let wishlistAtTarget = 0;
       if (autoPriceChecks) {
@@ -8860,7 +8873,7 @@ export const Actions = {
           .slice(0, 2);
         for (const w of stale) {
           try {
-            const { offers } = await searchOffers(ctx, w.name, w.targetPriceCents, lang);
+            const { offers } = await searchOffers(ctx, w.name, w.targetPriceCents, lang, "cash", null, { profileKey: scope.profileKey });
             const bestIdx = bestOfferIndex(offers, w.name);
             const best = bestIdx >= 0 ? offers[bestIdx]! : null;
             await db
@@ -8899,7 +8912,7 @@ export const Actions = {
           .slice(0, 2);
         for (const item of due) {
           try {
-            const out = await runProtectionCheck(ctx, item);
+            const out = await runProtectionCheck(ctx, item, scope.profileKey);
             protectionChecked += 1;
             if (out.status === "drop_found") {
               dropsFound += 1;
@@ -9284,7 +9297,7 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description:
       "Understands one chat message to Owlget and returns a structured intent (deal search, wishlist add, negotiation, a question about the user's saved data, or a plain reply) so the client can run the real action.",
-    request: z.object({
+    request: z.object({ sessionToken: optSessionToken,
       language: z.string().trim().max(10).optional(),
       message: z.string().trim().min(1).max(1000),
       history: z
@@ -9346,7 +9359,7 @@ export const Actions = {
       // Connected brain first (Gemini, then Groq); built-in inference
       // is the fallback so chat works with no keys at all. Only the
       // conversation text is sent — no profile or payment data.
-      const uiLang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const uiLang = args.language ? normLang(args.language) : (await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken))).lang;
       const langPrompt = `${chatPrompt}\n\nUser's selected language: ${LANG_NAME[uiLang]} (${LANG_LOCALE[uiLang]}). Write "reply" in that language.`;
       let out: z.infer<typeof schemaOut> | null = null;
       try {
@@ -9878,7 +9891,7 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.contracts).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible)));
       const c = rows[0]; if (!c) throw new Error("Contract not found.");
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       const prompt = `Write a short, polite renegotiation message in ${LANG_NAME[lang]} from a customer to ${c.provider ?? "my provider"} about my "${c.name}" contract${c.monthlyCents != null ? ` (currently €${(c.monthlyCents / 100).toFixed(2)}/month)` : ""}${c.renewalDate ? `, renewing on ${c.renewalDate}` : ""}. Ask for a better monthly price or improved terms as a loyal customer, mention I am comparing alternatives, and ask what they can offer before the renewal. Firm but friendly, under 90 words, plain text only.`;
       const msg = await draftNegotiationMessage(ctx, prompt);
       if (!msg) throw new Error("Could not draft a message right now — try again in a moment.");
@@ -10062,10 +10075,10 @@ export const Actions = {
   suggestThreadCounter: defineAction({
     privileged: [privileged.readEnv],
     description: "Owlget AI assistant for a negotiation thread: given the product, the other side's last price and the best verified market price, suggests the next counter and a ready message. Suggestion only — nothing is sent.",
-    request: z.object({ productName: z.string().trim().min(1).max(200), theirPriceCents: z.number().int().positive().max(100_000_000), bestVerifiedCents: z.number().int().positive().max(100_000_000).optional() }),
+    request: z.object({ sessionToken: optSessionToken, productName: z.string().trim().min(1).max(200), theirPriceCents: z.number().int().positive().max(100_000_000), bestVerifiedCents: z.number().int().positive().max(100_000_000).optional() }),
     response: z.object({ suggestedCents: z.number(), message: z.string(), leverageCents: z.number().nullable() }),
     async handler(ctx, args) {
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       const anchor = args.bestVerifiedCents ?? args.theirPriceCents;
       const suggested = Math.max(100, Math.min(args.theirPriceCents - 100, Math.round((args.theirPriceCents + Math.min(anchor, args.theirPriceCents)) / 2)));
       const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
@@ -10545,7 +10558,7 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, retailer: z.enum(["ebay", "amazon", "awin"]) }),
     response: z.object({ ok: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
-      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const ownerScope = await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       const finish = async (ok: boolean, message: string) => {
         await setSettingValue(ctx, `retailer_test_${args.retailer}`, JSON.stringify({ ok, message, at: new Date().toISOString() }));
         ctx.invalidateQueries();
@@ -10560,7 +10573,7 @@ export const Actions = {
           if (tok.error === "network") return finish(false, "Could not reach eBay — check the connection and try again.");
           return finish(false, "Add your eBay developer app credentials first.");
         }
-        const prof = await profileLocale(ctx);
+        const prof = await profileLocale(ctx, ownerScope.profileKey);
         const r = await ebayBrowseSearchRaw(ctx, "headphones", prof.country);
         if ("error" in r) {
           if (r.error === "http") return finish(false, `eBay accepted the app but the Browse search failed (HTTP ${r.status ?? "?"}). Your keyset may not have Buy API access yet — check it in the eBay developer portal.`);
@@ -10598,7 +10611,7 @@ export const Actions = {
       const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.negotiationId), inArray(schema.negotiations.userId, scope.visible)));
       const neg = rows[0];
       if (!neg) throw new Error("Negotiation not found.");
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       // eBay is the only connected channel; its public APIs do not let
       // third-party apps send buyer-to-seller order messages (member
       // messaging is partner-restricted), so even a connected eBay
@@ -10922,7 +10935,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       rateLimit("onePromptAgent", 6, 60_000);
-      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken))).lang;
       // ---- Understand: connected brain (Gemini → Groq) first,
       // built-in inference next, deterministic extraction last —
       // the same chain the chat uses, so the agent works with or
@@ -11066,7 +11079,7 @@ export const Actions = {
       const quantity = args.quantity ?? 1;
       const totalCents = quantityTotalCents(o.priceCents, o.deliveryCents, quantity);
       const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
-      const prof = await profileLocale(ctx);
+      const prof = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       // 1) A real agent checkout: the pick's own catalog variant,
       // or the same product page resolved through the catalog.
       let variantId = o.shopVariantId ?? null;
@@ -11449,9 +11462,9 @@ export const Actions = {
     }),
     response: z.object({ ok: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
-      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const ownerScope = await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       const key = await getAiKey(ctx, args.provider);
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, ownerScope.profileKey);
       const finish = async (ok: boolean, message: string) => {
         await setSettingValue(
           ctx,
@@ -11865,7 +11878,7 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description:
       "Transcribes a short voice recording with Groq Whisper Large v3 Turbo when a Groq key is connected. Returns no text (so the client uses browser speech recognition) when no key is connected or Groq errors.",
-    request: z.object({
+    request: z.object({ sessionToken: optSessionToken,
       dataBase64: z.string().min(10).max(14_000_000),
       mimeType: z.string().trim().max(60),
       durationSeconds: z.number().min(0).max(600).optional(),
@@ -11877,7 +11890,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       rateLimit("transcribe", 20, 60_000);
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       const key = await getAiKey(ctx, "groq");
       if (!key) {
         return {
@@ -11932,7 +11945,7 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description:
       "Reads a receipt or product photo with Gemini vision and extracts product-passport fields (name, retailer, dates, price, serial) for the user to review before saving to the Library. Needs a Gemini key; never saves anything by itself.",
-    request: z.object({
+    request: z.object({ sessionToken: optSessionToken,
       dataBase64: z.string().min(10).max(14_000_000),
       mimeType: z.string().trim().max(60),
     }),
@@ -11962,7 +11975,7 @@ export const Actions = {
         summary,
         note,
       });
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       if (args.mimeType !== "image/jpeg" && args.mimeType !== "image/png") {
         return empty(srv(lang, "scan.notPhoto"), null);
       }
@@ -12403,7 +12416,7 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       rateLimit("push-test", 5, 60_000);
-      const { lang } = await profileLocale(ctx);
+      const { lang } = await profileLocale(ctx, scope.profileKey);
       const out = await sendPushToScope(ctx, scope, {
         title: srv(lang, "push.testTitle"),
         body: srv(lang, "push.testBody"),
