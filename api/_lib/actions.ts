@@ -8989,7 +8989,7 @@ export const Actions = {
   resetAllData: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Deletes ALL of the user's Owlget data — deals, wishlist, library, subscriptions, expenses, lists, reminders, budget and profile — so the app starts completely empty.",
+      "Deletes ALL of the user's Owlget data — deals, wishlist, library, subscriptions, expenses, lists, reminders, seller listings, push subscriptions, budget and profile — so the app starts completely empty.",
     request: z.object({ confirm: z.literal(true), sessionToken: optSessionToken }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -9022,6 +9022,9 @@ export const Actions = {
         await db.delete(schema.negotiations).where(eq(schema.negotiations.userId, uid));
         await db.delete(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.userId, uid));
         await db.delete(schema.groupBuys).where(eq(schema.groupBuys.userId, uid));
+        await db.delete(schema.listingChannels).where(eq(schema.listingChannels.userId, uid));
+        await db.delete(schema.listings).where(eq(schema.listings.userId, uid));
+        await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, uid));
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.profileKey));
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.budgetKey));
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.householdKey));
@@ -9051,6 +9054,9 @@ export const Actions = {
       await db.delete(schema.negotiations);
       await db.delete(schema.groupBuyMembers);
       await db.delete(schema.groupBuys);
+      await db.delete(schema.listingChannels);
+      await db.delete(schema.listings);
+      await db.delete(schema.pushSubscriptions);
       await db.delete(schema.settings);
       await db.delete(schema.authSessions);
       await db.delete(schema.users);
@@ -9062,7 +9068,7 @@ export const Actions = {
   exportMyData: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Exports everything Owlget stores about the user as one JSON document (GDPR data portability): profile, deals, wishlist, library, money, lists, loyalty, negotiations and the account's email/name. Never includes password hashes, session tokens, API keys or OAuth secrets.",
+      "Exports everything Owlget stores about the user as one JSON document (GDPR data portability): profile, household, budget, deals, wishlist, library, money, lists, loyalty, negotiations, seller listings and push-subscription metadata (host/device/date only), and the account's email/name. Never includes password hashes, session tokens, API keys, OAuth secrets or push encryption keys.",
     request: z.object({ sessionToken: optSessionToken }),
     response: z.object({ json: z.string() }),
     handler: async (ctx, args): Promise<{ json: string }> => {
@@ -9075,7 +9081,8 @@ export const Actions = {
         deals, wish, owned, subs, exps, lists, listItems, reminders,
         loyalty, giftCards, coupons, priceHistory, plans, contracts,
         goals, gifts, negs, groups, members, threads, threadMsgs,
-        profileRow, accountRows,
+        listings, listingChannels, pushSubs,
+        profileRow, householdRow, budgetRow, accountRows,
       ] = await Promise.all([
         db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)),
         db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible)),
@@ -9098,17 +9105,41 @@ export const Actions = {
         db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.userId, scope.visible)),
         db.select().from(schema.threads).where(inArray(schema.threads.userId, scope.visible)),
         db.select().from(schema.threadMessages).where(inArray(schema.threadMessages.userId, scope.visible)),
+        db.select().from(schema.listings).where(inArray(schema.listings.userId, scope.visible)),
+        db.select().from(schema.listingChannels).where(inArray(schema.listingChannels.userId, scope.visible)),
+        // Push subscriptions export as metadata only: the endpoint's
+        // host, device label and date. The endpoint path itself is a
+        // capability URL and p256dh/auth are encryption keys — none
+        // of those are ever selected, let alone exported.
+        db.select({
+          endpoint: schema.pushSubscriptions.endpoint,
+          userAgent: schema.pushSubscriptions.userAgent,
+          createdAt: schema.pushSubscriptions.createdAt,
+        }).from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.userId, scope.visible)),
         db.select().from(schema.settings).where(eq(schema.settings.key, scope.profileKey)),
+        db.select().from(schema.settings).where(eq(schema.settings.key, scope.householdKey)),
+        db.select().from(schema.settings).where(eq(schema.settings.key, scope.budgetKey)),
         scope.user ? db.select().from(schema.users).where(eq(schema.users.id, scope.user.id)) : db.select().from(schema.users).where(eq(schema.users.id, -1)),
       ]);
       let profile: unknown = null;
       try { profile = profileRow[0]?.value ? JSON.parse(profileRow[0].value) : null; } catch { profile = null; }
+      let household: unknown = null;
+      try { household = householdRow[0]?.value ? JSON.parse(householdRow[0].value) : null; } catch { household = null; }
+      const budgetParsed = budgetRow[0]?.value != null ? Number(budgetRow[0].value) : NaN;
+      const monthlyBudgetCents = Number.isFinite(budgetParsed) ? budgetParsed : null;
+      const pushSubscriptions = pushSubs.map((p) => {
+        let endpointHost: string | null = null;
+        try { endpointHost = new URL(p.endpoint).hostname; } catch { endpointHost = null; }
+        return { endpointHost, userAgent: p.userAgent, createdAt: p.createdAt };
+      });
       const data = {
         exportedAt: new Date().toISOString(),
         app: "Owlget",
         note: "This export contains your Owlget data. API keys, password hashes and session tokens are never exported.",
         account: accountRows.map((u) => ({ email: u.email, name: u.name, provider: u.provider, createdAt: u.createdAt })),
         profile,
+        household,
+        monthlyBudgetCents,
         dealRequests: deals,
         wishlistItems: wish,
         ownedItems: owned,
@@ -9130,6 +9161,9 @@ export const Actions = {
         groupBuyMembers: members,
         threads,
         threadMessages: threadMsgs,
+        listings,
+        listingChannels,
+        pushSubscriptions,
       };
       return { json: JSON.stringify(data, null, 2) };
     },
