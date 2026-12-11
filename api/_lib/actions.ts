@@ -94,6 +94,21 @@ const offerSchema = z.object({
   // the badge, the "Best price" header and the verdict can never
   // contradict each other again.
   isBestPrice: z.boolean().optional(),
+  // --- Car listings (Motors) ---
+  // Set only by runCarSearch, only with values the listing's own page
+  // stated (validated against the page text server-side); anything
+  // the page did not state stays null and renders as "not stated" —
+  // never estimated into the listing itself. priceCents is always
+  // EUR; a listing priced in another currency keeps its original
+  // price text + the conversion rate used in carPriceNote.
+  carKm: z.number().int().nullable().optional(),
+  carYear: z.number().int().nullable().optional(),
+  carFuel: z.string().nullable().optional(),
+  carGearbox: z.string().nullable().optional(),
+  carSellerKind: z.enum(["dealer", "private", "auction"]).nullable().optional(),
+  carTitleStatus: z.enum(["clean", "salvage", "unknown"]).nullable().optional(),
+  carAuction: z.boolean().optional(),
+  carPriceNote: z.string().nullable().optional(),
 });
 type Offer = z.infer<typeof offerSchema>;
 
@@ -685,6 +700,17 @@ const RETAILER_DOMAINS: [string, string][] = [
   ["sharafdg.", "Sharaf DG"], ["carrefour", "Carrefour"], ["extra.", "eXtra"],
   ["jarir.", "Jarir"], ["jumia.", "Jumia"], ["shpock.", "Shpock"],
   ["backmarket.", "Back Market"], ["refurbed.", "refurbed"],
+  // Car marketplaces + auctions worldwide (Motors): the display name
+  // the car search labels its live listings with. Longest fragment
+  // wins, so "autoscout24." beats nothing shorter inside these hosts.
+  ["mobile.de", "mobile.de"], ["autoscout24.", "AutoScout24"],
+  ["copart.", "Copart"], ["iaai.", "IAAI"], ["manheim.", "Manheim"],
+  ["autotrader.", "AutoTrader"], ["cars.com", "Cars.com"], ["cargurus.", "CarGurus"],
+  ["gumtree.", "Gumtree"], ["leboncoin.", "Leboncoin"], ["subito.", "Subito"],
+  ["olx.", "OLX"], ["dubizzle.", "Dubizzle"], ["cars24.", "Cars24"],
+  ["otomoto.", "Otomoto"], ["coches.net", "Coches.net"], ["lacentrale.", "La Centrale"],
+  ["carsales.", "carsales"], ["tutti.", "tutti.ch"], ["dubicars.", "DubiCars"],
+  ["milanuncios.", "Milanuncios"], ["gaspedaal.", "Gaspedaal"],
 ];
 // Marketplaces whose sellers can actually chat and haggle — the
 // only places a negotiation pack or draft may target. Removed:
@@ -692,7 +718,7 @@ const RETAILER_DOMAINS: [string, string][] = [
 // chat), momox and rebuy (fixed buyback quotes, no chat) and
 // Kaufland Marketplace (checkout marketplace, no haggle chat).
 const SELLER_CHAT_MARKETPLACE_RE =
-  /ebay|kleinanzeigen|alibaba|aliexpress|vinted|facebook|depop|wallapop|marktplaats|willhaben|shpock/i;
+  /ebay|kleinanzeigen|alibaba|aliexpress|vinted|facebook|depop|wallapop|marktplaats|willhaben|shpock|leboncoin|gumtree|olx|subito/i;
 
 function retailerFromUrl(url: string | null): string {
   if (!url) return "Online shop";
@@ -1385,6 +1411,11 @@ function rateLimit(bucket: string, max: number, windowMs: number): void {
 // so purged prices never reach it either.
 type PriceBand = { floorCents: number; ceilCents: number };
 const PRICE_BANDS: { re: RegExp; floorCents: number; ceilCents: number }[] = [
+  // Cars first: a car report's query (and a tracked car's wishlist
+  // name) names the make, and real car prices run from a few hundred
+  // euros to well past €100k — the generic €20,000 ceiling would
+  // purge legitimate listings. Deliberately wide, like every band.
+  { re: /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|seat|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|maserati|bentley|rolls-royce|land rover|range rover|jaguar|mini|smart|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chrysler|chevrolet|dodge|ram|cadillac|gmc|rivian|lucid|polestar|mg|byd|nio|xpeng|gebrauchtwagen|used car)\b/i, floorCents: 30000, ceilCents: 50000000 },
   { re: /playstation\s*5|ps5|playstation5/, floorCents: 28000, ceilCents: 130000 },
   { re: /xbox series x/, floorCents: 28000, ceilCents: 120000 },
   { re: /nintendo switch 2/, floorCents: 25000, ceilCents: 90000 },
@@ -1416,7 +1447,12 @@ function sanitizePriceOffers(product: string, offers: Offer[]): { offers: Offer[
   const band = priceBandFor(product);
   let kept = offers.filter((o) => o.priceCents >= band.floorCents && o.priceCents <= band.ceilCents);
   let removed = offers.length - kept.length;
-  if (kept.length >= 3) {
+  // Car reports legitimately span two orders of magnitude (a 2012
+  // runabout and a 2023 example of the same model are both real
+  // listings), so the median-outlier rule — built for one product at
+  // one price — must not purge the cheap end of a car report.
+  const isCarReport = kept.some((o) => o.carYear != null || o.carKm != null || o.carFuel != null);
+  if (!isCarReport && kept.length >= 3) {
     const sorted = [...kept].map((o) => o.priceCents).sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)]!;
     const inBand = kept.filter((o) => o.priceCents >= median * 0.45 && o.priceCents <= median * 2.6);
@@ -3832,6 +3868,18 @@ const ownedRow = z.object({
   trackingUrl: z.string().nullable(),
   deliveryEta: z.string().nullable(),
   returnBy: z.string().nullable(),
+  // Car passport (Motors): VIN, plate, mileage, fuel/gearbox, first
+  // registration, TÜV / insurance / service dates, stored documents.
+  vin: z.string().nullable(),
+  licensePlate: z.string().nullable(),
+  mileageKm: z.number().nullable(),
+  fuelType: z.string().nullable(),
+  gearbox: z.string().nullable(),
+  firstRegistration: z.string().nullable(),
+  tuvUntil: z.string().nullable(),
+  insuranceUntil: z.string().nullable(),
+  serviceUntil: z.string().nullable(),
+  documents: z.array(z.string()),
   createdAt: z.string(),
 });
 
@@ -3892,9 +3940,11 @@ function productFromMessage(message: string): string | null {
   if (t.length < 3) return null;
   return t.slice(0, 200);
 }
+const CAR_INTENT_RE =
+  /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|seat|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|land rover|range rover|jaguar|mini|smart|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chevrolet|dodge|cadillac|polestar|gebrauchtwagen|used car|car|auto)\b/i;
 function fixChatPlan(
   message: string,
-  out: { intent: "deal_search" | "wishlist_add" | "negotiate" | "protect" | "sell" | "data_question" | "general"; product: string | null; budgetEur: number | null; topic: "warranties" | "money" | "reminders" | "owned" | "wishlist" | "savings" | null; reply: string },
+  out: { intent: "deal_search" | "car_search" | "wishlist_add" | "negotiate" | "protect" | "sell" | "data_question" | "general"; product: string | null; budgetEur: number | null; topic: "warranties" | "money" | "reminders" | "owned" | "wishlist" | "savings" | null; reply: string },
 ): typeof out {
   const budget = extractBudgetCents(message);
   if (budget != null && out.budgetEur == null) out = { ...out, budgetEur: budget / 100 };
@@ -3925,6 +3975,13 @@ function fixChatPlan(
     if (out.intent === "general" && dealish && out.product) out = { ...out, intent: "deal_search" };
   }
   if (out.intent === "deal_search" && !out.product && derived) out = { ...out, product: derived };
+  // Cars route to the car search (live marketplace listings with km /
+  // year / fuel / seller), never to the retail product pipeline: a
+  // deal_search whose product or message names a car make — or the
+  // word car/auto itself — is a car_search.
+  if (out.intent === "deal_search" && (CAR_INTENT_RE.test(message) || (out.product && CAR_INTENT_RE.test(out.product)))) {
+    out = { ...out, intent: "car_search" };
+  }
   return out;
 }
 // Retailer-only taps from the homepage logo marquee: the message is
@@ -4546,6 +4603,516 @@ function checkMinSeries(rows: { createdAt: Date; priceCents: number }[]): PriceC
   return [...byCheck.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
+// =====================================================================
+// Cars (Motors) — live listings from car marketplaces + auctions
+// worldwide. Same honesty contract as the product pipeline: a listing
+// is shown ONLY when its own page was actually fetched and its price
+// (and every spec shown) appears in that page's text. Nothing is
+// invented — no price, no km, no year. When nothing verifies, the
+// report is honestly empty. Prices are stored in EUR cents; a listing
+// priced in another currency is converted at the ECB daily reference
+// rate (fetched live, cached, with labelled fallback constants) and
+// the original price + rate ride along in carPriceNote.
+// =====================================================================
+const CAR_MARKETS: Record<string, { domains: string[]; auctions: string[] }> = {
+  DE: { domains: ["mobile.de", "autoscout24.de", "kleinanzeigen.de", "ebay.de"], auctions: ["copart.de"] },
+  AT: { domains: ["autoscout24.at", "willhaben.at", "ebay.at"], auctions: ["copart.com"] },
+  CH: { domains: ["autoscout24.ch", "tutti.ch"], auctions: ["copart.com"] },
+  GB: { domains: ["autotrader.co.uk", "gumtree.com", "ebay.co.uk", "cargurus.co.uk"], auctions: ["copart.co.uk"] },
+  US: { domains: ["cars.com", "cargurus.com", "autotrader.com", "ebay.com"], auctions: ["copart.com", "iaai.com", "manheim.com"] },
+  FR: { domains: ["leboncoin.fr", "autoscout24.fr", "lacentrale.fr"], auctions: ["copart.fr"] },
+  IT: { domains: ["subito.it", "autoscout24.it", "ebay.it"], auctions: ["copart.it"] },
+  ES: { domains: ["coches.net", "autoscout24.es", "milanuncios.com"], auctions: ["copart.es"] },
+  NL: { domains: ["autoscout24.nl", "marktplaats.nl", "gaspedaal.nl"], auctions: ["copart.com"] },
+  PL: { domains: ["otomoto.pl", "olx.pl", "allegro.pl"], auctions: ["copart.pl"] },
+  AE: { domains: ["dubizzle.com", "dubicars.com"], auctions: ["copart.com"] },
+  IN: { domains: ["cars24.com", "olx.in"], auctions: [] },
+  AU: { domains: ["carsales.com.au", "gumtree.com.au", "ebay.com.au"], auctions: ["manheim.com.au", "copart.com.au"] },
+};
+const CAR_AUCTION_HOSTS = /copart\.|iaai\.|manheim\./i;
+// Per-host listing-page shapes. A URL that matches none of these (and
+// fails the generic digit rule) is a search/category shell, never a
+// listing — the car version of the category-page ban.
+const CAR_LISTING_PATTERNS: { host: RegExp; path: RegExp }[] = [
+  { host: /mobile\.de/i, path: /\/fahrzeuge\/details\.html|\/auto-inserat\//i },
+  { host: /autoscout24\./i, path: /\/angebote\/|\/expose\/|\/annunci\/|\/ofertas?\//i },
+  { host: /kleinanzeigen\./i, path: /\/s-anzeige\//i },
+  { host: /ebay\./i, path: /\/itm\//i },
+  { host: /copart\./i, path: /\/lot\//i },
+  { host: /iaai\./i, path: /\/vehicle/i },
+  { host: /autotrader\.co\.uk/i, path: /\/car-details\//i },
+  { host: /autotrader\.com/i, path: /vehicledetails/i },
+  { host: /cars\.com/i, path: /\/vehicledetail\//i },
+  { host: /cargurus\./i, path: /#listing=\d+|\/Cars\/link\//i },
+  { host: /leboncoin\./i, path: /\/ad\//i },
+  { host: /subito\./i, path: /\.htm(\?|$)/i },
+  { host: /olx\./i, path: /\/d\/oferta\/|\/item\/|\.html/i },
+  { host: /otomoto\./i, path: /\/oferta\//i },
+  { host: /lacentrale\./i, path: /\/annonce/i },
+  { host: /carsales\./i, path: /\/cars\/details\//i },
+  { host: /willhaben\./i, path: /\/iad\//i },
+  { host: /gumtree\./i, path: /\/p\//i },
+];
+const CAR_NON_LISTING_URL =
+  /\/lst\/|\/suchergebnisse|\/search(\.html|\/|\?)|\/srp\/|\/shopping\/results|\/annunci-[a-z]+\/|\/voitures\?|\/cars-for-sale\/?($|\?)/i;
+function isCarListingUrl(raw: string): boolean {
+  if (!/^https:\/\//i.test(raw) || /\s/.test(raw)) return false;
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (CAR_NON_LISTING_URL.test(raw)) return false;
+  if (NON_PRODUCT_URL.test(raw) && !/\/itm\//.test(u.pathname)) return false;
+  const host = u.hostname.toLowerCase();
+  for (const p of CAR_LISTING_PATTERNS) {
+    if (p.host.test(host)) return p.path.test(raw);
+  }
+  // Unknown host: a listing page carries a long numeric id in its
+  // path; a search/category shell does not.
+  return /\d{5,}/.test(u.pathname);
+}
+
+// Fallback EUR values per unit, used ONLY when the ECB reference
+// rates cannot be fetched — the conversion note always names the
+// rate actually used, so a fallback never passes as a live rate.
+const FX_FALLBACK: Record<string, number> = { USD: 0.92, GBP: 1.17, CHF: 1.05, PLN: 0.23, AED: 0.25, INR: 0.011, AUD: 0.61 };
+let fxCache: { at: number; rates: Record<string, number>; live: boolean } | null = null;
+async function eurRates(): Promise<{ rates: Record<string, number>; live: boolean }> {
+  if (fxCache && Date.now() - fxCache.at < 6 * 3600 * 1000) return fxCache;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const res = await fetch("https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml", { signal: ctrl.signal });
+      if (res.ok) {
+        const xml = await res.text();
+        const rates: Record<string, number> = { EUR: 1 };
+        for (const m of xml.matchAll(/currency='([A-Z]{3})' rate='([\d.]+)'/g)) {
+          const per = Number(m[2]);
+          if (m[1] && Number.isFinite(per) && per > 0) rates[m[1]] = 1 / per;
+        }
+        if (rates.USD && rates.GBP) {
+          fxCache = { at: Date.now(), rates, live: true };
+          return fxCache;
+        }
+      }
+    } finally { clearTimeout(timer); }
+  } catch { /* fall through to labelled constants */ }
+  fxCache = { at: Date.now(), rates: { EUR: 1, ...FX_FALLBACK }, live: false };
+  return fxCache;
+}
+
+// Prices as printed on car pages, in the page's own currency:
+// € / EUR, $, £, CHF, zł (PLN), AED, ₹ (INR), A$ (AUD).
+function parseCarPrices(text: string): { amount: number; currency: string }[] {
+  const out = new Map<string, { amount: number; currency: string }>();
+  const add = (raw: string, currency: string) => {
+    let t = raw.replace(/\s/g, "");
+    if (t.includes(".") && t.includes(",")) {
+      // Both separators: the LAST one is the decimal separator.
+      // "499,980.00" (US) → 499980 · "1.234,56" (EU) → 1234.56.
+      // Reading the US form the European way turned $499,980 into
+      // $499.98 — a 1000× error on real eBay listings.
+      if (t.lastIndexOf(".") > t.lastIndexOf(",")) t = t.replace(/,/g, "");
+      else t = t.replace(/\./g, "").replace(",", ".");
+    }
+    else if (t.includes(",")) t = /,\d{2}$/.test(t) ? t.replace(",", ".") : t.replace(/,/g, "");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    const n = Number(t);
+    if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`${currency}:${n}`, { amount: n, currency });
+  };
+  for (const c of parseEuroPrices(text)) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
+  // English-formatted euro prices ("€15,790", "15,790 €") use the
+  // comma as the THOUSANDS separator — the German-oriented parser
+  // above reads them as €15.79, so car pages (mobile.de's English
+  // pages print prices this way) need these two patterns first.
+  for (const re of [/(?:€|EUR)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)/g, /(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)\s?(?:€|EUR\b)/g]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (!m[1]) continue;
+      const n = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`EUR:${n}`, { amount: n, currency: "EUR" });
+    }
+  }
+  const pats: { re: RegExp; currency: string }[] = [
+    { re: /\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,7}(?:\.\d{2})?)/g, currency: "USD" },
+    { re: /(?:USD|US)\s?\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{4,7}(?:\.\d{2})?)/g, currency: "USD" },
+    { re: /£\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,7}(?:\.\d{2})?)/g, currency: "GBP" },
+    { re: /CHF\s?(\d{1,3}(?:[.'\s]\d{3})+(?:[.,]\d{2})?|\d{3,7})/g, currency: "CHF" },
+    { re: /(\d{1,3}(?:\s\d{3})+(?:,\d{2})?|\d{3,7})\s?zł/g, currency: "PLN" },
+    { re: /AED\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,7})/g, currency: "AED" },
+    { re: /₹\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,8})/g, currency: "INR" },
+    { re: /A\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,7})/g, currency: "AUD" },
+  ];
+  for (const { re, currency } of pats) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], currency);
+  }
+  return [...out.values()];
+}
+
+const CAR_NONE_T: Record<UiLang, (spec: string, checked: string) => string> = {
+  en: (s, c) => `No verified live listing for ${s} was found after checking ${c}. Nothing was invented — widen the year or budget range, or pick a market and try again.`,
+  de: (s, c) => `Nach Prüfung von ${c} wurde kein geprüftes Live-Inserat für ${s} gefunden. Es wurde nichts erfunden — erweitern Sie Baujahr- oder Budgetbereich oder wählen Sie einen Markt und versuchen Sie es erneut.`,
+  es: (s, c) => `Tras comprobar ${c}, no se encontró ningún anuncio verificado para ${s}. No se inventó nada: amplía el rango de año o presupuesto, o elige un mercado y reinténtalo.`,
+  fr: (s, c) => `Après vérification de ${c}, aucune annonce vérifiée n'a été trouvée pour ${s}. Rien n'a été inventé — élargissez l'année ou le budget, ou choisissez un marché et réessayez.`,
+  it: (s, c) => `Dopo aver controllato ${c}, non è stato trovato alcun annuncio verificato per ${s}. Non è stato inventato nulla: allarga l'intervallo di anno o budget, oppure scegli un mercato e riprova.`,
+  nl: (s, c) => `Na controle van ${c} is er geen geverifieerde advertentie gevonden voor ${s}. Er is niets verzonnen — verruim het jaar- of budgetbereik, of kies een markt en probeer opnieuw.`,
+  pl: (s, c) => `Po sprawdzeniu ${c} nie znaleziono zweryfikowanego ogłoszenia dla: ${s}. Nic nie zostało wymyślone — poszerz zakres lat lub budżetu albo wybierz rynek i spróbuj ponownie.`,
+  tr: (s, c) => `${c} kontrol edildikten sonra ${s} için doğrulanmış bir ilan bulunamadı. Hiçbir şey uydurulmadı — yıl veya bütçe aralığını genişletin ya da bir pazar seçip tekrar deneyin.`,
+};
+const CAR_FLAG_T: Record<UiLang, { tooCheap: (pct: number) => string; salvage: string; thin: string; auction: string }> = {
+  en: { tooCheap: (p) => `Priced ${p}% below the median of the other verified listings — classic scam pattern, verify the seller and never pay in advance`, salvage: "Salvage / accident title — expect repair costs and harder insurance; check the history before bidding", thin: "Listing states almost no details (no mileage or year) — ask the seller before travelling", auction: "Auction lot — the price is a current bid or estimate, buyer fees and transport come on top" },
+  de: { tooCheap: (p) => `${p} % unter dem Median der anderen geprüften Inserate — klassisches Betrugsmuster, Verkäufer prüfen und nie im Voraus zahlen`, salvage: "Unfall-/Salvage-Titel — Reparaturkosten und schwierigere Versicherung einplanen; Historie vor dem Bieten prüfen", thin: "Inserat nennt kaum Details (keine Laufleistung oder kein Baujahr) — vor der Fahrt beim Verkäufer nachfragen", auction: "Auktionslos — der Preis ist ein aktuelles Gebot oder eine Schätzung, Käufergebühren und Transport kommen hinzu" },
+  es: { tooCheap: (p) => `${p}% por debajo de la mediana de los demás anuncios verificados: patrón clásico de estafa, verifica al vendedor y nunca pagues por adelantado`, salvage: "Título salvage / de accidente: prevé costes de reparación y un seguro más difícil; revisa el historial antes de pujar", thin: "El anuncio apenas da detalles (sin kilometraje ni año): pregunta al vendedor antes de desplazarte", auction: "Lote de subasta: el precio es una puja actual o una estimación; se añaden comisiones y transporte" },
+  fr: { tooCheap: (p) => `${p} % sous la médiane des autres annonces vérifiées — schéma d'arnaque classique, vérifiez le vendeur et ne payez jamais d'avance`, salvage: "Titre salvage / accidenté — prévoyez des réparations et une assurance plus difficile ; vérifiez l'historique avant d'enchérir", thin: "Annonce presque sans détails (ni kilométrage ni année) — interrogez le vendeur avant de vous déplacer", auction: "Lot d'enchères — le prix est une enchère actuelle ou une estimation, frais d'acheteur et transport en sus" },
+  it: { tooCheap: (p) => `${p}% sotto la mediana degli altri annunci verificati — classico schema di truffa, verifica il venditore e non pagare mai in anticipo`, salvage: "Titolo salvage / incidentato — prevedi costi di riparazione e un'assicurazione più difficile; controlla la storia prima di offrire", thin: "L'annuncio indica pochissimi dettagli (né chilometraggio né anno) — chiedi al venditore prima di partire", auction: "Lotto d'asta — il prezzo è un'offerta attuale o una stima, commissioni e trasporto esclusi" },
+  nl: { tooCheap: (p) => `${p}% onder de mediaan van de andere geverifieerde advertenties — klassiek oplichtingspatroon, controleer de verkoper en betaal nooit vooruit`, salvage: "Salvage-/schadetitel — reken op reparatiekosten en lastigere verzekering; controleer de historie vóór het bieden", thin: "Advertentie vermeldt bijna geen details (geen kilometerstand of bouwjaar) — vraag de verkoper vóór je vertrekt", auction: "Veilingkavel — de prijs is een huidig bod of schatting, koperskosten en transport komen erbij" },
+  pl: { tooCheap: (p) => `${p}% poniżej mediany pozostałych zweryfikowanych ogłoszeń — klasyczny schemat oszustwa, zweryfikuj sprzedawcę i nigdy nie płać z góry`, salvage: "Tytuł salvage / powypadkowy — licz się z kosztami naprawy i trudniejszym ubezpieczeniem; sprawdź historię przed licytacją", thin: "Ogłoszenie podaje prawie żadnych szczegółów (brak przebiegu i rocznika) — zapytaj sprzedawcę przed wyjazdem", auction: "Partia aukcyjna — cena to aktualna oferta lub szacunek, opłaty kupującego i transport doliczane są osobno" },
+  tr: { tooCheap: (p) => `Diğer doğrulanmış ilanların medyanının %${p} altında — klasik dolandırıcılık örüntüsü, satıcıyı doğrulayın ve asla önceden ödeme yapmayın`, salvage: "Salvage / hasarlı unvan — onarım maliyetleri ve daha zor sigorta bekleyin; teklif vermeden önce geçmişi kontrol edin", thin: "İlan neredeyse hiç ayrıntı vermiyor (kilometre veya yıl yok) — yola çıkmadan önce satıcıya sorun", auction: "Açık artırma lotu — fiyat güncel bir teklif veya tahmindir, alıcı ücretleri ve nakliye eklenir" },
+};
+
+type CarSpec = {
+  make: string; model: string; yearFrom: number | null; yearTo: number | null;
+  fuel: string | null; gearbox: string | null; maxKm: number | null;
+  budgetCents: number | null; location: string | null; market: string; includeAuctions: boolean;
+};
+function carSpecLabel(s: CarSpec): string {
+  const parts = [`${s.make} ${s.model}`.trim()];
+  if (s.yearFrom || s.yearTo) parts.push(`${s.yearFrom ?? "…"}–${s.yearTo ?? "…"}`);
+  if (s.fuel) parts.push(s.fuel);
+  if (s.gearbox) parts.push(s.gearbox);
+  if (s.maxKm) parts.push(`≤ ${s.maxKm.toLocaleString("de-DE")} km`);
+  if (s.location) parts.push(s.location);
+  return parts.join(" · ");
+}
+
+const carExtractionSchema = z.object({
+  listings: z.array(z.object({
+    title: z.string(),
+    price: z.number(),
+    currency: z.string(),
+    km: z.number().int().nullable(),
+    year: z.number().int().nullable(),
+    fuel: z.string().nullable(),
+    gearbox: z.string().nullable(),
+    location: z.string().nullable(),
+    sellerName: z.string().nullable(),
+    sellerKind: z.enum(["dealer", "private", "auction"]).nullable(),
+    titleStatus: z.enum(["clean", "salvage", "unknown"]),
+    url: z.string(),
+  })).max(16),
+  verdict: z.string(),
+});
+
+async function searchCars(
+  ctx: Ctx,
+  spec: CarSpec,
+  lang: UiLang,
+): Promise<{ offers: Offer[]; verdict: string; checkedNames: string }> {
+  const market = CAR_MARKETS[spec.market] ?? CAR_MARKETS.DE!;
+  const specLabel = carSpecLabel(spec);
+  const tavilyKey = await getAiKey(ctx, "tavily");
+  const usage = await getAiUsage(ctx);
+  const keyedBudgetLeft = usage.searches < AI_LIMITS.searches && usage.daySearches < AI_DAILY_CAPS.searches;
+  const callKey = keyedBudgetLeft ? tavilyKey : null;
+
+  const queryBits = [spec.make, spec.model, spec.yearFrom ? `ab ${spec.yearFrom}` : "", spec.fuel ?? "", spec.gearbox ?? "", spec.location ?? ""].filter(Boolean).join(" ");
+  const byUrl = new Map<string, EvidenceItem>();
+  const add = (items: EvidenceItem[]) => {
+    for (const it of items) {
+      if (!it.url || !isCarListingUrl(it.url)) continue;
+      const prev = byUrl.get(it.url);
+      if (!prev || it.text.length > prev.text.length) {
+        const placeholder = /^(product page|result)$/i.test(it.title.trim());
+        byUrl.set(it.url, { ...(placeholder && prev ? { ...it, title: prev.title } : it), imageUrl: !isJunkProductImage(it.imageUrl) ? it.imageUrl : prev?.imageUrl ?? null });
+      }
+    }
+  };
+  const domains = [...market.domains, ...(spec.includeAuctions ? market.auctions : [])];
+  try {
+    add(await tavilySearchOnce(ctx, callKey, `${queryBits} kaufen Preis`, 10, domains));
+  } catch { /* web search fallback below */ }
+  if (byUrl.size < 4) {
+    try {
+      add(await tavilySearchOnce(ctx, callKey, `${queryBits} buy price`, 8, domains));
+    } catch { /* web search fallback below */ }
+  }
+  if (byUrl.size < 4) {
+    for (const d of domains.slice(0, 4)) {
+      try {
+        const res = await ctx.tool.web_search(`${queryBits} site:${d}`, { count: 6 } as never);
+        const results = res.content.results ?? [];
+        add(results.map((r) => ({ title: r.title, source: r.source ?? retailerFromUrl(r.url ?? null), url: r.url ?? null, text: r.snippet ?? "" })));
+      } catch { /* built-in search unavailable */ }
+      if (byUrl.size >= 8) break;
+    }
+  }
+  // Extract the most promising listing pages (max two per
+  // marketplace, up to six) — the specs and the real price usually
+  // only exist in the page body, not the search snippet.
+  {
+    const perHost = new Map<string, number>();
+    const candidates: string[] = [];
+    for (const it of byUrl.values()) {
+      if (candidates.length >= 6) break;
+      let host = "";
+      try { host = new URL(it.url!).hostname; } catch { continue; }
+      const n = perHost.get(host) ?? 0;
+      if (n >= 2) continue;
+      perHost.set(host, n + 1);
+      candidates.push(it.url!);
+    }
+    if (candidates.length > 0) {
+      try { add(await tavilyExtract(ctx, callKey, candidates)); } catch { /* snippets only */ }
+    }
+  }
+  const evidenceItems = [...byUrl.values()].slice(0, 14);
+  // Availability probe for eBay listings: the plain page extract
+  // strips the "This listing ended" banner as boilerplate (a dead
+  // $499,980 classic sailed through as a live offer), so ask the
+  // extractor for the availability-relevant chunks explicitly and
+  // append them — the ended checks below then see the marker.
+  {
+    const ebayUrls = evidenceItems.filter((it) => /ebay\./i.test(it.url ?? "")).map((it) => it.url!).slice(0, 6);
+    if (ebayUrls.length > 0) {
+      try {
+        const data = await tavilyPost(ctx, callKey, "/extract", { urls: ebayUrls, extract_depth: "advanced", format: "text", query: "This listing ended — Buy It Now, time left, availability" });
+        const results = (data.results as { url?: string; raw_content?: string }[] | undefined) ?? [];
+        for (const r of results) {
+          const item = evidenceItems.find((it) => it.url === r.url);
+          if (item && r.raw_content) item.text = `${item.text}\n${r.raw_content.slice(0, 3000)}`;
+        }
+      } catch { /* probe is best-effort */ }
+    }
+  }
+  const checkedNames = [...new Set(evidenceItems.map((it) => retailerFromUrl(it.url)))].join(", ");
+  if (evidenceItems.length === 0) {
+    return { offers: [], verdict: CAR_NONE_T[lang](specLabel, domains.map((d) => d.replace(/^www\./, "")).join(", ")), checkedNames };
+  }
+  const allowedUrls = new Set(evidenceItems.map((it) => it.url!));
+  const evidence = evidenceItems
+    .map((r, i) => `[${i + 1}] ${r.title}\nSource: ${r.source}\nURL: ${r.url}\n${r.text.slice(0, 1100)}`)
+    .join("\n\n")
+    .slice(0, 15000);
+  const budgetLine = spec.budgetCents != null ? `The buyer's maximum budget is €${(spec.budgetCents / 100).toFixed(0)}.` : "The buyer has not set a budget.";
+  const extractionPrompt = `You are Owlget's car researcher. Below are live listing pages from car marketplaces for: "${specLabel}". ${budgetLine}\n\nExtract every concrete car listing: the exact title as the page names it, the price AS PRINTED with its currency code (EUR, USD, GBP, CHF, PLN, AED, INR, AUD), mileage in km (if the page states miles, convert: 1 mile = 1.609 km and round), first-registration year, fuel, gearbox, location, seller name if the page names one, sellerKind (dealer / private / auction), and titleStatus: "salvage" ONLY when the page itself says salvage, rebuilt, accident-damaged or total loss — otherwise "unknown" (never guess "clean"). Give the listing's own URL exactly as shown. NEVER invent or estimate any value: if a field is not stated on the page, return null for it. Ignore prices that are not the car's own price (shipping, deposits, financing examples, parts, other cars in "similar items"). On auction pages use the Buy It Now price when printed, otherwise the current bid. Then write a short verdict (2-3 sentences) in ${LANG_NAME[lang]} about ONLY the listings you extracted: the cheapest one, how the prices spread, and any caution (auction fees, salvage, a suspiciously cheap listing). If no page contains a concrete price, return an empty listings list and say so in the verdict.`;
+  let extracted: z.infer<typeof carExtractionSchema> | null = null;
+  try {
+    const fromProvider = await providerJson(
+      ctx,
+      `${extractionPrompt}\n\nRespond with JSON only, in exactly this shape: {"listings":[{"title":"...","price":12345,"currency":"EUR","km":50000 or null,"year":2021 or null,"fuel":"..." or null,"gearbox":"..." or null,"location":"..." or null,"sellerName":"..." or null,"sellerKind":"dealer"|"private"|"auction" or null,"titleStatus":"salvage"|"unknown","url":"..."}],"verdict":"..."}\n\nLISTING PAGES:\n${evidence}`,
+    );
+    const checkedProvider = carExtractionSchema.safeParse(fromProvider);
+    if (checkedProvider.success) extracted = checkedProvider.data;
+  } catch { /* deterministic evidence stays unused rather than faked */ }
+  if (!extracted) {
+    try {
+      extracted = await ctx.inference.complete(`${extractionPrompt}\n\nLISTING PAGES:\n${evidence}`, { schema: carExtractionSchema, timeout_secs: 60 });
+    } catch { extracted = null; }
+  }
+  const { rates, live: fxLive } = await eurRates();
+  const evidenceByUrl = new Map(evidenceItems.map((it) => [it.url!, it]));
+  const makeAliases = [spec.make.toLowerCase(), ...(spec.make.toLowerCase() === "vw" ? ["volkswagen"] : []), ...(spec.make.toLowerCase() === "volkswagen" ? ["vw"] : [])];
+  const offers: Offer[] = [];
+  const seen = new Set<string>();
+  for (const l of extracted?.listings ?? []) {
+    if (!l.url || !allowedUrls.has(l.url) || !isCarListingUrl(l.url)) continue;
+    if (seen.has(l.url)) continue;
+    const ev = evidenceByUrl.get(l.url);
+    if (!ev) continue;
+    // An ended / sold-out listing is not a live offer (eBay prints
+    // "This listing ended on …" and JSON-LD OutOfStock on the page;
+    // its extract head also carries a bare "Ended" marker).
+    if (/this listing (has|was )?ended|listing (has )?ended|ended by the seller|has ended|outofstock|no longer available|bereits verkauft/i.test(ev.text)) continue;
+    if (/ebay\./i.test(l.url) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
+    const title = (l.title ?? "").replace(/\s+/g, " ").trim();
+    if (isJunkScrapeTitle(title)) continue;
+    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
+    // The price must be printed on that very page, in that currency.
+    const currency = (l.currency || "EUR").toUpperCase();
+    const pagePrices = parseCarPrices(`${ev.title}\n${ev.text}`).filter((p) => p.currency === currency);
+    const printed = pagePrices.find((p) => Math.abs(p.amount - l.price) <= Math.max(150, l.price * 0.02));
+    if (!printed) continue;
+    // Auction/marketplace pages print many prices (bids, deposits,
+    // financing examples, other cars): a tiny "price" on a page whose
+    // headline car costs far more is a stray figure, not the car's
+    // price — drop the offer rather than show a wrong price.
+    if (printed.amount < 2000 && pagePrices.some((p) => p.amount >= 15000)) continue;
+    const rate = rates[currency] ?? null;
+    if (rate == null) continue;
+    const priceCents = Math.round(printed.amount * rate * 100);
+    if (priceCents < 30000 || priceCents > 50000000) continue;
+    const textDigits = `${ev.title}\n${ev.text}`;
+    // Specs survive only when the page itself states them.
+    let km = l.km != null && l.km > 0 && l.km < 2_000_000 ? l.km : null;
+    if (km != null) {
+      const kmRe = new RegExp(String(km).replace(/\B(?=(\d{3})+(?!\d))/g, "[.,\\s]?"));
+      if (!kmRe.test(textDigits)) km = null;
+    }
+    let year = l.year != null && l.year >= 1960 && l.year <= new Date().getFullYear() + 1 ? l.year : null;
+    if (year != null && !textDigits.includes(String(year))) year = null;
+    if (year == null) {
+      // The listing's own title usually carries the year ("1967 Ford
+      // Mustang Fastback") — that is the page stating it, not a guess.
+      const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
+      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    }
+    const fuel = l.fuel && textDigits.toLowerCase().includes(l.fuel.toLowerCase().split(/[\s/]/)[0]!) ? l.fuel.slice(0, 30) : null;
+    const gearbox = l.gearbox && textDigits.toLowerCase().includes(l.gearbox.toLowerCase().split(/[\s/]/)[0]!) ? l.gearbox.slice(0, 30) : null;
+    const location = l.location && textDigits.toLowerCase().includes(l.location.toLowerCase().split(/[\s,]/)[0]!) ? l.location.slice(0, 80) : null;
+    const sellerName = l.sellerName && textDigits.toLowerCase().includes(l.sellerName.toLowerCase().split(/\s/)[0]!) ? l.sellerName.slice(0, 120) : null;
+    let host = "";
+    try { host = new URL(l.url).hostname.toLowerCase(); } catch { host = ""; }
+    const isAuction = CAR_AUCTION_HOSTS.test(host);
+    let titleStatus: "clean" | "salvage" | "unknown" = "unknown";
+    if (/salvage|rebuilt title|unfallfahrzeug|accident damage|total loss|wrecked|flood damage/i.test(textDigits)) titleStatus = "salvage";
+    else if (l.titleStatus === "salvage") titleStatus = "unknown"; // model claimed it, page doesn't prove it
+    const carPriceNote = currency !== "EUR"
+      ? `Listed at ${currency} ${printed.amount.toLocaleString("en-US")} · ≈ converted at ${currency} 1 = €${rate.toFixed(3)}${fxLive ? " (ECB reference rate)" : " (approximate rate — check the live rate)"}`
+      : null;
+    seen.add(l.url);
+    offers.push({
+      retailer: retailerFromUrl(l.url),
+      priceCents,
+      url: l.url,
+      urlKind: "product",
+      note: [carPriceNote, VERDICT_T[lang].checkedAt(fmtTime(new Date(), lang))].filter(Boolean).join(" · "),
+      totalCents: priceCents,
+      deliveryCents: null,
+      score: 0,
+      sellerType: isAuction ? "auction" : l.sellerKind === "dealer" ? "dealer" : "private",
+      title,
+      imageUrl: !isJunkProductImage(ev.imageUrl) ? ev.imageUrl ?? null : null,
+      sellerName,
+      sellerLocation: location,
+      carKm: km,
+      carYear: year,
+      carFuel: fuel,
+      carGearbox: gearbox,
+      carSellerKind: isAuction ? "auction" : l.sellerKind ?? null,
+      carTitleStatus: titleStatus,
+      carAuction: isAuction || undefined,
+      carPriceNote,
+    });
+  }
+  // Deterministic pass: any fetched listing page the model pass did
+  // not cover still becomes an offer when its own title names the
+  // make and its own text prints a price — specs parsed only from
+  // explicit patterns on that page, never guessed.
+  for (const ev of evidenceItems) {
+    if (seen.has(ev.url!)) continue;
+    if (/this listing (has|was )?ended|listing (has )?ended|ended by the seller|has ended|outofstock|no longer available|bereits verkauft/i.test(ev.text)) continue;
+    if (/ebay\./i.test(ev.url!) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
+    const title = ev.title.replace(/\s+/g, " ").replace(/\s*\|\s*[^|]{2,40}$/, "").trim();
+    if (isJunkScrapeTitle(title)) continue;
+    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
+    const text = `${ev.title}\n${ev.text}`;
+    const rawPrices = parseCarPrices(text);
+    if (rawPrices.length === 0) continue;
+    const converted = rawPrices
+      .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
+      .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
+    if (converted.length === 0) continue;
+    const titlePrices = parseCarPrices(ev.title).map((p) => `${p.currency}:${p.amount}`);
+    // The listing's own price sits at the TOP of its page; part,
+    // finance and similar-item prices sit deep inside. Prefer a price
+    // printed in the title, then the largest price in the page head,
+    // then the median — and never a tiny price on a page that also
+    // prints a real car price (the same guard as the model pass).
+    const headPrices = parseCarPrices(text.slice(0, 2000))
+      .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
+      .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
+    const pick =
+      converted.find((p) => titlePrices.includes(`${p.currency}:${p.amount}`)) ??
+      (headPrices.length > 0 ? headPrices.sort((a, b) => b.cents - a.cents)[0]! : undefined) ??
+      converted.sort((a, b) => a.cents - b.cents)[Math.floor(converted.length / 2)]!;
+    if (pick.amount < 2000 && converted.some((p) => p.currency === pick.currency && p.amount >= 15000)) continue;
+    let km: number | null = null;
+    const kmM = /(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})\s?km\b/i.exec(text) ?? /(\d{1,3}(?:,\d{3})+|\d{4,7})\s?(?:miles|mi)\b/i.exec(text);
+    if (kmM?.[1]) {
+      const rawKm = Number(kmM[1].replace(/[.,\s]/g, ""));
+      const asKm = /km\b/i.test(kmM[0]) ? rawKm : Math.round(rawKm * 1.609);
+      if (asKm > 0 && asKm < 2_000_000) km = asKm;
+    }
+    let year: number | null = null;
+    const yrM = /(?:first registration|erstzulassung|registration|baujahr|model year)[^0-9]{0,40}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(text);
+    if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    if (year == null) {
+      const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
+      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    }
+    const fuelHit = /(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text)?.[1] ?? null;
+    const gearHit = /(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)/i.exec(text)?.[1] ?? null;
+    const locHit = /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+for\s/i.exec(title)?.[1] ?? null;
+    let host = "";
+    try { host = new URL(ev.url!).hostname.toLowerCase(); } catch { host = ""; }
+    const isAuction = CAR_AUCTION_HOSTS.test(host);
+    const sellerKind: "dealer" | "private" | "auction" | null = isAuction ? "auction" : /GmbH|Autohaus|Händler|dealer|e\.K\./i.test(text) ? "dealer" : null;
+    const carPriceNote = pick.currency !== "EUR"
+      ? `Listed at ${pick.currency} ${pick.amount.toLocaleString("en-US")} · ≈ converted at ${pick.currency} 1 = €${rates[pick.currency]!.toFixed(3)}${fxLive ? " (ECB reference rate)" : " (approximate rate — check the live rate)"}`
+      : null;
+    seen.add(ev.url!);
+    offers.push({
+      retailer: retailerFromUrl(ev.url),
+      priceCents: pick.cents,
+      url: ev.url,
+      urlKind: "product",
+      note: [carPriceNote, VERDICT_T[lang].checkedAt(fmtTime(new Date(), lang))].filter(Boolean).join(" · "),
+      totalCents: pick.cents,
+      deliveryCents: null,
+      score: 0,
+      sellerType: isAuction ? "auction" : sellerKind === "dealer" ? "dealer" : "private",
+      title,
+      imageUrl: !isJunkProductImage(ev.imageUrl) ? ev.imageUrl ?? null : null,
+      sellerName: null,
+      sellerLocation: locHit,
+      carKm: km,
+      carYear: year,
+      carFuel: fuelHit,
+      carGearbox: gearHit,
+      carSellerKind: sellerKind,
+      carTitleStatus: /salvage|rebuilt title|unfallfahrzeug|accident damage|total loss|wrecked|flood damage/i.test(text) ? "salvage" : "unknown",
+      carAuction: isAuction || undefined,
+      carPriceNote,
+    });
+  }
+  // Scam / risk flags from the report's own verified numbers only.
+  if (offers.length > 0) {
+    const sortedPrices = offers.map((o) => o.priceCents).sort((a, b) => a - b);
+    // Trimmed median: one extreme outlier (a €460k show car among
+    // €15–35k classics) must not drag the "suspiciously cheap"
+    // baseline so high that ordinary listings get flagged.
+    const trim = sortedPrices.length >= 8 ? Math.floor(sortedPrices.length * 0.15) : 0;
+    const trimmed = sortedPrices.slice(trim, sortedPrices.length - trim);
+    const median = trimmed[Math.floor(trimmed.length / 2)]!;
+    for (const o of offers) {
+      const reasons: string[] = [];
+      let score = 100;
+      if (offers.length >= 3 && o.priceCents < median * 0.6) {
+        reasons.push(CAR_FLAG_T[lang].tooCheap(Math.round((1 - o.priceCents / median) * 100)));
+        score -= 50;
+      }
+      if (o.carTitleStatus === "salvage") { reasons.push(CAR_FLAG_T[lang].salvage); score -= 30; }
+      if (o.carKm == null && o.carYear == null) { reasons.push(CAR_FLAG_T[lang].thin); score -= 15; }
+      if (o.carAuction) reasons.push(CAR_FLAG_T[lang].auction);
+      o.trustScore = Math.max(5, Math.min(100, score));
+      o.trustLabel = score < 45 ? "avoid" : score < 75 ? "check" : "good";
+      o.trustReasons = reasons;
+      o.isRisky = score < 45;
+    }
+  }
+  offers.sort((a, b) => a.priceCents - b.priceCents);
+  // The model's verdict narrates every listing it extracted — when
+  // validation dropped some of them, that narration would describe
+  // cars the report does not contain, so fall back to the factual
+  // found-line built from the surviving offers only.
+  const nothingDropped = (extracted?.listings?.length ?? 0) === offers.length;
+  const modelVerdict = (extracted?.verdict ?? "").trim();
+  const verdict = offers.length > 0
+    ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, offers.length, fmtEur(offers[0]!.priceCents, lang), offers[0]!.retailer))
+    : CAR_NONE_T[lang](specLabel, checkedNames || domains.join(", "));
+  return { offers: offers.slice(0, 12), verdict, checkedNames };
+}
+
 export const Actions = {
   // ---------- Dashboard ----------
   getDashboard: defineAction({
@@ -4782,6 +5349,108 @@ export const Actions = {
       const row = inserted[0];
       if (!row) throw new Error("Deal search could not be saved.");
       await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
+      ctx.invalidateQueries();
+      return { deal: toDeal(row) };
+    },
+  }),
+
+  runCarSearch: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Searches live car listings (mobile.de, AutoScout24, Kleinanzeigen, eBay Motors and, per market, AutoTrader, Cars.com, CarGurus, Leboncoin, Subito, OLX, Dubizzle, Cars24 plus Copart/IAAI/Manheim auctions): only listings whose own page was fetched and whose price and specs appear on that page are returned, saved as a Motors deal report. purpose \"value\" returns the same live evidence without saving (sell/trade-in valuation).",
+    request: z.object({ sessionToken: optSessionToken,
+      make: z.string().trim().min(1).max(60),
+      model: z.string().trim().max(80).default(""),
+      yearFrom: z.number().int().min(1960).max(2030).optional(),
+      yearTo: z.number().int().min(1960).max(2030).optional(),
+      fuel: z.string().trim().max(30).optional(),
+      gearbox: z.string().trim().max(30).optional(),
+      maxKm: z.number().int().positive().max(2_000_000).optional(),
+      budgetCents: z.number().int().positive().max(100_000_000).optional(),
+      location: z.string().trim().max(80).optional(),
+      market: z.string().trim().max(4).optional(),
+      includeAuctions: z.boolean().optional(),
+      purpose: z.enum(["buy", "value"]).optional(),
+      language: z.string().trim().max(10).optional(),
+    }),
+    response: z.object({ deal: dealRow }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      rateLimit("carSearch", 8, 60_000);
+      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      const prof = await profileLocale(ctx);
+      const spec: CarSpec = {
+        make: args.make,
+        model: args.model ?? "",
+        yearFrom: args.yearFrom ?? null,
+        yearTo: args.yearTo ?? null,
+        fuel: args.fuel ?? null,
+        gearbox: args.gearbox ?? null,
+        maxKm: args.maxKm ?? null,
+        budgetCents: args.budgetCents ?? null,
+        location: args.location ?? null,
+        market: (args.market ?? prof.country ?? "DE").toUpperCase(),
+        includeAuctions: args.includeAuctions ?? false,
+      };
+      if (!CAR_MARKETS[spec.market]) spec.market = "DE";
+      const { offers, verdict } = await searchCars(ctx, spec, lang);
+      const label = carSpecLabel(spec);
+      const query = spec.includeAuctions ? `${label} · auctions` : label;
+      if ((args.purpose ?? "buy") === "value" || offers.length === 0) {
+        // Valuation evidence and empty results are never saved as
+        // reports: the caller gets the live listings (or the honest
+        // empty verdict) as a transient report.
+        return {
+          deal: {
+            id: -1,
+            query,
+            inputUrl: null,
+            budgetCents: args.budgetCents ?? null,
+            status: "report",
+            offers,
+            verdict,
+            negotiationDraft: null,
+            bestPriceCents: bestPriceOfOffers(offers, query),
+            createdAt: new Date().toISOString(),
+          },
+        };
+      }
+      const db = ctx.db<typeof schema>();
+      try {
+        const key = query.trim().toLowerCase().replace(/\s+/g, " ");
+        for (const o of offers.slice(0, 8)) {
+          await db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: query, retailer: o.retailer, priceCents: o.priceCents });
+        }
+      } catch { /* history is best-effort */ }
+      const normQ = query.trim().toLowerCase().replace(/\s+/g, " ");
+      const existing = (await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)).orderBy(desc(schema.dealRequests.id)).limit(40))
+        .find((d) => d.query.trim().toLowerCase().replace(/\s+/g, " ") === normQ && (d.budgetCents ?? null) === (args.budgetCents ?? null) && d.status !== "bought");
+      if (existing) {
+        await db.update(schema.dealRequests).set({
+          offersJson: JSON.stringify(offers),
+          verdict,
+          bestPriceCents: bestPriceOfOffers(offers, query),
+          status: existing.status === "dismissed" ? "report" : existing.status,
+        }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+        const rows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+        const row = rows[0];
+        if (!row) throw new Error("Car search could not be saved.");
+        ctx.invalidateQueries();
+        return { deal: toDeal(row) };
+      }
+      const inserted = await db
+        .insert(schema.dealRequests).values({ userId: scope.writeId,
+          query,
+          budgetCents: args.budgetCents ?? null,
+          status: "report",
+          offersJson: JSON.stringify(offers),
+          verdict,
+          negotiationDraft: null,
+          bestPriceCents: bestPriceOfOffers(offers, query),
+        })
+        .returning();
+      const row = inserted[0];
+      if (!row) throw new Error("Car search could not be saved.");
       ctx.invalidateQueries();
       return { deal: toDeal(row) };
     },
@@ -5212,6 +5881,16 @@ export const Actions = {
           trackingUrl: r.trackingUrl,
           deliveryEta: r.deliveryEta,
           returnBy: r.returnBy,
+          vin: r.vin,
+          licensePlate: r.licensePlate,
+          mileageKm: r.mileageKm,
+          fuelType: r.fuelType,
+          gearbox: r.gearbox,
+          firstRegistration: r.firstRegistration,
+          tuvUntil: r.tuvUntil,
+          insuranceUntil: r.insuranceUntil,
+          serviceUntil: r.serviceUntil,
+          documents: (() => { try { const p = JSON.parse(r.documentsJson) as unknown; return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string") : []; } catch { return []; } })(),
           createdAt: r.createdAt.toISOString(),
         })),
       };
@@ -5236,6 +5915,17 @@ export const Actions = {
       ean: z.string().trim().max(20).optional(),
       mpn: z.string().trim().max(120).optional(),
       notes: z.string().trim().max(1000).optional(),
+      // Car passport fields (category Motors), all optional.
+      vin: z.string().trim().max(30).optional(),
+      licensePlate: z.string().trim().max(20).optional(),
+      mileageKm: z.number().int().min(0).max(2_000_000).optional(),
+      fuelType: z.string().trim().max(30).optional(),
+      gearbox: z.string().trim().max(30).optional(),
+      firstRegistration: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      tuvUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      insuranceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      serviceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      documents: z.array(z.string().trim().max(40)).max(12).optional(),
       // When set, price protection starts immediately for this many
       // days from the purchase date (receipt auto-filing uses 30).
       protectionDays: z.number().int().min(1).max(365).optional(),
@@ -5268,6 +5958,16 @@ export const Actions = {
           ean: args.ean ?? null,
           mpn: args.mpn ?? null,
           notes: args.notes ?? null,
+          vin: args.vin ?? null,
+          licensePlate: args.licensePlate ?? null,
+          mileageKm: args.mileageKm ?? null,
+          fuelType: args.fuelType ?? null,
+          gearbox: args.gearbox ?? null,
+          firstRegistration: args.firstRegistration ?? null,
+          tuvUntil: args.tuvUntil ?? null,
+          insuranceUntil: args.insuranceUntil ?? null,
+          serviceUntil: args.serviceUntil ?? null,
+          documentsJson: JSON.stringify(args.documents ?? []),
           protectionStatus,
           protectionUntil,
         })
@@ -5298,15 +5998,27 @@ export const Actions = {
       ean: z.string().trim().max(20).nullable(),
       mpn: z.string().trim().max(120).nullable(),
       notes: z.string().trim().max(1000).nullable(),
+      // Car passport fields (category Motors) — optional so callers
+      // that predate the car passport keep working unchanged.
+      vin: z.string().trim().max(30).nullable().optional(),
+      licensePlate: z.string().trim().max(20).nullable().optional(),
+      mileageKm: z.number().int().min(0).max(2_000_000).nullable().optional(),
+      fuelType: z.string().trim().max(30).nullable().optional(),
+      gearbox: z.string().trim().max(30).nullable().optional(),
+      firstRegistration: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      tuvUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      insuranceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      serviceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      documents: z.array(z.string().trim().max(40)).max(12).nullable().optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const { id, sessionToken: _sessionToken, ...rest } = args;
+      const { id, sessionToken: _sessionToken, documents, ...rest } = args;
       await db
         .update(schema.ownedItems)
-        .set(rest)
+        .set({ ...rest, ...(documents !== undefined ? { documentsJson: JSON.stringify(documents ?? []) } : {}) })
         .where(and(eq(schema.ownedItems.id, id), inArray(schema.ownedItems.userId, scope.visible)));
       ctx.invalidateQueries();
       return { ok: true as const };
@@ -7014,6 +7726,7 @@ export const Actions = {
     response: z.object({
       intent: z.enum([
         "deal_search",
+        "car_search",
         "wishlist_add",
         "negotiate",
         "protect",
@@ -7034,6 +7747,7 @@ export const Actions = {
       const schemaOut = z.object({
         intent: z.enum([
           "deal_search",
+          "car_search",
           "wishlist_add",
           "negotiate",
           "protect",
@@ -7051,7 +7765,7 @@ export const Actions = {
       const historyText = args.history
         .map((m) => `${m.role === "user" ? "User" : "Owlget"}: ${m.content}`)
         .join("\n");
-      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets ONLY marketplace sellers the user can chat with (eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben, Shpock) — corporate retailers and comparison sites don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.
+      const chatPrompt = `You are Owlget, a friendly shopping assistant inside an app that finds cheaper prices, tracks wishlists, stores owned products with warranties, tracks budgets/subscriptions and reminders. Classify the user's newest message and extract details.\n\nRules:\n- intent "deal_search": user wants to find/buy/compare a product. Extract the product name EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones"). NEVER shorten a specific product to a generic category: "Sony WH-1000XM5 headphones" must stay "Sony WH-1000XM5 headphones", never just "headphones". Extract budgetEur if they state a max price (e.g. "under €250" -> 250), else null.\n- intent "car_search": user wants to find/buy a CAR (any car make or model — VW Golf, BMW 320d, Tesla Model 3 — or the words car/Auto/Gebrauchtwagen). Extract product as "Make Model" exactly as specified (e.g. "VW Golf GTI"), and budgetEur the same way. Cars are searched on car marketplaces, not shops.\n- intent "wishlist_add": user asks to track/save/watch a product for later. Extract product.\n- intent "negotiate": user asks to negotiate / haggle / ask a seller for a lower price. product may be null. Negotiation targets ONLY marketplace sellers the user can chat with (eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, Willhaben, Shpock) — corporate retailers and comparison sites don't haggle, so for them Owlget prepares a price-match ask instead; never promise a retailer will negotiate.
 - intent "protect": user asks about price protection — whether something they already bought got cheaper, or a refund/price-drop claim. Extract the owned product name if they name one, else null. NEVER classify "negotiate with the seller" as protect or sell.
 - intent "sell": user wants to sell or resell something THEY own (they are the seller). Extract the product. A message about talking TO a seller is "negotiate", never "sell".\n- intent "data_question": user asks about their own saved things. topic: warranties (warranty expiry), money (spending/budget/subscriptions), reminders (what's due/reminders), owned (what they own / their library), wishlist (their wishlist), savings (how much saved).\n- intent "general": anything else — greetings, how Owlget works, advice. Write a helpful, short reply (max 3 sentences, plain language). For the other intents, reply is one short friendly sentence saying what you are doing, e.g. "Searching for headphones under €250 now…".
 - NEVER quote, repeat or read back the user's own message in "reply" — replies may be spoken aloud, and hearing their own words read back annoys users. Refer to the product by a short natural name only when needed; never copy the user's sentence.\n- ALWAYS write "reply" in the user's selected language (see below), even when the user wrote in a different language — but keep brand and model names exactly as written.\n- Never promise to buy anything: Owlget only searches and the user always approves before buying.\n\nConversation so far:\n${historyText || "(new conversation)"}\n\nNewest user message: "${args.message}"`;
@@ -7064,7 +7778,7 @@ export const Actions = {
       try {
         const fromProvider = await providerJson(
           ctx,
-          `${langPrompt}\n\nRespond with JSON only, in exactly this shape: {"intent":"deal_search"|"wishlist_add"|"negotiate"|"protect"|"sell"|"data_question"|"general","product":"..." or null,"budgetEur":123 or null,"topic":"warranties"|"money"|"reminders"|"owned"|"wishlist"|"savings" or null,"reply":"..."}`,
+          `${langPrompt}\n\nRespond with JSON only, in exactly this shape: {"intent":"deal_search"|"car_search"|"wishlist_add"|"negotiate"|"protect"|"sell"|"data_question"|"general","product":"..." or null,"budgetEur":123 or null,"topic":"warranties"|"money"|"reminders"|"owned"|"wishlist"|"savings" or null,"reply":"..."}`,
         );
         const checkedProvider = schemaOut.safeParse(fromProvider);
         if (checkedProvider.success) out = checkedProvider.data;
@@ -7885,7 +8599,7 @@ export const Actions = {
     // connect a seller's OWN shop/store with its own credentials.
     // Channels without a completed connection are tracked manually
     // (link + stats entered by the user) — never faked as synced.
-    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "vinted", "facebook", "etsy", "shopify", "woocommerce", "amazon"])).min(1).max(8) }),
+    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "vinted", "facebook", "etsy", "shopify", "woocommerce", "amazon", "mobilede", "autoscout24", "ebaymotors"])).min(1).max(8) }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
