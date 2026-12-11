@@ -45,6 +45,7 @@ export const DDL_STATEMENTS: string[] = [
   "CREATE TABLE IF NOT EXISTS listings ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, owned_item_id integer, title text NOT NULL, asking_price_cents integer NOT NULL, status text NOT NULL DEFAULT 'draft', sold_price_cents integer, sold_platform text, created_at timestamptz NOT NULL DEFAULT now() );",
   "CREATE TABLE IF NOT EXISTS listing_channels ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, listing_id integer NOT NULL, platform text NOT NULL, url text, status text NOT NULL DEFAULT 'not_listed', views integer NOT NULL DEFAULT 0, watchers integer NOT NULL DEFAULT 0, inquiries integer NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now() );",
   "ALTER TABLE threads ADD COLUMN IF NOT EXISTS listing_id integer;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS approved_offer_url text;",
   "ALTER TABLE thread_messages ADD COLUMN IF NOT EXISTS reactions_json text NOT NULL DEFAULT '[]';",
   "ALTER TABLE owned_items ADD COLUMN IF NOT EXISTS model_number text;",
   "ALTER TABLE owned_items ADD COLUMN IF NOT EXISTS ean text;",

@@ -38,6 +38,7 @@ export const dealRequests = pgTable("deal_requests", {
   verdict: text("verdict").notNull().default(""),
   negotiationDraft: text("negotiation_draft"),
   bestPriceCents: integer("best_price_cents"),
+  approvedOfferUrl: text("approved_offer_url"),
   createdAt: createdAt(),
 });
 
