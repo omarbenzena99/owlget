@@ -5566,9 +5566,39 @@ async function eurRates(): Promise<{ rates: Record<string, number>; live: boolea
 
 // Prices as printed on car pages, in the page's own currency:
 // € / EUR, $, £, CHF, zł (PLN), AED, ₹ (INR), A$ (AUD).
+// Mileage trap: marketplace DOM order often puts the currency-symbol
+// element before the spec list, so stripped text reads
+// "€ 56.133 km 24.900 €" or "$ 45,210 miles $18,995" — a naive
+// currency regex then reads the odometer as the price (live bug:
+// Golf at €56,133, Camry at $45,210). Any candidate whose number is
+// immediately followed by a mileage unit, or immediately preceded by
+// a mileage label, is the odometer — never a price.
+function isMileageContext(text: string, start: number, end: number): boolean {
+  if (/^\s*(?:km|miles?|mi)\b/i.test(text.slice(end, end + 18))) return true;
+  const before = text.slice(Math.max(0, start - 64), start);
+  const label = /(?:kilometerstand|laufleistung|mileage|odometer|km[-\s]?stand|kilometrage|kilométrage|kilometraje|chilometraggio|przebieg)\W{0,14}$/i.exec(before);
+  if (!label) return false;
+  // Trailing-label layout ("56.133 km Kilometerstand 24.900 €"): the
+  // label belongs to the odometer value before it, and the amount
+  // after it is the real price — do not exclude that.
+  const prefix = before.slice(0, label.index);
+  if (/\d{1,3}(?:[.,\s]\d{3})+\s?(?:km|miles?|mi)\b\W{0,24}$/i.test(prefix)) return false;
+  return true;
+}
+// Raw odometer values printed on the page (km or miles as printed),
+// for the equality guard in the offer passes below.
+function carMileageValues(text: string): Set<number> {
+  const out = new Set<number>();
+  for (const m of text.matchAll(/(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})\s?(?:km|miles?|mi)\b/gi)) {
+    const raw = Number(m[1]!.replace(/[.,\s]/g, ""));
+    if (Number.isFinite(raw) && raw > 0) out.add(raw);
+  }
+  return out;
+}
 function parseCarPrices(text: string): { amount: number; currency: string }[] {
   const out = new Map<string, { amount: number; currency: string }>();
-  const add = (raw: string, currency: string) => {
+  const add = (raw: string, currency: string, start: number, end: number) => {
+    if (isMileageContext(text, start, end)) return;
     let t = raw.replace(/\s/g, "");
     if (t.includes(".") && t.includes(",")) {
       // Both separators: the LAST one is the decimal separator.
@@ -5583,13 +5613,28 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
     const n = Number(t);
     if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`${currency}:${n}`, { amount: n, currency });
   };
-  for (const c of parseEuroPrices(text)) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
+  // Generic euro shapes (incl. structured-data "price": …), parsed
+  // here with match positions so the mileage-context guard applies —
+  // parseEuroPrices alone cannot tell "€ 56.133 km" from a price.
+  for (const re of [
+    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
+    /(\d{2,4})\s*,\s*[–—](?!\d)/g,
+    /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
+  ]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (!m[1] || isMileageContext(text, m.index, m.index + m[0].length)) continue;
+      const c = toCentsFromParts(m[1]);
+      if (c != null) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
+    }
+  }
   // Car-scale euro prices: the generic product parser caps at
   // €20,000, which erased most German car listings (24.900 €).
   // German thousands format + plain amounts, parsed here directly.
   for (const re of [/(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)\s*(?:€|EUR\b)/g, /(?:€|EUR)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)/g]) {
     let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], "EUR");
+    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], "EUR", m.index, m.index + m[0].length);
   }
   // English-formatted euro prices ("€15,790", "15,790 €") use the
   // comma as the THOUSANDS separator — the German-oriented parser
@@ -5598,7 +5643,7 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   for (const re of [/(?:€|EUR)\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)/g, /(\d{1,3}(?:,\d{3})+(?:\.\d{2})?)\s?(?:€|EUR\b)/g]) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
-      if (!m[1]) continue;
+      if (!m[1] || isMileageContext(text, m.index, m.index + m[0].length)) continue;
       const n = Number(m[1].replace(/,/g, ""));
       if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`EUR:${n}`, { amount: n, currency: "EUR" });
     }
@@ -5615,7 +5660,7 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   ];
   for (const { re, currency } of pats) {
     let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], currency);
+    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], currency, m.index, m.index + m[0].length);
   }
   return [...out.values()];
 }
@@ -5879,6 +5924,12 @@ async function searchCars(
     const pagePrices = parseCarPrices(`${ev.title}\n${ev.text}`).filter((p) => p.currency === currency);
     const printed = pagePrices.find((p) => Math.abs(p.amount - l.price) <= Math.max(150, l.price * 0.02));
     if (!printed) continue;
+    // Mileage-as-price guard: a "price" equal to the page's odometer
+    // (or to the model's own km) is a swapped field, not a price.
+    // Skip the model listing — the deterministic pass below can still
+    // recover the real printed price from the same evidence.
+    if (carMileageValues(`${ev.title}\n${ev.text}`).has(printed.amount)) continue;
+    if (l.km != null && l.km > 0 && Math.abs(l.price - l.km) < 1) continue;
     const labelled = labelledCarPrice(`${ev.title}\n${ev.text}`);
     if (labelled && Math.abs(labelled.amount - printed.amount) > Math.max(150, printed.amount * 0.02)) continue;
     // Auction/marketplace pages print many prices (bids, deposits,
@@ -5957,7 +6008,13 @@ async function searchCars(
     const text = `${ev.title}\n${ev.text}`;
     const rawPrices = parseCarPrices(text);
     if (rawPrices.length === 0) continue;
+    // Mileage-as-price guard: never let an odometer value into the
+    // price pool, even when a stray currency symbol made it parse as
+    // one. If it was the only candidate, the listing is dropped
+    // rather than shown at its mileage.
+    const mileageValues = carMileageValues(text);
     const converted = rawPrices
+      .filter((p) => !mileageValues.has(p.amount))
       .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
       .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
     if (converted.length === 0) continue;
@@ -5968,6 +6025,7 @@ async function searchCars(
     // then the median — and never a tiny price on a page that also
     // prints a real car price (the same guard as the model pass).
     const headPrices = parseCarPrices(text.slice(0, 2000))
+      .filter((p) => !mileageValues.has(p.amount))
       .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
       .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
     const labelled = labelledCarPrice(text);
