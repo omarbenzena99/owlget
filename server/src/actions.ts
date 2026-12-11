@@ -2084,7 +2084,7 @@ type VoiceProviderId = keyof typeof LOCKED_VOICE_IDS;
 // before the session's first attempt. Kept in worker memory as a
 // fast cache AND persisted in settings (`voice_session_pins`), so a
 // pin is identical on every worker and auditable after the fact.
-const voiceSessionLocks = new Map<string, { provider: VoiceProviderId; voiceId: string; at: number }>();
+const voiceSessionLocks = new Map<string, { provider: VoiceProviderId; voiceId: string; at: number; heard?: boolean }>();
 function lockVoiceSession(session: string, provider: VoiceProviderId, voiceId: string): void {
   if (voiceSessionLocks.size > 200) {
     const oldest = voiceSessionLocks.keys().next().value;
@@ -2092,7 +2092,7 @@ function lockVoiceSession(session: string, provider: VoiceProviderId, voiceId: s
   }
   voiceSessionLocks.set(session, { provider, voiceId, at: Date.now() });
 }
-type VoicePin = { provider: VoiceProviderId; voiceId: string; at: number };
+type VoicePin = { provider: VoiceProviderId; voiceId: string; at: number; heard?: boolean };
 async function loadVoicePins(ctx: Ctx): Promise<Record<string, VoicePin>> {
   try {
     const raw = await getSettingValue(ctx, "voice_session_pins");
@@ -2103,7 +2103,7 @@ async function loadVoicePins(ctx: Ctx): Promise<Record<string, VoicePin>> {
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
       const p = v as Partial<VoicePin> | null;
       if (p && (p.provider === "cartesia" || p.provider === "elevenlabs" || p.provider === "gemini") && typeof p.voiceId === "string") {
-        out[k] = { provider: p.provider, voiceId: p.voiceId, at: typeof p.at === "number" ? p.at : 0 };
+        out[k] = { provider: p.provider, voiceId: p.voiceId, at: typeof p.at === "number" ? p.at : 0, heard: p.heard === true };
       }
     }
     return out;
@@ -2124,11 +2124,12 @@ async function getVoicePin(ctx: Ctx, session: string): Promise<VoicePin | null> 
 }
 // Persist the pin BEFORE the session's first attempt. Capped at the
 // 100 most recent pins so the settings row cannot grow without bound.
-async function pinVoiceSession(ctx: Ctx, session: string, provider: VoiceProviderId, voiceId: string): Promise<void> {
+async function pinVoiceSession(ctx: Ctx, session: string, provider: VoiceProviderId, voiceId: string, heard = false): Promise<void> {
   lockVoiceSession(session, provider, voiceId);
+  const mem = voiceSessionLocks.get(session); if (mem) mem.heard = heard;
   try {
     const pins = await loadVoicePins(ctx);
-    pins[session] = { provider, voiceId, at: Date.now() };
+    pins[session] = { provider, voiceId, at: Date.now(), heard };
     const entries = Object.entries(pins).sort((a, b) => b[1].at - a[1].at).slice(0, 100);
     await setSettingValue(ctx, "voice_session_pins", JSON.stringify(Object.fromEntries(entries)));
   } catch {
@@ -5700,7 +5701,33 @@ type CarSpec = {
   make: string; model: string; yearFrom: number | null; yearTo: number | null;
   fuel: string | null; gearbox: string | null; maxKm: number | null;
   budgetCents: number | null; location: string | null; market: string; includeAuctions: boolean;
+  purpose?: "buy" | "value";
 };
+// Canonical fuel/gearbox: model speaks English ("Petrol"), German pages
+// print "Benzin" — comparing raw strings nulled the fuel ("Not stated")
+// and let wrong-fuel cars through the filter. Hybrid first so a
+// "Benzin-Hybrid" never reads as plain Petrol.
+const CAR_FUEL_RE: [string, RegExp][] = [
+  ["Hybrid", /hybrid/i], ["Petrol", /benzin|petrol|gasoline|\botto\b/i],
+  ["Diesel", /diesel/i], ["Electric", /elektr|electric|\bbev\b/i],
+  ["LPG", /\blpg\b|erdgas|\bcng\b/i],
+];
+function canonCarFuel(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return CAR_FUEL_RE.find(([, re]) => re.test(v))?.[0] ?? null;
+}
+const CAR_GEAR_RE: [string, RegExp][] = [
+  ["Automatic", /automatik|automatic|\bdsg\b|tiptronic|\bcvt\b|halbautomatik/i],
+  ["Manual", /schaltgetriebe|handschaltung|manual|schaltwagen/i],
+];
+function canonCarGear(v: string | null | undefined): string | null {
+  if (!v) return null;
+  return CAR_GEAR_RE.find(([, re]) => re.test(v))?.[0] ?? null;
+}
+function labelledCarFuel(text: string): string | null {
+  const m = /(?:kraftstoff|fuel|antrieb|kraftstoffart)\W{0,24}(diesel|benzin|petrol|gasoline|elektro|electric|hybrid|lpg|erdgas|cng)/i.exec(text);
+  return canonCarFuel(m?.[1]);
+}
 function carSpecLabel(s: CarSpec): string {
   const parts = [`${s.make} ${s.model}`.trim()];
   if (s.yearFrom || s.yearTo) parts.push(`${s.yearFrom ?? "…"}–${s.yearTo ?? "…"}`);
@@ -5783,7 +5810,12 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
       const chunk = stripHtmlText(html.slice(a.end, chunkEnd));
       const text = `${a.title} ${chunk}`.slice(0, 2000);
       if (!/\d/.test(text)) continue;
-      out.push({ title: a.title.slice(0, 200), source: retailerFromUrl(abs), url: abs, text, imageUrl: null });
+      // The listing's own photo sits in/near its anchor on the search
+      // page — capture it instead of hardcoding null (photos missing).
+      const imgM = /<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i.exec(html.slice(Math.max(0, a.start - 400), chunkEnd));
+      let imageUrl: string | null = null;
+      try { imageUrl = imgM ? new URL(imgM[1]!, url).toString() : null; } catch { imageUrl = null; }
+      out.push({ title: a.title.slice(0, 200), source: retailerFromUrl(abs), url: abs, text, imageUrl: !isJunkProductImage(imageUrl) ? imageUrl : null });
     }
     return out;
   } catch { return []; }
@@ -5813,7 +5845,12 @@ async function searchCars(
   const deMarket = ["DE", "AT", "CH"].includes(spec.market);
   const fuelQ = deMarket ? ({ Petrol: "Benzin", Electric: "Elektro", LPG: "LPG" } as Record<string, string>)[spec.fuel ?? ""] ?? spec.fuel ?? "" : spec.fuel ?? "";
   const gearQ = deMarket ? ({ Manual: "Schaltgetriebe", Automatic: "Automatik" } as Record<string, string>)[spec.gearbox ?? ""] ?? spec.gearbox ?? "" : spec.gearbox ?? "";
-  const queryBits = [spec.make, spec.model, spec.yearFrom ? `ab ${spec.yearFrom}` : "", fuelQ, gearQ, spec.location ?? ""].filter(Boolean).join(" ");
+  // Valuation centres on the car's own year; "ab <yearFrom>" searched
+  // newer cars that the ±window post-filter then killed (no listings).
+  const yearQ = spec.purpose === "value" && spec.yearFrom && spec.yearTo
+    ? String(Math.round((spec.yearFrom + spec.yearTo) / 2))
+    : spec.yearFrom ? `ab ${spec.yearFrom}` : "";
+  const queryBits = [spec.make, spec.model, yearQ, fuelQ, gearQ, spec.location ?? ""].filter(Boolean).join(" ");
   const byUrl = new Map<string, EvidenceItem>();
   const add = (items: EvidenceItem[]) => {
     for (const it of items) {
@@ -5822,6 +5859,9 @@ async function searchCars(
       if (!prev || it.text.length > prev.text.length) {
         const placeholder = /^(product page|result)$/i.test(it.title.trim());
         byUrl.set(it.url, { ...(placeholder && prev ? { ...it, title: prev.title } : it), imageUrl: !isJunkProductImage(it.imageUrl) ? it.imageUrl : prev?.imageUrl ?? null });
+      } else if (prev && !prev.imageUrl && !isJunkProductImage(it.imageUrl)) {
+        // A longer text chunk must not discard a real photo.
+        byUrl.set(it.url, { ...prev, imageUrl: it.imageUrl });
       }
     }
   };
@@ -5916,7 +5956,10 @@ async function searchCars(
   }
   const { rates, live: fxLive } = await eurRates();
   const evidenceByUrl = new Map(evidenceItems.map((it) => [it.url!, it]));
-  const makeAliases = [spec.make.toLowerCase(), ...(spec.make.toLowerCase() === "vw" ? ["volkswagen"] : []), ...(spec.make.toLowerCase() === "volkswagen" ? ["vw"] : [])];
+  const normMake = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[-\s]+/g, " ").trim();
+  const makeKey = normMake(spec.make);
+  const makeAliases = [makeKey, ...(makeKey === "vw" ? ["volkswagen"] : []), ...(makeKey === "volkswagen" ? ["vw"] : []), ...(makeKey.startsWith("mercedes") ? ["mercedes"] : [])];
+  const titleHasMake = (title: string) => makeAliases.some((a) => normMake(title).includes(a));
   const offers: Offer[] = [];
   const seen = new Set<string>();
   for (const l of extracted?.listings ?? []) {
@@ -5931,7 +5974,7 @@ async function searchCars(
     if (/ebay\./i.test(l.url) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
     const title = (l.title ?? "").replace(/\s+/g, " ").trim();
     if (isJunkScrapeTitle(title)) continue;
-    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
+    if (!titleHasMake(title)) continue;
     // The price must be printed on that very page, in that currency.
     const currency = (l.currency || "EUR").toUpperCase();
     const pagePrices = parseCarPrices(`${ev.title}\n${ev.text}`).filter((p) => p.currency === currency);
@@ -5961,16 +6004,19 @@ async function searchCars(
       const kmRe = new RegExp(String(km).replace(/\B(?=(\d{3})+(?!\d))/g, "[.,\\s]?"));
       if (!kmRe.test(textDigits)) km = null;
     }
-    let year = l.year != null && l.year >= 1960 && l.year <= new Date().getFullYear() + 1 ? l.year : null;
-    if (year != null && !textDigits.includes(String(year))) year = null;
+    // No future years (2027 in Dec 2026) and no bare digit matches:
+    // ©/TÜV/warranty years on the page are not the registration year.
+    let year = l.year != null && l.year >= 1960 && l.year <= new Date().getFullYear() ? l.year : null;
+    if (year != null && !new RegExp(`(?:erstzulassung|first registration|baujahr|model year|\\bEZ\\b)[^0-9]{0,40}?(?:\\d{1,2}/)?${year}\\b`, "i").test(textDigits) && !title.includes(String(year))) year = null;
     if (year == null) {
-      // The listing's own title usually carries the year ("1967 Ford
-      // Mustang Fastback") — that is the page stating it, not a guess.
       const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
-      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
     }
-    const fuel = l.fuel && textDigits.toLowerCase().includes(l.fuel.toLowerCase().split(/[\s/]/)[0]!) ? l.fuel.slice(0, 30) : null;
-    const gearbox = l.gearbox && textDigits.toLowerCase().includes(l.gearbox.toLowerCase().split(/[\s/]/)[0]!) ? l.gearbox.slice(0, 30) : null;
+    let fuel = canonCarFuel(l.fuel);
+    if (fuel && !CAR_FUEL_RE.find(([k]) => k === fuel)![1].test(textDigits)) fuel = null;
+    if (!fuel) fuel = labelledCarFuel(textDigits);
+    let gearbox = canonCarGear(l.gearbox);
+    if (gearbox && !CAR_GEAR_RE.find(([k]) => k === gearbox)![1].test(textDigits)) gearbox = null;
     const location = l.location && textDigits.toLowerCase().includes(l.location.toLowerCase().split(/[\s,]/)[0]!) ? l.location.slice(0, 80) : null;
     const sellerName = l.sellerName && textDigits.toLowerCase().includes(l.sellerName.toLowerCase().split(/\s/)[0]!) ? l.sellerName.slice(0, 120) : null;
     let host = "";
@@ -6017,7 +6063,7 @@ async function searchCars(
     if (/ebay\./i.test(ev.url!) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
     const title = ev.title.replace(/\s+/g, " ").replace(/\s*\|\s*[^|]{2,40}$/, "").trim();
     if (isJunkScrapeTitle(title)) continue;
-    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
+    if (!titleHasMake(title)) continue;
     const text = `${ev.title}\n${ev.text}`;
     const rawPrices = parseCarPrices(text);
     if (rawPrices.length === 0) continue;
@@ -6056,14 +6102,16 @@ async function searchCars(
       if (asKm > 0 && asKm < 2_000_000) km = asKm;
     }
     let year: number | null = null;
-    const yrM = /(?:first registration|erstzulassung|registration|baujahr|model year)[^0-9]{0,40}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(text);
-    if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    const yrM = /(?:first registration|erstzulassung|baujahr|model year)[^0-9]{0,40}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(text);
+    if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
     if (year == null) {
       const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
-      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
     }
-    const fuelHit = /(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text)?.[1] ?? null;
-    const gearHit = /(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)/i.exec(text)?.[1] ?? null;
+    // Labelled fuel only, else title/head — never the first fuel word
+    // anywhere (filter menus / similar cars print other fuels).
+    const fuelHit = labelledCarFuel(text) ?? canonCarFuel(/(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text.slice(0, 1200))?.[1]);
+    const gearHit = canonCarGear(/(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)/i.exec(text.slice(0, 1200))?.[1]);
     const locHit = /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+for\s/i.exec(title)?.[1] ?? null;
     let host = "";
     try { host = new URL(ev.url!).hostname.toLowerCase(); } catch { host = ""; }
@@ -6426,19 +6474,32 @@ export const Actions = {
         location: args.location ?? null,
         market: (args.market ?? prof.country ?? "DE").toUpperCase(),
         includeAuctions: args.includeAuctions ?? false,
+        purpose: args.purpose ?? "buy",
       };
       if (!CAR_MARKETS[spec.market]) spec.market = "DE";
       const searched = await searchCars(ctx, spec, lang);
       // Enforce the stated filters on known specs: a listing whose
       // own page states a year/km/price outside the ask never shows.
-      const offers = searched.offers.filter((o) =>
+      // Fuel/gearbox are strict when asked: unknown or wrong fuel
+      // never passes a Petrol filter (was: "Not stated" rows shown).
+      let offers = searched.offers.filter((o) =>
         (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
         (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
         (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
+        (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
+        (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));
-      const verdict = offers.length === searched.offers.length ? searched.verdict
+      let verdict = offers.length === searched.offers.length ? searched.verdict
         : offers.length === 0 ? `No verified live listing matched your filters (${searched.offers.length} found outside them). Widen the year, mileage or budget and search again.`
         : searched.verdict;
+      if (spec.purpose === "value" && offers.length === 0 && searched.offers.length > 0) {
+        // Valuation comparables: nearest years instead of empty.
+        const mid = spec.yearFrom != null && spec.yearTo != null ? (spec.yearFrom + spec.yearTo) / 2 : null;
+        offers = [...searched.offers].sort((a, b) =>
+          Math.abs((a.carYear ?? mid ?? 0) - (mid ?? 0)) - Math.abs((b.carYear ?? mid ?? 0) - (mid ?? 0))).slice(0, 8);
+        const years = [...new Set(offers.map((o) => o.carYear).filter((y) => y != null))].sort();
+        verdict = `No exact-year comparables verified — valued from ${offers.length} nearest live listings${years.length ? ` (${years.join(", ")})` : ""}.`;
+      }
       const label = carSpecLabel(spec);
       const query = spec.includeAuctions ? `${label} · auctions` : label;
       if ((args.purpose ?? "buy") === "value" || offers.length === 0) {
@@ -7540,7 +7601,7 @@ export const Actions = {
         if ((o.protectionStatus === "drop_found" || o.protectionStatus === "claimed") && o.protectionBestCents != null) {
           out.push({
             id: `protection-${o.id}`,
-            title: srv(lang, "rem.priceDrop", { name: exactProductName(o.name), price: fmtEur(o.protectionBestCents, lang), retailer: o.protectionRetailer ?? "" }),
+            title: srv(lang, "rem.priceDrop", { name: exactProductName(o.name), price: fmtEur(o.protectionBestCents, lang), retailer: o.protectionRetailer ?? srv(lang, "rem.aRetailer") }),
             dueDate: new Date().toISOString().slice(0, 10),
             note: srv(lang, "rem.refundBack", { paid: fmtEur(o.pricePaidCents, lang), diff: fmtEur(Math.max(0, o.pricePaidCents - o.protectionBestCents), lang) }),
             kind: "protection",
@@ -11156,18 +11217,15 @@ export const Actions = {
       if (cartesiaKey) connectedOrder.push("cartesia");
       if (elevenKey) connectedOrder.push("elevenlabs");
       if (geminiKey) connectedOrder.push("gemini");
-      const chosen: VoiceProviderId | null = pin?.provider ?? connectedOrder[0] ?? null;
+      // Pin on first SUCCESS, not on key presence: a dead Cartesia
+      // key used to silence the whole chat while ElevenLabs/Gemini
+      // worked. Before any voice has been heard, fall through in
+      // priority order and pin whoever first speaks; once heard,
+      // the lock is strict (same voice, retry once, then silence).
+      const heard = pin?.heard === true;
+      const chosen: VoiceProviderId | null = heard ? pin!.provider : connectedOrder[0] ?? null;
       chosenProvider = chosen;
-      if (session && chosen && !pin) {
-        await pinVoiceSession(ctx, session, chosen, voiceIdFor(chosen));
-        await logVoiceError(ctx, {
-          provider: chosen,
-          voiceId: voiceIdFor(chosen),
-          error: `Session voice PINNED before first attempt → ${chosen} / ${voiceIdFor(chosen)} (priority Cartesia locked > ElevenLabs locked > Gemini locked; only this provider + voice ID may speak for this session).`,
-          session,
-        });
-      }
-      const mayTry = (p: VoiceProviderId) => chosen != null && p === chosen;
+      const mayTry = (p: VoiceProviderId) => heard ? p === chosen : connectedOrder.includes(p);
       type VoiceOut = { audioBase64: string; mimeType: string; provider: string; voiceId: string; cached: boolean; note: null };
       const succeed = (p: VoiceProviderId, out: { audioBase64: string; mimeType: string }, cached: boolean): VoiceOut => ({
         audioBase64: out.audioBase64,
@@ -11195,6 +11253,8 @@ export const Actions = {
         for (let i = 0; i < tries; i++) {
           try {
             const out = await gen();
+            chosenProvider = p;
+            if (session) await pinVoiceSession(ctx, session, p, voiceIdFor(p), true);
             await onOk();
             if (ttsCache.size > 24) ttsCache.clear();
             ttsCache.set(ck, out);
@@ -11221,10 +11281,8 @@ export const Actions = {
             await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
           });
         } catch {
-          // Cartesia is this session's pinned voice and both attempts
-          // are already in the log: stay silent — never hand the
-          // conversation to another provider's persona.
-          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+          if (heard) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+          // Not heard yet: fall through to the next locked voice.
         }
       }
       // --- Priority 2: ElevenLabs (locked voice: Rachel) ---
@@ -11234,7 +11292,7 @@ export const Actions = {
             await bumpAiUsage(ctx, { elevenChars: args.text.length } as never);
           });
         } catch {
-          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+          if (heard) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
         }
       }
       // --- Priority 3: Gemini Flash TTS (locked voice: Sulafat) ---
