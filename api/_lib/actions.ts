@@ -627,7 +627,7 @@ function toCentsFromParts(num: string): number | null {
 function parseEuroPrices(text: string): number[] {
   const out = new Set<number>();
   const patterns: RegExp[] = [
-    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?<![\d.,])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
     // Structured-data prices carry no currency symbol: JSON-LD
@@ -2571,7 +2571,7 @@ async function fetchRetailerPage(url: string, timeoutMs = 10000, product?: strin
       const res = await fetch(url, {
         redirect: "follow",
         signal: ctrl.signal,
-        headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
+        headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "de-DE,de;q=0.9,en;q=0.8" },
       });
       if (!res.ok) return null;
       // Redirected onto a category/search/filter shell = not a product.
@@ -2626,7 +2626,18 @@ async function fetchRetailerPage(url: string, timeoutMs = 10000, product?: strin
         ld.mpn ? `\nMPN: ${ld.mpn}` : "",
         ld.ean ? `\nEAN: ${ld.ean}` : "",
       ].join("");
-      const imageRaw = ld.image ?? meta("og:image") ?? meta("twitter:image");
+      // kleinanzeigen & co. often omit og:image and carry the listing
+      // photo only in embedded JSON (img.kleinanzeigen.de/api/v1/
+      // prod-ads/images/…) with escaped slashes — scan for it before
+      // giving up and showing the placeholder icon.
+      const embeddedImage = (): string | null => {
+        const flat = html.replace(/\\\//g, "/").replace(/&amp;/g, "&");
+        const hits = [...flat.matchAll(/https:\/\/[^"'\s<>\\]+/g)].map((x) => x[0].replace(/[),.;]+$/, ""));
+        const ranked = hits.filter((u) => /prod-ads\/images|\/images\//i.test(u) && !isJunkProductImage(u));
+        return ranked.find((u) => /kleinanzeigen/i.test(u)) ?? ranked[0] ?? null;
+      };
+      const twitterName = /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i.exec(html)?.[1];
+      const imageRaw = ld.image ?? meta("og:image") ?? meta("twitter:image") ?? (twitterName ? decodeHtmlEntities(twitterName) : null) ?? embeddedImage();
       let imageUrl: string | null = null;
       if (imageRaw) { try { imageUrl = new URL(imageRaw, url).toString(); } catch { imageUrl = null; } }
       if (imageUrl && !/^https:\/\//i.test(imageUrl)) imageUrl = null;
@@ -5633,6 +5644,8 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   const out = new Map<string, { amount: number; currency: string }>();
   const add = (raw: string, currency: string, start: number, end: number) => {
     if (isMileageContext(text, start, end)) return;
+    if (/^\d{4}$/.test(raw) && Number(raw) >= 1960 && Number(raw) <= new Date().getFullYear() + 1
+      && /^\s*[·|•,-]/.test(text.slice(end, end + 4))) return; // year, not price
     let t = raw.replace(/\s/g, "");
     if (t.includes(".") && t.includes(",")) {
       // Both separators: the LAST one is the decimal separator.
@@ -5651,7 +5664,7 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   // here with match positions so the mileage-context guard applies —
   // parseEuroPrices alone cannot tell "€ 56.133 km" from a price.
   for (const re of [
-    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?<![\d.,])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
     /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
@@ -5659,6 +5672,12 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       if (!m[1] || isMileageContext(text, m.index, m.index + m[0].length)) continue;
+      // "500 € 2003 · 325.000 km": the €-prefix pattern reads the
+      // registration year as a €2,003 price. A bare year followed by
+      // a spec separator is the year, never the price.
+      const bareYear = /^\d{4}$/.test(m[1]) && Number(m[1]) >= 1960 && Number(m[1]) <= new Date().getFullYear() + 1
+        && /^\s*[·|•,-]/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 4));
+      if (bareYear) continue;
       const c = toCentsFromParts(m[1]);
       if (c != null) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
     }
@@ -5666,7 +5685,7 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   // Car-scale euro prices: the generic product parser caps at
   // €20,000, which erased most German car listings (24.900 €).
   // German thousands format + plain amounts, parsed here directly.
-  for (const re of [/(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)\s*(?:€|EUR\b)/g, /(?:€|EUR)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)/g]) {
+  for (const re of [/(?<![\d.,])(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)\s*(?:€|EUR\b)/g, /(?:€|EUR)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)/g]) {
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], "EUR", m.index, m.index + m[0].length);
   }
@@ -5788,9 +5807,17 @@ function parseCarSeller(text: string): { name: string | null; kind: "dealer" | "
   const company = /\b((?:Autohaus|Autoforum|Autozentrum|Automobile|Auto)\s+[A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}(?:\s+(?:GmbH|e\.K\.|KG|OHG))?)/.exec(text)
     ?? /\b([A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}\s+(?:GmbH|e\.K\.))\b/.exec(text);
   if (company?.[1]) return { name: clean(company[1]), kind: "dealer" };
-  if (/privater anbieter|privatverkäufer|private seller|privat\b/i.test(text)) return { name: null, kind: "private" };
-  if (/gewerblicher anbieter|händler|dealer/i.test(text)) return { name: null, kind: "dealer" };
+  if (/privatanbieter|privater anbieter|privatverkäufer|private seller|privat\b/i.test(text)) return { name: null, kind: "private" };
+  if (/gewerblicher anbieter|gewerblicher verkäufer|händler|dealer/i.test(text)) return { name: null, kind: "dealer" };
   return { name: null, kind: null };
+}
+// Seller location as printed: "06628 Naumburg Deutschland" (kleinanzeigen)
+// or a labelled Standort/Location line. Never guessed from the title.
+function parseCarLocation(text: string): string | null {
+  const plz = /\b(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]+(?:[\s-][A-ZÄÖÜ][\wäöüß-]+)?)\s+(?:Deutschland|Germany)\b/.exec(text);
+  if (plz) return `${plz[1]} ${plz[2]}`;
+  const labelled = /(?:standort|location|ort)\s*[:\-]\s*([^·|€$£\n]{2,60})/i.exec(text);
+  return labelled?.[1]?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
 }
 function carSpecLabel(s: CarSpec): string {
   const parts = [`${s.make} ${s.model}`.trim()];
@@ -5862,15 +5889,24 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
     } finally { clearTimeout(timer); }
     const out: EvidenceItem[] = [];
     const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    const anchors: { href: string; title: string; end: number; start: number }[] = [];
+    const anchors: { href: string; abs: string; inner: string; title: string; end: number; start: number }[] = [];
     let m: RegExpExecArray | null;
-    while ((m = anchorRe.exec(html)) !== null) anchors.push({ href: m[1]!, title: stripHtmlText(m[2]!), start: m.index, end: anchorRe.lastIndex });
+    while ((m = anchorRe.exec(html)) !== null) {
+      let absHref = "";
+      try { absHref = new URL(m[1]!.replace(/&amp;/g, "&"), url).toString(); } catch { /* keep empty */ }
+      anchors.push({ href: m[1]!, abs: absHref, inner: m[2]!, title: stripHtmlText(m[2]!), start: m.index, end: anchorRe.lastIndex });
+    }
     for (let i = 0; i < anchors.length && out.length < 8; i++) {
       const a = anchors[i]!;
       let abs = "";
       try { abs = new URL(a.href, url).toString(); } catch { continue; }
       if (!isCarListingUrl(abs) || a.title.length < 8) continue;
-      const chunkEnd = Math.min(anchors[i + 1]?.start ?? html.length, a.end + 1600);
+      // Specs/seller sit after the title, past same-listing links
+      // (image anchor, watchlist) — chunk until the NEXT listing.
+      let chunkEnd = Math.min(html.length, a.end + 3000);
+      for (let j = i + 1; j < anchors.length; j++) {
+        if (anchors[j]!.abs && anchors[j]!.abs !== abs && isCarListingUrl(anchors[j]!.abs)) { chunkEnd = Math.min(chunkEnd, anchors[j]!.start); break; }
+      }
       const chunk = stripHtmlText(html.slice(a.end, chunkEnd));
       const text = `${a.title} ${chunk}`.slice(0, 2000);
       if (!/\d/.test(text)) continue;
@@ -5879,8 +5915,12 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
       // choosing the image tag closest to this anchor so a neighbour
       // listing's photo is not filed under this car. Placeholder /
       // data-URI lazy stubs are skipped, never shown as the photo.
-      const winStart = Math.max(0, a.start - 1600);
-      const win = html.slice(winStart, chunkEnd);
+      // kleinanzeigen puts the photo in a SEPARATE image anchor with
+      // the same href, often >1600 chars of markup before the title
+      // anchor — search same-href anchors first, then a wider window.
+      const sameHref = anchors.filter((x) => x.abs === abs).map((x) => x.inner).join(" ");
+      const winStart = Math.max(0, a.start - 6000);
+      const win = sameHref + " " + html.slice(winStart, chunkEnd);
       let imageUrl: string | null = null;
       let bestDist = Infinity;
       for (const tag of win.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
@@ -5899,7 +5939,7 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
         let absImg: string | null = null;
         try { absImg = new URL(cand, url).toString(); } catch { continue; }
         if (isJunkProductImage(absImg)) continue;
-        const dist = Math.abs(winStart + (tag.index ?? 0) - a.start);
+        const dist = (tag.index ?? 0) < sameHref.length ? 0 : Math.abs(winStart + ((tag.index ?? 0) - sameHref.length - 1) - a.start);
         if (dist < bestDist) { bestDist = dist; imageUrl = absImg; }
       }
       if (!imageUrl) {
@@ -6105,7 +6145,7 @@ async function searchCars(
     if (!fuel) fuel = labelledCarFuel(textDigits);
     let gearbox = canonCarGear(l.gearbox);
     if (gearbox && !CAR_GEAR_RE.find(([k]) => k === gearbox)![1].test(textDigits)) gearbox = null;
-    const location = l.location && textDigits.toLowerCase().includes(l.location.toLowerCase().split(/[\s,]/)[0]!) ? l.location.slice(0, 80) : null;
+    const location = (l.location && textDigits.toLowerCase().includes(l.location.toLowerCase().split(/[\s,]/)[0]!) ? l.location.slice(0, 80) : null) ?? parseCarLocation(textDigits);
     const parsedSeller = parseCarSeller(textDigits);
     const sellerName = (l.sellerName && textDigits.toLowerCase().includes(l.sellerName.toLowerCase().split(/\s/)[0]!) ? l.sellerName.slice(0, 120) : null) ?? parsedSeller.name;
     let host = "";
@@ -6195,7 +6235,7 @@ async function searchCars(
     // anywhere (filter menus / similar cars print other fuels).
     const fuelHit = labelledCarFuel(text) ?? canonCarFuel(/(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text.slice(0, 1200))?.[1]);
     const gearHit = canonCarGear(/(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)/i.exec(text.slice(0, 1200))?.[1]);
-    const locHit = /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+for\s/i.exec(title)?.[1] ?? null;
+    const locHit = parseCarLocation(text) ?? /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+for\s/i.exec(title)?.[1] ?? null;
     let host = "";
     try { host = new URL(ev.url!).hostname.toLowerCase(); } catch { host = ""; }
     const isAuction = CAR_AUCTION_HOSTS.test(host);
@@ -6259,16 +6299,17 @@ async function searchCars(
   // own page does (og:image + spec/seller lines). Enrich only the
   // missing fields, in parallel, from that page; a bot-blocked page
   // simply leaves the honest placeholder/"Not stated".
-  await Promise.all(offers.slice(0, 8).filter((o) => o.url && (!o.imageUrl || o.carYear == null || !o.sellerName)).map(async (o) => {
-    const page = await fetchRetailerPage(o.url!, 4000);
+  await Promise.all(offers.slice(0, 8).filter((o) => o.url && (!o.imageUrl || o.carYear == null || !o.sellerName || !o.carSellerKind || !o.sellerLocation)).map(async (o) => {
+    const page = await fetchRetailerPage(o.url!, 7000);
     if (!page) return;
     if (!o.imageUrl && page.imageUrl) o.imageUrl = page.imageUrl;
     if (o.carYear == null) o.carYear = parseCarYear(page.text, o.title ?? page.title);
-    if (!o.sellerName) {
+    if (!o.sellerName || !o.carSellerKind) {
       const ps = parseCarSeller(page.text);
-      o.sellerName = ps.name;
+      if (!o.sellerName) o.sellerName = ps.name;
       if (!o.carSellerKind && ps.kind) o.carSellerKind = ps.kind;
     }
+    if (!o.sellerLocation) o.sellerLocation = parseCarLocation(page.text);
   }));
   const shown = offers.slice(0, 12);
   // The model's verdict narrates every listing it extracted — when
