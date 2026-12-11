@@ -1145,13 +1145,17 @@ function DealCard({ deal }: { deal: Deal }) {
       {isCarDeal(deal) ? (
         <CarDealBody deal={deal} />
       ) : displayOffers.length > 0 ? (
-        <div className="mt-3 overflow-x-auto rounded-[24px] bg-[var(--surface-2)] p-2">
-          <table className="w-full min-w-[340px] text-sm">
+        <div className="mt-3 overflow-hidden rounded-[24px] bg-[var(--surface-2)] p-1.5 sm:p-2">
+          {/* Fixed layout, no min-width: at 375px the price column
+              stays on screen and long titles/notes wrap in place
+              instead of scrolling sideways (Phase 4). */}
+          <table className="w-full table-fixed text-sm">
+            <colgroup><col className="w-[36%]" /><col /><col className="w-[27%]" /></colgroup>
             <thead>
               <tr className="bg-[var(--surface-2)] text-left text-xs text-[var(--dim)]">
-                <th scope="col" className="px-3 py-2 font-medium">{t("deal.retailer")}</th>
-                <th scope="col" className="px-3 py-2 font-medium">{t("deal.note")}</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">{t("deal.price")}</th>
+                <th scope="col" className="px-2 py-2 font-medium sm:px-3">{t("deal.retailer")}</th>
+                <th scope="col" className="px-2 py-2 font-medium sm:px-3">{t("deal.note")}</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium sm:px-3">{t("deal.price")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1160,8 +1164,8 @@ function DealCard({ deal }: { deal: Deal }) {
                   key={`${o.retailer}-${i}`}
                   className={`border-t border-black/5 dark:border-white/10 ${o.stock === "out" ? "opacity-55" : ""}`}
                 >
-                  <td className="px-3 py-2 font-medium text-[var(--text)]">
-                    {o.imageUrl && <img src={o.imageUrl} alt={o.title ?? o.retailer} loading="lazy" className="mr-2 inline-block h-10 w-10 rounded-xl object-cover align-middle" />}
+                  <td className="px-2 py-2 align-top font-medium text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
+                    {o.imageUrl && <img src={o.imageUrl} alt={o.title ?? o.retailer} loading="lazy" className="mr-1.5 inline-block h-8 w-8 rounded-xl object-cover align-middle sm:mr-2 sm:h-10 sm:w-10" />}
                     {offerHref(o) ? (
                       <a
                         href={offerHref(o)!}
@@ -1176,7 +1180,7 @@ function DealCard({ deal }: { deal: Deal }) {
                       <><RetailerLogo name={o.retailer} />{o.retailer}</>
                     )}
                     {o.isBestPrice && (
-                      <span className="ml-2 rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">
+                      <span className="ml-1.5 inline-block max-w-full rounded-full bg-[var(--lime)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--on-lime)]">
                         {t("deal.cheapest")}
                       </span>
                     )}
@@ -1187,7 +1191,7 @@ function DealCard({ deal }: { deal: Deal }) {
                       <span className="mt-0.5 block text-xs font-semibold leading-snug text-[var(--text)]">{o.title}</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-[var(--dim)]">
+                  <td className="px-2 py-2 align-top text-[var(--dim)] [overflow-wrap:anywhere] sm:px-3">
                     {o.note}
                     <span className="mt-1.5 flex flex-wrap gap-1.5">
                       {o.trustLabel && (
@@ -1251,7 +1255,7 @@ function DealCard({ deal }: { deal: Deal }) {
                       )}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-right font-semibold text-[var(--text)]">
+                  <td className="px-2 py-2 text-right align-top font-semibold text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
                     {payMode === "installments" && o.monthlyCents != null ? (
                       <>
                         {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? payTerm ?? 12) })}
@@ -1289,7 +1293,7 @@ function DealCard({ deal }: { deal: Deal }) {
               ))}
             </tbody>
           </table>
-          <p className="px-3 pb-1 pt-2 text-[11px] leading-relaxed text-[var(--dim)]">{t("deals.affiliate")}</p>
+          <p className="px-2 pb-1 pt-2 text-[11px] leading-relaxed text-[var(--dim)] sm:px-3">{t("deals.affiliate")}</p>
         </div>
       ) : (
         <p className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm text-[var(--dim)]">
@@ -1309,7 +1313,7 @@ function DealCard({ deal }: { deal: Deal }) {
               <li key={`risky-${o.retailer}-${i}`} className="text-sm text-[var(--text)]">
                 {offerHref(o) ? (<a href={offerHref(o)!} target="_blank" rel="noreferrer" className="font-semibold underline decoration-[var(--danger)] underline-offset-2"><RetailerLogo name={o.retailer} />{o.retailer} — {fmt(o.totalCents)}</a>) : (<span className="font-semibold"><RetailerLogo name={o.retailer} />{o.retailer} — {fmt(o.totalCents)}</span>)}
                 {o.isBestPrice && (
-                  <span className="ml-2 rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">
+                  <span className="ml-1.5 inline-block max-w-full rounded-full bg-[var(--lime)] px-2 py-0.5 align-middle text-[11px] font-bold text-[var(--on-lime)]">
                     {t("deal.cheapest")}
                   </span>
                 )}
