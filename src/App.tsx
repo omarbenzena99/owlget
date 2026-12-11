@@ -11023,8 +11023,21 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
   const sessionToken = getSessionToken();
   const accountQ = useQuery({ queryKey: ["account", sessionToken], queryFn: () => api.getAccount({ token: sessionToken }), enabled: sessionToken.length > 0 });
   const signedIn = sessionToken.length > 0 ? accountQ.data?.user != null : accessQ.data?.signedIn === true;
-  const accessKnown = sessionToken.length > 0 ? accountQ.data !== undefined : accessQ.data !== undefined;
-  if (accessKnown && !signedIn) {
+  const accessError = sessionToken.length > 0 ? accountQ.isError : accessQ.isError;
+  const accessKnown = accessError || (sessionToken.length > 0 ? accountQ.data !== undefined : accessQ.data !== undefined);
+  if (!accessKnown) {
+    return (
+      <div className="mx-auto grid w-full max-w-[430px] gap-3" aria-busy="true" aria-label={t("common.loading")}>
+        <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]">
+          <div className="h-7 w-44 animate-pulse rounded-full bg-[var(--surface-2)]" aria-hidden />
+          <div className="mt-4 h-4 w-full animate-pulse rounded-full bg-[var(--surface-2)]" aria-hidden />
+          <div className="mt-2 h-4 w-2/3 animate-pulse rounded-full bg-[var(--surface-2)]" aria-hidden />
+          <p className="sr-only" role="status">{t("common.loading")}</p>
+        </section>
+      </div>
+    );
+  }
+  if (!signedIn) {
     return (
       <div className="mx-auto grid w-full max-w-[430px] gap-3">
         <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("auth.title")}>
