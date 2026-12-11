@@ -80,6 +80,11 @@ Armchair,
 Calculator,
 Ship
 } from "lucide-react";
+// Web Push service worker, shipped as a real same-origin .js asset
+// (a service worker cannot be a blob/data URL). Scope "./" keeps it
+// controlling the app page wherever Owlget is deployed.
+const pushWorkerAsset = "/owlget-sw.js"; // Vercel: real file in public/ (Muse build imports the .cjs asset)
+const pushWorkerUrl = pushWorkerAsset as unknown as string;
 import headphonesImg from "./assets/headphones.webp";
 import earbudsImg from "./assets/earbuds.jpg";
 import espressoImg from "./assets/espresso.webp";
@@ -8701,6 +8706,7 @@ function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undef
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [ruName, setRuName] = useState("");
+  const [campaignId, setCampaignId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const configured = status?.configured === true;
@@ -8709,8 +8715,8 @@ function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undef
     queryClient.invalidateQueries({ queryKey: ["connected-accounts"] });
   };
   const save = useMutation({
-    mutationFn: async () => api.saveEbayCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), ruName: ruName.trim() }),
-    onSuccess: () => { setClientId(""); setClientSecret(""); setRuName(""); setMsg(t("ai.keySaved")); refresh(); },
+    mutationFn: async () => api.saveEbayCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), ruName: ruName.trim(), campaignId: campaignId.trim() || undefined }),
+    onSuccess: () => { setClientId(""); setClientSecret(""); setRuName(""); setCampaignId(""); setMsg(t("ai.keySaved")); refresh(); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
   const test = useMutation({
@@ -8732,7 +8738,7 @@ function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undef
       </div>
       <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.ebay.powers")}</p>
       {configured && status?.clientIdMasked && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.ebay.savedLine", { masked: status.clientIdMasked })}</p>
+        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.ebay.savedLine", { masked: status.clientIdMasked })}{status.campaignSet ? ` · ${t("rapi.ebay.campaignOn")}` : ""}</p>
       )}
       {status?.lastTestMessage && status.lastTestOk === false && (
         <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
@@ -8755,6 +8761,7 @@ function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undef
         <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.ebay.campaign")}><input aria-label={t("rapi.ebay.campaign")} {...FIELDS.saveEbayCredentials.campaignId} className={inputCls} value={campaignId} onChange={(e) => setCampaignId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
           <button type="submit" className={btnPrimary} disabled={save.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>
             {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
@@ -8878,6 +8885,89 @@ function AmazonApiCard({ status }: { status: RetailerApiStatus["amazon"] | undef
   );
 }
 
+function AwinApiCard({ status }: { status: RetailerApiStatus["awin"] | undefined }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [publisherId, setPublisherId] = useState("");
+  const [feedApiKey, setFeedApiKey] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const configured = status?.configured === true;
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
+  const save = useMutation({
+    mutationFn: async () => api.saveAwinCredentials({ publisherId: publisherId.trim(), feedApiKey: feedApiKey.trim() }),
+    onSuccess: () => { setPublisherId(""); setFeedApiKey(""); setMsg(t("ai.keySaved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const test = useMutation({
+    mutationFn: async () => api.testRetailerApi({ retailer: "awin" }),
+    onSuccess: (r) => { setMsg(r.message); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const remove = useMutation({
+    mutationFn: async () => api.removeAwinCredentials({}),
+    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const steps = t("rapi.awin.steps").split("\n");
+  return (
+    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.awin.name")}</h4>
+        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
+      </div>
+      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.awin.powers")}</p>
+      {configured && status?.publisherId && (
+        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.awin.savedLine", { id: status.publisherId })}</p>
+      )}
+      {configured && status && status.advertisers.length > 0 && (
+        <p className="mt-1 text-sm text-[var(--dim)]">{t("rapi.awin.advertisers", { names: status.advertisers.join(", ") })}</p>
+      )}
+      {status?.lastTestMessage && status.lastTestOk === false && (
+        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
+      )}
+      <ol className="mt-3 grid gap-1.5">
+        {steps.map((s, i) => (
+          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
+            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
+            <span>{s}</span>
+          </li>
+        ))}
+      </ol>
+      <a href="https://help.awin.com/developers/docs/downloading-a-list-of-your-product-feeds" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
+        {t("rapi.awin.link")} <ArrowRight className="h-4 w-4" aria-hidden />
+      </a>
+      <form
+        className="mt-2 grid gap-2 sm:grid-cols-2"
+        onSubmit={(e) => { e.preventDefault(); if (publisherId.trim() && feedApiKey.trim()) save.mutate(); }}
+      >
+        <Field label={t("rapi.awin.publisherId")}><input aria-label={t("rapi.awin.publisherId")} {...FIELDS.saveAwinCredentials.publisherId} className={inputCls} value={publisherId} onChange={(e) => setPublisherId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
+        <Field label={t("rapi.awin.feedKey")}><input aria-label={t("rapi.awin.feedKey")} {...FIELDS.saveAwinCredentials.feedApiKey} type="password" className={inputCls} value={feedApiKey} onChange={(e) => setFeedApiKey(e.target.value)} autoComplete="off" /></Field>
+        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+          <button type="submit" className={btnPrimary} disabled={save.isPending || !publisherId.trim() || !feedApiKey.trim()}>
+            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
+          </button>
+          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
+          </button>
+          {configured && !confirmRemove && (
+            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
+          )}
+          {configured && confirmRemove && (
+            <>
+              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
+            </>
+          )}
+        </div>
+      </form>
+      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
+    </article>
+  );
+}
+
 function RetailerApiConnections({ go }: { go: (tab: Tab) => void }) {
   useLang();
   const q = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
@@ -8891,6 +8981,7 @@ function RetailerApiConnections({ go }: { go: (tab: Tab) => void }) {
         <div className="mt-4 grid gap-3">
           <EbayApiCard status={q.data.ebay} go={go} />
           <AmazonApiCard status={q.data.amazon} />
+          <AwinApiCard status={q.data.awin} />
           {["OTTO", t("rapi.mms")].map((name) => (
             <div key={name} className="flex flex-wrap items-center gap-2 rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
               <span className="font-display text-sm font-extrabold text-[var(--text)]">{name}</span>
@@ -9381,22 +9472,115 @@ function GroupBuysSection() {
 }
 
 // ------------------------------------------------- Push alerts (Profile)
-// Real browser permission flow for push alerts on THIS device. The
-// permission request is genuine; delivery itself turns on only when
-// the deployment carries the owner's VAPID keys — getAlertSetup says
-// whether they exist, and the copy below never claims a push was (or
-// can be) sent before then. Email-alert readiness is reported from
-// the same server check.
+// Real Web Push on THIS device, free and standard: the browser asks
+// permission, Owlget registers its service worker, subscribes with
+// the server's VAPID public key, and stores the subscription
+// server-side. Price-drop / protection alerts then arrive even when
+// Owlget is closed. Until the owner generates the (free) VAPID keys
+// in Admin, the row says so plainly and the in-app bell is where
+// alerts appear — nothing ever claims a push was sent when it wasn't.
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = window.atob((base64 + padding).replace(/-/g, "+").replace(/_/g, "/"));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+function keyToBase64Url(key: ArrayBuffer | null): string {
+  if (!key) return "";
+  const bytes = new Uint8Array(key);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return window.btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function registerPushWorker(): Promise<ServiceWorkerRegistration> {
+  return navigator.serviceWorker.register(pushWorkerUrl, { scope: "./" });
+}
 function PushAlertsRow() {
   useLang();
+  const queryClient = useQueryClient();
   const setupQ = useQuery({ queryKey: ["alert-setup"], queryFn: () => api.getAlertSetup({}) });
-  const supported = typeof window !== "undefined" && "Notification" in window;
+  const supported = typeof window !== "undefined" && "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
   const [perm, setPerm] = useState<string>(() => (typeof Notification !== "undefined" ? Notification.permission : "unsupported"));
-  async function enable() {
-    if (!supported) return;
-    try { setPerm(await Notification.requestPermission()); } catch { /* permission state unchanged */ }
-  }
+  const [subscribed, setSubscribed] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
   const setup = setupQ.data;
+  const isIos = typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = typeof window !== "undefined" && (window.matchMedia("(display-mode: standalone)").matches || (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+
+  useEffect(() => {
+    if (!supported) return;
+    let cancelled = false;
+    navigator.serviceWorker.getRegistration("./")
+      .then((reg) => reg?.pushManager.getSubscription())
+      .then((sub) => { if (!cancelled) setSubscribed(sub != null); })
+      .catch(() => { if (!cancelled) setSubscribed(false); });
+    return () => { cancelled = true; };
+  }, [supported]);
+
+  async function enable() {
+    if (!supported || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const permission = await Notification.requestPermission();
+      setPerm(permission);
+      if (permission !== "granted") return;
+      if (!setup?.vapidPublicKey) {
+        setMsg(t("push.waitingKeys"));
+        return;
+      }
+      const reg = await registerPushWorker();
+      await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const sub = existing ?? (await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(setup.vapidPublicKey) as BufferSource,
+      }));
+      await api.savePushSubscription({
+        endpoint: sub.endpoint,
+        p256dh: keyToBase64Url(sub.getKey("p256dh")),
+        auth: keyToBase64Url(sub.getKey("auth")),
+        userAgent: navigator.userAgent.slice(0, 300),
+      });
+      setSubscribed(true);
+      setMsg(t("push.enabledMsg"));
+      queryClient.invalidateQueries({ queryKey: ["alert-setup"] });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : t("push.enableFail"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disable() {
+    if (!supported || busy) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("./");
+      const sub = await reg?.pushManager.getSubscription();
+      if (sub) {
+        await api.deletePushSubscription({ endpoint: sub.endpoint }).catch(() => undefined);
+        await sub.unsubscribe().catch(() => false);
+      }
+      setSubscribed(false);
+      setMsg(t("push.disabledMsg"));
+      queryClient.invalidateQueries({ queryKey: ["alert-setup"] });
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : t("common.error"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const test = useMutation({
+    mutationFn: async () => api.sendTestPush({}),
+    onSuccess: (r) => setMsg(r.message),
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+
   return (
     <div className="rounded-2xl bg-[var(--surface-2)] px-4 py-3">
       <div className="flex min-h-11 flex-wrap items-center gap-3">
@@ -9406,16 +9590,117 @@ function PushAlertsRow() {
         </span>
         {!supported ? (
           <span className="shrink-0 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]">{t("push.unsupported")}</span>
-        ) : perm === "granted" ? (
+        ) : subscribed ? (
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("push.on")}</span>
         ) : (
-          <button type="button" className={btnGhost} onClick={() => void enable()}>{t("push.enable")}</button>
+          <button type="button" className={btnGhost} disabled={busy} onClick={() => void enable()}>{busy ? t("push.enabling") : t("push.enable")}</button>
         )}
       </div>
+      {supported && subscribed && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" className={btnGhost} disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? t("ai.testing") : t("push.testBtn")}</button>
+          <button type="button" className={btnGhost} disabled={busy} onClick={() => void disable()}>{t("push.disable")}</button>
+        </div>
+      )}
       {supported && perm === "denied" && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.denied")}</p>}
-      {supported && perm === "granted" && setup && !setup.vapidPublicKey && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.waitingKeys")}</p>}
+      {supported && isIos && !standalone && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.iosHint")}</p>}
+      {supported && setup && !setup.vapidConfigured && <p role="status" className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("push.waitingKeys")}</p>}
+      {setup && setup.subscriptionCount > 0 && <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">{t("push.deviceCount", { n: String(setup.subscriptionCount) })}</p>}
+      {msg && <p role="status" className="mt-2 text-xs font-semibold leading-relaxed text-[var(--text)]">{msg}</p>}
       {setup && <p className="mt-1.5 text-xs leading-relaxed text-[var(--dim)]">{setup.emailProviderSet ? t("push.emailReady") : t("push.emailWaiting")}</p>}
     </div>
+  );
+}
+
+// ------------------------------------------------- Push alerts (Admin)
+// Owner setup for free Web Push: one tap generates the VAPID key pair
+// server-side (or paste your own / use deployment env vars), then
+// every device enables push in Profile → Notifications and price-drop
+// alerts are delivered by the browser's own push service — no vendor,
+// no per-message cost.
+function PushAdminCard() {
+  useLang();
+  const queryClient = useQueryClient();
+  const setupQ = useQuery({ queryKey: ["alert-setup"], queryFn: () => api.getAlertSetup({}) });
+  const [subject, setSubject] = useState("");
+  const [publicKey, setPublicKey] = useState("");
+  const [privateKey, setPrivateKey] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmRotate, setConfirmRotate] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const setup = setupQ.data;
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["alert-setup"] });
+    queryClient.invalidateQueries({ queryKey: ["production-config"] });
+  };
+  const generate = useMutation({
+    mutationFn: async () => api.generateVapidKeys({ subject: subject.trim() || undefined }),
+    onSuccess: (r) => { setMsg(r.message); setConfirmRotate(false); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const saveOwn = useMutation({
+    mutationFn: async () => api.saveVapidKeys({ publicKey: publicKey.trim(), privateKey: privateKey.trim(), subject: subject.trim() || undefined }),
+    onSuccess: (r) => { setMsg(r.message); if (r.ok) { setPublicKey(""); setPrivateKey(""); } refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const remove = useMutation({
+    mutationFn: async () => api.removeVapidKeys({}),
+    onSuccess: () => { setMsg(t("pushAdmin.removed")); setConfirmRemove(false); refresh(); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const test = useMutation({
+    mutationFn: async () => api.sendTestPush({}),
+    onSuccess: (r) => setMsg(r.message),
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  return (
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("pushAdmin.title")}>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Bell className="h-5 w-5" aria-hidden /> {t("pushAdmin.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("pushAdmin.body")}</p>
+      {setup && (
+        <p className="mt-3 inline-flex flex-wrap items-center gap-2 text-sm font-bold text-[var(--text)]">
+          {setup.vapidConfigured ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t(setup.vapidSource === "env" ? "pushAdmin.sourceEnv" : "pushAdmin.sourceSaved")}</span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#fdeeda] px-2.5 py-1 text-xs font-extrabold text-black">{t("pushAdmin.notSet")}</span>
+          )}
+          <span className="text-xs font-semibold text-[var(--dim)]">{t("push.deviceCount", { n: String(setup.subscriptionCount) })}</span>
+        </p>
+      )}
+      <div className="mt-3 grid gap-2">
+        <Field label={t("pushAdmin.subject")}><input aria-label={t("pushAdmin.subject")} {...FIELDS.generateVapidKeys.subject} className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="mailto:you@example.com" autoComplete="off" /></Field>
+        <div className="flex flex-wrap items-center gap-2">
+          {!setup?.vapidConfigured || confirmRotate ? (
+            <button type="button" className={btnPrimary} disabled={generate.isPending} onClick={() => generate.mutate()}>
+              {generate.isPending ? t("pushAdmin.generating") : setup?.vapidConfigured ? t("pushAdmin.rotateYes") : t("pushAdmin.generate")}
+            </button>
+          ) : (
+            <button type="button" className={btnGhost} onClick={() => setConfirmRotate(true)}>{t("pushAdmin.rotate")}</button>
+          )}
+          {confirmRotate && <button type="button" className={btnGhost} onClick={() => setConfirmRotate(false)}>{t("ai.keepKey")}</button>}
+          <button type="button" className={btnGhost} disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? t("ai.testing") : t("push.testBtn")}</button>
+          {setup?.vapidSource === "saved" && !confirmRemove && (
+            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
+          )}
+          {confirmRemove && (
+            <>
+              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>{t("ai.yesRemove")}</button>
+              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
+            </>
+          )}
+        </div>
+        {confirmRotate && <p role="status" className="text-xs leading-relaxed text-[var(--dim)]">{t("pushAdmin.rotateWarn")}</p>}
+        <details className="rounded-2xl bg-[var(--surface-2)] px-4 py-3">
+          <summary className="min-h-11 cursor-pointer text-sm font-bold text-[var(--text)]">{t("pushAdmin.ownKeys")}</summary>
+          <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); if (publicKey.trim() && privateKey.trim()) saveOwn.mutate(); }}>
+            <Field label={t("pushAdmin.publicKey")}><input aria-label={t("pushAdmin.publicKey")} {...FIELDS.saveVapidKeys.publicKey} className={inputCls} value={publicKey} onChange={(e) => setPublicKey(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("pushAdmin.privateKey")}><input aria-label={t("pushAdmin.privateKey")} {...FIELDS.saveVapidKeys.privateKey} type="password" className={inputCls} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} autoComplete="off" /></Field>
+            <div><button type="submit" className={btnGhost} disabled={saveOwn.isPending || !publicKey.trim() || !privateKey.trim()}>{t("ai.saveKey")}</button></div>
+          </form>
+        </details>
+      </div>
+      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
+    </section>
   );
 }
 
@@ -9628,9 +9913,11 @@ function ProductionReadiness() {
         { label: t("ready.stripeSecret"), set: cfg.payments.stripeSecretSet },
         { label: t("ready.stripePublishable"), set: cfg.payments.stripePublishableSet },
         { label: t("ready.stripePrice"), set: cfg.payments.stripePriceSet },
-        { label: t("ready.vapidPublic"), set: cfg.alerts.vapidPublicSet },
-        { label: t("ready.vapidPrivate"), set: cfg.alerts.vapidPrivateSet },
+        { label: t("ready.vapidPublic"), set: cfg.alerts.vapidPublicSet || cfg.alerts.vapidSavedInApp },
+        { label: t("ready.vapidPrivate"), set: cfg.alerts.vapidPrivateSet || cfg.alerts.vapidSavedInApp },
         { label: t("ready.resend"), set: cfg.alerts.resendSet },
+        { label: t("ready.awin"), set: cfg.integrations.awinSet },
+        { label: t("ready.ebay"), set: cfg.integrations.ebaySet },
       ]
     : [];
   return (
@@ -9950,6 +10237,7 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
 }
 
 const SITE_CHECK: { status: "fixed" | "ok" | "open"; en: string; de: string }[] = [
+  { status: "ok", en: "FREE BATCH PROOF CHECKLIST — PUSH / AWIN / EBAY / VOICE / CARS / MOBILE, 11 Dec 2026. PASS (built + tested this build): (1) WEB PUSH, free standard VAPID, no vendor: server generates/saves the key pair (Admin → Push alerts, one tap), encrypts payloads itself (RFC 8291 aes128gcm + RFC 8292 JWT, pure WebCrypto), stores per-device subscriptions, and sends on real events only — wishlist price crossing its target and price-protection drops (manual + autopilot, transition-only, no spam). Crypto proof: a payload encrypted by the new code was independently decrypted and matched byte-for-byte, VAPID JWT signature verified; sandbox end-to-end: keys generated, subscription saved, test push reached Google's real push service (FCM), which reported the synthetic subscription expired — it was pruned and counted honestly (sent 0 / removed 1), no fake success. Profile → Notifications enables/disables push on the device and can send a test; key rotation clears old subscriptions. (2) AWIN, integration-ready and honest: publisher ID + Create-a-Feed data-feed key saved in Admin → Retailer APIs (or AWIN_PUBLISHER_ID/AWIN_FEED_API_KEY env); the server lists joined advertiser feeds, downloads up to 3 relevant EUR feeds (6 MB/15 s caps), parses the CSV and merges tracked-link offers (aw_deep_link, 'Awin feed' source) into the same deal search, wishlist and autopilot — inert with zero behaviour change until credentials exist. Proof: no-credentials test answers honestly; a fake key was refused by Awin's real endpoint (HTTP 401) with the feed-key-vs-API-token explanation. (3) EBAY: existing Browse API + OAuth seller connection kept; credentials now also read from EBAY_CLIENT_ID/EBAY_CLIENT_SECRET/EBAY_RUNAME env, and an optional free eBay Partner Network campaign ID (Admin field or EBAY_CAMPAIGN_ID) switches Browse results to tracked affiliate links at the same buyer price. Proof: no-credentials test answers honestly, nothing faked. (4) VOICE: locked-voice synthesis returned real MP3 audio from Cartesia (the one locked voice ID; ElevenLabs/Gemini same-voice fallbacks, NEVER the device voice — failure retries then silence). (5) CARS: live search 'Volkswagen Golf', Germany, €20,000 returned 3 verified mobile.de listings with exact URLs/specs (cheapest €16,990, 69,090 km, diesel). (6) DEAL SEARCH regression after the Awin merge: Sony WH-1000XM5 returned 6 real offers, best NEW €177.99 correctly badged over a cheaper refurbished €176.99. (7) BUG FIXED in the A–Z pass: autopilot wishlist checks stored price+delivery into the same field the manual check fills with the item price, so target-hit state flipped meaning by path — both now store/compare the item price. (8) DESIGN/MOBILE: audit clean — 0px phone overflow, no console errors, no broken images; Admin Retailer APIs (eBay campaign field, Awin card), Push alerts card, readiness rows (VAPID/Awin/eBay honest Set/Missing) and launch checklist (alerts Done once keys exist, Awin Open until test passes) verified in the live phone probe; stale copy that claimed push was not connected corrected. OPEN — needs Omar/accounts/devices, nothing here is claimed live: generate the VAPID keys in the real Admin (sandbox keys do not ship) and enable push on each device (iPhone: add Owlget to the Home Screen first); join Awin as publisher, join retailer programmes, save publisher ID + feed key and pass the test before Awin offers can appear; eBay developer app credentials/approval for live Browse, EPN campaign ID optional; Omar's own phone voice check. Package synced to the Vercel zip with typechecks/tests/build green — NOT deployed, by instruction.", de: "BEWEIS-CHECKLISTE KOSTENLOS-BATCH — PUSH / AWIN / EBAY / STIMME / AUTOS / MOBIL, 11. Dez. 2026. BESTANDEN (gebaut + in diesem Build getestet): (1) WEB PUSH, kostenloser Standard-VAPID, kein Anbieter: Der Server erzeugt/speichert das Schlüsselpaar (Admin → Push-Alarme, ein Tipp), verschlüsselt Payloads selbst (RFC 8291 aes128gcm + RFC 8292 JWT, reines WebCrypto), speichert Geräte-Abonnements und sendet nur bei echten Ereignissen — Wunschlisten-Preis erreicht das Ziel und Preisschutz-Treffer (manuell + Autopilot, nur beim Übergang, kein Spam). Krypto-Beweis: Ein von dem neuen Code verschlüsselter Payload wurde unabhängig entschlüsselt und stimmte Byte für Byte; VAPID-JWT-Signatur verifiziert; Sandbox Ende-zu-Ende: Schlüssel erzeugt, Abonnement gespeichert, Test-Push erreichte Googles echten Push-Dienst (FCM), der das synthetische Abonnement als abgelaufen meldete — es wurde entfernt und ehrlich gezählt (gesendet 0 / entfernt 1), kein vorgetäuschter Erfolg. Profil → Benachrichtigungen aktiviert/deaktiviert Push auf dem Gerät und kann einen Test senden; Schlüsselrotation löscht alte Abonnements. (2) AWIN, integrationsbereit und ehrlich: Publisher-ID + Create-a-Feed-Datenfeed-Schlüssel in Admin → Händler-APIs (oder Env AWIN_PUBLISHER_ID/AWIN_FEED_API_KEY); der Server listet die beigetretenen Advertiser-Feeds, lädt bis zu 3 relevante EUR-Feeds (6-MB-/15-s-Limits), parst das CSV und mischt Angebote mit Tracking-Links (aw_deep_link, Quelle 'Awin feed') in dieselbe Deal-Suche, Wunschliste und Autopilot — ohne Zugangsdaten komplett inaktiv, null Verhaltensänderung. Beweis: Test ohne Zugangsdaten antwortet ehrlich; ein falscher Schlüssel wurde von Awins echtem Endpunkt abgelehnt (HTTP 401) mit der Erklärung Feed-Schlüssel vs. API-Token. (3) EBAY: Bestehende Browse-API + OAuth-Verkäuferverbindung bleiben; Zugangsdaten kommen jetzt auch aus den Env-Variablen EBAY_CLIENT_ID/EBAY_CLIENT_SECRET/EBAY_RUNAME, und eine optionale kostenlose eBay-Partner-Network-Campaign-ID (Admin-Feld oder EBAY_CAMPAIGN_ID) schaltet Browse-Ergebnisse auf getrackte Affiliate-Links zum gleichen Käuferpreis. Beweis: Test ohne Zugangsdaten antwortet ehrlich, nichts vorgetäuscht. (4) STIMME: Die Synthese der gesperrten Stimme lieferte echtes MP3-Audio von Cartesia (die eine gesperrte Stimm-ID; ElevenLabs/Gemini als Ersatz derselben Stimme, NIE die Gerätestimme — Fehler wiederholt, dann Stille). (5) AUTOS: Live-Suche 'Volkswagen Golf', Deutschland, 20.000 € lieferte 3 verifizierte mobile.de-Anzeigen mit exakten URLs/Daten (günstigster 16.990 €, 69.090 km, Diesel). (6) DEAL-SUCHE Regression nach der Awin-Einbindung: Sony WH-1000XM5 lieferte 6 echte Angebote, bestes NEUES 177,99 € korrekt vor einem günstigeren generalüberholten 176,99 € markiert. (7) BUG BEHOBEN im A–Z-Durchgang: Autopilot-Wunschlistenprüfungen speicherten Preis+Versand in dasselbe Feld, das die manuelle Prüfung mit dem Artikelpreis füllt — der Ziel-Erreicht-Status wechselte je nach Pfad die Bedeutung; beide speichern/vergleichen jetzt den Artikelpreis. (8) DESIGN/MOBIL: Audit sauber — 0 px Überlauf auf dem Handy, keine Konsolenfehler, keine kaputten Bilder; Admin Händler-APIs (eBay-Campaign-Feld, Awin-Karte), Push-Alarme-Karte, Readiness-Zeilen (VAPID/Awin/eBay ehrlich Gesetzt/Fehlt) und Start-Checkliste (Alarme Erledigt, sobald Schlüssel existieren, Awin Offen bis Test besteht) in der Live-Handy-Probe verifiziert; veraltete Texte, die Push als nicht verbunden darstellten, korrigiert. OFFEN — braucht Omar/Konten/Geräte, nichts davon wird als live behauptet: VAPID-Schlüssel in der echten Admin erzeugen (Sandbox-Schlüssel werden nicht ausgeliefert) und Push auf jedem Gerät aktivieren (iPhone: Owlget zuerst zum Home-Bildschirm hinzufügen); Awin als Publisher beitreten, Händlerprogrammen beitreten, Publisher-ID + Feed-Schlüssel speichern und Test bestehen, bevor Awin-Angebote erscheinen können; eBay-Developer-App-Zugangsdaten/Freigabe für Live-Browse, EPN-Campaign-ID optional; Omars eigene Handy-Stimmprüfung. Paket in die Vercel-ZIP synchronisiert, Typechecks/Tests/Build grün — NICHT deployed, wie angewiesen." },
   { status: "fixed", en: "AIRPODS LIVE FAIL FIX — BEST PRICE / BADGE / IMAGE / REDIRECT, 11 Dec 2026 — My products PASSED; the AirPods search still failed: an OUT-OF-STOCK REFURBISHED offer headlined as cheapest, the wrong product image/link shipped, and the badges contradicted each other. NOW ONE HEADLINE RULE everywhere (server-side, single source): an offer may headline — best price, cheapest badge, verdict sentence, Buy pick, wishlist and price-protection figures — only when it is NOT out of stock and NOT refurbished/used/B-Ware, unless the user's own words asked for refurbished. (1) ONE SOURCE FOR THE BADGE: the server stamps exactly one offer per report with isBestPrice (markBestOffer/bestOfferIndex); the Find deals card, chat rows, live orb, swipe deck and the 'I bought this' form all render/default from that flag and the derived bestPriceCents — no client recomputes its own cheapest anymore (the orb used the top-3, chat the top-4, the card only trusted offers: three different 'cheapest' offers). When nothing shown is eligible, the report honestly has NO best price and NO badge. (2) BUY: pickBuyOffer excludes refurbished stock the user didn't ask for, reports it in skippedCheaper with the new 'refurbished' reason, and prepareBuy can answer the new 'refurbished_only' block; the refurbished-condition parser no longer brands a new product refurbished over a bare 'used' in body text. (3) EXACT TITLES VISIBLE: every Deals row (and chat row, and the risky-sellers section) now prints the offer's exact source title under the retailer name — previously the title existed only as the thumbnail's alt text. (4) LOGO IMAGES REJECTED: og-default / logo / placeholder / share images are refused at the page fetch, the evidence merge, the exact-product and Buy gates, and stripped from saved reports on read (isJunkProductImage) — a shop's logo is never the product's photo again. (5) REDIRECTS VERIFIED: fetchRetailerPage and the live link checker now verify a redirect's landing page against the product — a cross-host redirect (or any redirect for a model-coded product) whose final title names a different product (the Geizhals AirPods link landing on a RAM kit) is rejected as a dead/wrong link. (6) STOCK ALWAYS LABELLED: every row states its stock explicitly — In stock / Low stock / Out of stock / 'Stock not confirmed' when the source page said nothing — instead of a missing badge implying availability.", de: "AIRPODS-LIVE-FEHLER BEHOBEN — BESTPREIS / BADGE / BILD / WEITERLEITUNG, 11. Dez. 2026 — „Meine Produkte“ BESTAND; die AirPods-Suche fiel weiter durch: ein AUSVERKAUFTES, GENERALÜBERHOLTES Angebot stand als günstigstes da, falsches Produktbild/falscher Link, widersprüchliche Badges. JETZT EINE SCHLAGZEILEN-REGEL überall (serverseitig, eine Quelle): Ein Angebot darf nur dann Schlagzeile sein — Bestpreis, Günstigste-Badge, Urteilssatz, Kauf-Auswahl, Wunschlisten- und Preisschutz-Zahlen — wenn es NICHT ausverkauft und NICHT generalüberholt/gebraucht/B-Ware ist, außer der Nutzer hat selbst danach gesucht. (1) EINE QUELLE FÜR DAS BADGE: Der Server markiert genau ein Angebot pro Bericht mit isBestPrice (markBestOffer/bestOfferIndex); Deals-Karte, Chat-Zeilen, Live-Kugel, Wisch-Deck und das Formular „Ich habe das gekauft“ rendern/starten alle von dieser Markierung und dem abgeleiteten bestPriceCents — kein Client berechnet mehr sein eigenes „günstigstes“ (die Kugel nahm die Top 3, der Chat die Top 4, die Karte nur vertrauenswürdige Angebote: drei verschiedene „günstigste“ Angebote). Ist nichts Gezeigtes berechtigt, hat der Bericht ehrlich KEINEN Bestpreis und KEIN Badge. (2) KAUF: pickBuyOffer schließt nicht angefragte generalüberholte Ware aus, meldet sie in skippedCheaper mit dem neuen Grund „refurbished“, und prepareBuy kann mit dem neuen Block „refurbished_only“ antworten; der Zustands-Parser brandmarkt ein neues Produkt nicht mehr wegen eines bloßen „used“ im Text als generalüberholt. (3) EXAKTE TITEL SICHTBAR: Jede Deals-Zeile (und Chat-Zeile und der Risiko-Verkäufer-Bereich) zeigt jetzt den exakten Quelltitel des Angebots unter dem Händlernamen — vorher existierte der Titel nur als Alt-Text des Vorschaubilds. (4) LOGO-BILDER ABGELEHNT: og-default-/Logo-/Platzhalter-/Share-Bilder werden beim Seitenabruf, beim Zusammenführen der Belege, an den Exakt-Produkt- und Kauf-Gates abgelehnt und beim Lesen aus gespeicherten Berichten entfernt (isJunkProductImage) — ein Shop-Logo ist nie wieder das Produktfoto. (5) WEITERLEITUNGEN GEPRÜFT: fetchRetailerPage und die Live-Linkprüfung verifizieren jetzt die Zielseite einer Weiterleitung gegen das Produkt — eine hostübergreifende Weiterleitung (oder jede Weiterleitung bei einem Produkt mit Modellcode), deren endgültiger Titel ein anderes Produkt nennt (der Geizhals-AirPods-Link landete auf einem RAM-Kit), wird als toter/falscher Link abgelehnt. (6) BESTAND IMMER BESCHRIFTET: Jede Zeile nennt ihren Bestand ausdrücklich — Auf Lager / Wenig Bestand / Ausverkauft / „Bestand nicht bestätigt“, wenn die Quellseite nichts sagte — statt dass ein fehlendes Badge Verfügbarkeit suggeriert." },
   { status: "fixed", en: "CHEAPEST-DEFAULT + PENDING COPY + ORB STATE FIX, 10 Dec 2026 — the live retest still failed Buy: it defaulted to Conrad €242.86 over the eBay €159.99 the report itself showed cheapest. ROOT CAUSE: the previous fix made pickBuyOffer silently drop trust-flagged RISKY sellers whenever a trusted offer existed — an honest-sounding rule that broke the user's plain expectation: the cheapest eligible offer shown IS the buy default. NOW: (1) BUY DEFAULT = CHEAPEST ELIGIBLE, ALWAYS: pickBuyOffer ranks the eligible pool (verified product page + exact title) by true total with NO trust filter; a risk flag changes nothing about the pick. The card warns loudly instead — red risk panel with the seller's flagged reasons ('check the seller's ratings, returns and buyer protection before you pay') — and the other eligible offers (Conrad included) are explicit 'Switch to …' alternative buttons with trusted/higher-risk badges; the user's selection (offerUrl) is honoured by prepareBuy, buyDealForMe AND confirmDealBought, so the filed order is the offer they actually paid on. A cheaper offer is skipped ONLY for true ineligibility (no verified product page / category-search-guide link, wrong product or generation, or a price-comparison page nobody can pay on) and prepareBuy reports it in skippedCheaper with the reason, which the card prints. (2) PENDING COPY FOLLOWS window.open: the card tracks the real handle — null/blocked shows 'Your browser blocked the product page tab, so the page did NOT open … tap Open the product page'; a real handle shows the opened wording; a deal that was already pending when the card loaded uses neutral copy that claims nothing about a tab. Nothing is filed until 'I paid' either way, and unknown delivery still reads 'price + delivery at checkout'. (3) ORB STEPS DERIVE FROM REAL STATE: the orb no longer runs a linear Searching→Comparing→Negotiating→Ready index (which ticked Negotiating for free). Each step carries its own state from the chat: Searching/Comparing tick only when a search actually ran and returned the deal; the Negotiating step EXISTS only when a real negotiation record exists for that deal (server row linked to the deal, or a server-created draft in this chat); a deal in Pending payment (status approved) shows a current 'Pending payment' step instead of 'Ready to approve'. (4) ORB GREETING TTS: opening the orb now speaks a greeting through the gesture-unlocked shared audio element in the one locked voice — pure TTS that never waits for microphone permission; a failure surfaces the honest note + Retry inside the orb via the existing voiceNote path instead of being swallowed. Mic-blocked stays the honest BLOCKED state with the mute button hidden, as before.", de: "FIX: GÜNSTIGSTE ALS STANDARD + PENDING-TEXT + KUGEL-STATUS, 10. Dez. 2026 — der Live-Nachtest fiel beim Kauf weiter durch: Standard war Conrad 242,86 € statt des im Bericht als günstigstes gezeigten eBay-Angebots zu 159,99 €. URSACHE: Der vorherige Fix ließ pickBuyOffer Verkäufer mit RISIKO-Markierung still fallen, sobald ein vertrauenswürdiges Angebot existierte — eine ehrlich klingende Regel, die die klare Erwartung des Nutzers brach: Das günstigste kaufbare gezeigte Angebot IST der Kauf-Standard. JETZT: (1) KAUF-STANDARD = GÜNSTIGSTES KAUFBARES ANGEBOT, IMMER: pickBuyOffer sortiert die kaufbaren Angebote (geprüfte Produktseite + exakter Titel) nach echtem Gesamtpreis OHNE Vertrauens-Filter; eine Risiko-Markierung ändert an der Auswahl nichts. Die Karte warnt stattdessen laut — rotes Risiko-Panel mit den markierten Gründen („Prüfen Sie Bewertungen, Rückgaberecht und Käuferschutz, bevor Sie zahlen“) — und die anderen kaufbaren Angebote (Conrad inklusive) sind explizite „Wechseln zu …“-Buttons mit Vertrauens-/Risiko-Badge; die Auswahl des Nutzers (offerUrl) respektieren prepareBuy, buyDealForMe UND confirmDealBought, sodass die abgelegte Bestellung das Angebot ist, für das wirklich gezahlt wurde. Ein günstigeres Angebot wird NUR bei echter Nicht-Kaufbarkeit übersprungen (keine geprüfte Produktseite / Kategorie-Such-Ratgeber-Link, falsches Produkt oder falsche Generation oder eine Preisvergleichs-Seite, auf der man nicht zahlen kann), und prepareBuy meldet es in skippedCheaper samt Grund, den die Karte ausdruckt. (2) PENDING-TEXT FOLGT window.open: Die Karte verfolgt das echte Handle — null/blockiert zeigt „Ihr Browser hat den Tab blockiert, die Seite wurde NICHT geöffnet … tippen Sie auf Produktseite öffnen“; ein echtes Handle zeigt die Geöffnet-Formulierung; ein Deal, der beim Laden der Karte schon ausstand, nutzt neutrale Formulierung ohne Tab-Behauptung. Angelegt wird bis „Ich habe bezahlt“ in jedem Fall nichts, und unbekannter Versand heißt weiter „Preis + Versand im Checkout“. (3) KUGEL-SCHRITTE AUS ECHTEM STATUS: Die Kugel nutzt keinen linearen Suchen→Vergleichen→Verhandeln→Bereit-Index mehr (der Verhandeln gratis abhakte). Jeder Schritt trägt seinen eigenen Status aus dem Chat: Suchen/Vergleichen haken nur ab, wenn eine Suche wirklich lief und den Deal lieferte; der Schritt Verhandeln EXISTIERT nur, wenn ein echter Verhandlungs-Datensatz für diesen Deal existiert (Server-Zeile mit Deal-Verknüpfung oder ein server-erstellter Entwurf in diesem Chat); ein Deal mit Zahlung ausstehend (Status genehmigt) zeigt einen aktuellen Schritt „Zahlung ausstehend“ statt „Bereit zur Genehmigung“. (4) KUGEL-BEGRÜSSUNG PER TTS: Beim Öffnen spricht die Kugel jetzt eine Begrüßung über das in der Tipp-Geste entsperrte gemeinsame Audio-Element in der einen gesperrten Stimme — reine TTS, die nie auf die Mikrofon-Erlaubnis wartet; ein Fehler zeigt den ehrlichen Hinweis + Wiederholen in der Kugel über den bestehenden voiceNote-Pfad statt verschluckt zu werden. Mikrofon blockiert bleibt der ehrliche BLOCKIERT-Status mit verstecktem Stumm-Button wie bisher." },
   { status: "fixed", en: "LIVE HONESTY FAIL FIX, 10 Dec 2026 — the live retest PASSED search (Sony: eBay €159.99, Geizhals €211.89, Conrad €242.86) and Pending payment, but Buy still defaulted to Conrad, and seven honesty defects sat behind it. ROOT CAUSES + FIXES: (1) BUY PICK: the live link checker treated eBay's bot-wall redirect (/splashui/ etc.) as proof the /itm/ page was dead, downgraded the cheapest offer to a search link and silently removed it from the Buy pick — bot-wall redirects (splash/captcha/challenge/consent/sign-in) no longer count as dead, and the pick now also never defaults to a trust-flagged RISKY seller while a trusted eligible offer exists; Buy defaults to the cheapest eligible offer. The 'I bought this' form also defaulted to offers[0] (the scanned page leads its report — Conrad) and now defaults to the cheapest offer by true total. (2) TOTAL VERIFIED: the buy card ticked 'Exact product & total verified' even when delivery was unknown — the step is now ticked ONLY when delivery is known; otherwise it stays unticked and reads 'Exact product verified — the total is only final at checkout', with the total labelled price + delivery at checkout. (3) CHECKOUT CLAIM: 'Your checkout at {retailer} is open' was not true — approval opens the exact PRODUCT page (Amazon: the basket with the item). The pending copy now says exactly that and warns the shop may ask for sign-in or identity verification; the button reads 'Open the product page'. (4) BEST PRICE HEADER: 'Best price' was offers[0]'s price at save time and was OVERWRITTEN by buyDealForMe / confirmDealBought / approveDealPurchase with the selected offer's price — it is now always the minimum price across the offers the report shows, derived on read, and no buy action writes it again. (5) ADVICE MATHS: getPriceHistory compared the LAST recorded row (the most expensive offer, by insertion order) against the average of all rows and called the current price 'high' next to a far cheaper offer; dealInsights compared a first search against an average/lowest that contained itself. Both now share one maths (checkMinSeries): per-check minimums, latest = the newest check's best, and dealInsights' baseline EXCLUDES the deal's own check — a first search honestly reports no baseline. (6) 'FIND A PRODUCT' CHIP: tapping it sent the literal words as a search for 'a product'. The chip now asks 'Which product are you looking for?' in place and focuses the input; the server refuses the same generic phrase typed or spoken (and any classifier output whose 'product' is generic) with the same question, in all 8 languages. (7) GUIDE/BLOG OFFERS: review/test/guide pages could still surface as offers — NON_PRODUCT_URL now also rejects /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N and blog. paths; known content hosts (YouTube, Reddit, Wikipedia, chip.de, computerbild, test.de, WhatHiFi, TechRadar, RTINGS and peers) are non-product on any path; and a result whose own headline calls itself a review/test/buying guide is rejected in pass 1 and in the model's citable set. (8) ORB: the mute button is HIDDEN while the mic is blocked (there is no live mic to mute; Retry mic is the control), the stage steps use ONE done/current rule (the old special case left 'Negotiating' unfinished while 'Ready' already showed current), and the item card only ever renders a REAL product offer (verified product page + exact source title) — a search-link-only deal shows no item card, in chat, on-device storage and the orb alike.", de: "LIVE-EHRLICHKEITS-FIX, 10. Dez. 2026 — der Live-Nachtest BESTAND die Suche (Sony: eBay 159,99 €, Geizhals 211,89 €, Conrad 242,86 €) und „Zahlung ausstehend“, aber Kauf wählte weiter Conrad, und dahinter lagen sieben Ehrlichkeitsfehler. URSACHEN + FIXES: (1) KAUF-AUSWAHL: Die Live-Linkprüfung wertete eBays Bot-Wall-Weiterleitung (/splashui/ usw.) als Beweis, dass die /itm/-Seite tot sei, stufte das günstigste Angebot auf einen Suchlink herab und entfernte es still aus der Kauf-Auswahl — Bot-Wall-Weiterleitungen (Splash/Captcha/Challenge/Consent/Anmeldung) zählen nicht mehr als tot, und die Auswahl nimmt nie einen als RISKANT markierten Verkäufer als Standard, solange ein vertrauenswürdiges kaufbares Angebot existiert; Kauf startet mit dem günstigsten kaufbaren Angebot. Auch das Formular „Ich habe das gekauft“ startete bei offers[0] (die gescannte Seite führt ihren Bericht — Conrad) und startet jetzt beim günstigsten Angebot nach echtem Gesamtpreis. (2) GESAMTPREIS GEPRÜFT: Die Kaufkarte hakte „Exaktes Produkt & Gesamtpreis geprüft“ auch bei unbekanntem Versand ab — der Schritt ist jetzt NUR bei bekanntem Versand abgehakt; sonst bleibt er offen und lautet „Exaktes Produkt geprüft — der Gesamtpreis steht erst im Checkout fest“, mit dem Label „Preis + Versand im Checkout“. (3) CHECKOUT-BEHAUPTUNG: „Ihr Checkout bei {Händler} ist geöffnet“ stimmte nicht — die Genehmigung öffnet die exakte PRODUKTSEITE (Amazon: der Warenkorb mit dem Artikel). Der Text sagt jetzt genau das und weist darauf hin, dass der Shop eine Anmeldung oder Identitätsprüfung verlangen kann; der Button heißt „Produktseite öffnen“. (4) BESTPREIS-KOPF: „Bester Preis“ war beim Speichern der Preis von offers[0] und wurde von buyDealForMe / confirmDealBought / approveDealPurchase mit dem Preis des gewählten Angebots ÜBERSCHRIEBEN — er ist jetzt immer der Mindestpreis über die Angebote, die der Bericht zeigt, beim Lesen abgeleitet, und keine Kauf-Aktion schreibt ihn mehr. (5) RATGEBER-MATHEMATIK: getPriceHistory verglich die ZULETZT gespeicherte Zeile (das teuerste Angebot, nach Einfügereihenfolge) mit dem Durchschnitt aller Zeilen und nannte den aktuellen Preis „hoch“ — direkt neben einem viel günstigeren Angebot; dealInsights verglich eine erste Suche mit einem Durchschnitt/Tiefstwert, der sie selbst enthielt. Beide teilen jetzt EINE Mathematik (checkMinSeries): Mindestpreis pro Prüfung, „aktuell“ = Bester der neuesten Prüfung, und die Basis von dealInsights SCHLIESST die eigene Prüfung des Deals AUS — eine erste Suche meldet ehrlich „keine Basis“. (6) CHIP „EIN PRODUKT FINDEN“: Tippen sandte die Worte wörtlich als Suche nach „a product“. Der Chip fragt jetzt an Ort und Stelle „Welches Produkt suchen Sie?“ und fokussiert die Eingabe; der Server lehnt dieselbe generische Phrase getippt oder gesprochen ab (und jede Klassifikation, deren „Produkt“ generisch ist) — mit derselben Frage, in allen 8 Sprachen. (7) RATGEBER-/BLOG-ANGEBOTE: Test-/Guide-Seiten konnten weiter als Angebote auftauchen — NON_PRODUCT_URL lehnt jetzt auch /review(s)/, /guide(s)/, /kaufberatung, /how-to/, /test(s)/, /vergleich/, /bestenliste, /top-N und blog.-Pfade ab; bekannte Content-Hosts (YouTube, Reddit, Wikipedia, chip.de, Computerbild, test.de, WhatHiFi, TechRadar, RTINGS u. a.) sind auf jedem Pfad kein Produkt; und ein Ergebnis, dessen eigene Überschrift es als Test/Review/Kaufberatung bezeichnet, wird in Pass 1 und in der zitierbaren Menge des Modells abgelehnt. (8) KUGEL: Der Stumm-Button ist VERSTECKT, solange das Mikrofon blockiert ist (es gibt kein aktives Mikrofon zum Stummschalten; „Mikrofon erneut versuchen“ ist die Kontrolle), die Schritte nutzen EINE Erledigt/Aktuell-Regel (der alte Sonderfall ließ „Verhandeln“ unfertig, während „Bereit“ schon aktuell zeigte), und die Artikelkarte rendert nur je ein ECHTES Produktangebot (geprüfte Produktseite + exakter Quelltitel) — ein Deal nur mit Suchlinks zeigt keine Artikelkarte, im Chat, im Geräte-Speicher und in der Kugel gleichermaßen." },
@@ -10128,7 +10416,8 @@ function LaunchChecklist() {
     // construction: no store app exists yet (the installable web app
     // is tracked on the public status page, not here).
     { label: t("launch.live.payments"), done: cfg ? cfg.payments.stripeSecretSet && cfg.payments.stripePublishableSet && cfg.payments.stripePriceSet : null },
-    { label: t("launch.live.alerts"), done: cfg ? cfg.alerts.vapidPublicSet && cfg.alerts.vapidPrivateSet && cfg.alerts.resendSet : null },
+    { label: t("launch.live.alerts"), done: cfg ? (cfg.alerts.vapidPublicSet && cfg.alerts.vapidPrivateSet) || cfg.alerts.vapidSavedInApp : null },
+    { label: t("launch.live.awin"), done: rapiQ.data ? rapiQ.data.awin.configured && rapiQ.data.awin.lastTestOk === true : null },
     { label: t("launch.live.app"), done: false },
   ];
   const manualRows: { id: string; label: string }[] = [
@@ -10256,6 +10545,7 @@ function AdminView({ go, profile, onProfile }: { go: (t: Tab) => void; profile: 
 
       <AiConnections />
       <RetailerApiConnections go={go} />
+      <PushAdminCard />
       <OAuthSetupSection />
       <ProductionReadiness />
       <LaunchChecklist />

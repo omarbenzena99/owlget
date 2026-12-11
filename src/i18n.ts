@@ -8663,3 +8663,108 @@ const EXTRA31: Partial<Record<Lang, Dict>> = {
 };
 for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA31[l] = { ...EXTRA31.en };
 for (const l of Object.keys(EXTRA31) as Lang[]) { const d = EXTRA31[l]; if (d) Object.assign(DICTS[l], d); }
+
+// EXTRA32 — free batch: real Web Push (VAPID), Awin feeds, eBay EPN
+// campaign. EN + DE written out; other languages inherit EN per-key.
+const EXTRA32: Partial<Record<Lang, Record<string, string>>> = {
+  en: {
+    "push.hint": "Price-drop and refund alerts on this device, even when Owlget is closed. Free standard Web Push — no account with a push vendor.",
+    "push.on": "On",
+    "push.waitingKeys": "Push keys are not set up yet — the owner generates them free in Admin → Push alerts (one tap). Until then the in-app bell is where alerts appear.",
+    "push.enabling": "Enabling…",
+    "push.enableFail": "Push could not be enabled on this device — check the browser's notification permission and try again.",
+    "push.enabledMsg": "Push alerts are on for this device. Send a test to see one arrive.",
+    "push.disabledMsg": "Push alerts are off for this device. The in-app bell keeps working.",
+    "push.disable": "Turn off on this device",
+    "push.testBtn": "Send test push",
+    "push.iosHint": "On iPhone/iPad, push works after adding Owlget to the Home Screen (Share → Add to Home Screen), then opening it from there.",
+    "push.deviceCount": "Devices subscribed: {n}",
+    "pushAdmin.title": "Push alerts (Web Push / VAPID)",
+    "pushAdmin.body": "Free standard browser push — no vendor, no per-message cost. Generate the VAPID key pair here (or set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT in the deployment), then enable push on each device in Profile → Notifications. Price-drop and price-protection alerts are then delivered even when Owlget is closed.",
+    "pushAdmin.notSet": "Keys not set up yet",
+    "pushAdmin.sourceEnv": "Keys from deployment env",
+    "pushAdmin.sourceSaved": "Keys saved in Owlget",
+    "pushAdmin.subject": "Contact (mailto: or https: URL, shown to push services)",
+    "pushAdmin.generate": "Generate free push keys",
+    "pushAdmin.generating": "Generating…",
+    "pushAdmin.rotate": "Rotate keys",
+    "pushAdmin.rotateYes": "Yes, rotate keys",
+    "pushAdmin.rotateWarn": "Rotating clears every device subscription — each device must enable push again afterwards.",
+    "pushAdmin.ownKeys": "Use my own VAPID keys instead",
+    "pushAdmin.publicKey": "VAPID public key",
+    "pushAdmin.privateKey": "VAPID private key (stored server-side, never shown again)",
+    "pushAdmin.removed": "Push keys and device subscriptions removed.",
+    "rapi.awin.name": "Awin retailer feeds",
+    "rapi.awin.powers": "The free EU affiliate network: OTTO, Conrad, MediaMarkt/Saturn-network shops and hundreds more publish product feeds through Awin. Join as a publisher (free), join the retailer programmes, save your publisher ID + data-feed key here — deal searches then check those retailers' own feeds directly, badged “Awin feed”, with tracked links that earn commission at the same price for the buyer.",
+    "rapi.awin.steps": "Create a free Awin publisher account and complete your profile.\nJoin the retailer programmes you want (e.g. OTTO, Conrad, MediaMarkt/Saturn network) and wait for approval.\nIn Awin, open Toolbox → Create-a-Feed, create a feed, and copy the code after apikey/ in its download link — that is the data-feed key (not the Publisher API token).\nSave your publisher ID (the number in your Awin account) and the data-feed key here, then run the test.",
+    "rapi.awin.link": "Awin feed help (official)",
+    "rapi.awin.publisherId": "Awin publisher ID",
+    "rapi.awin.feedKey": "Data-feed key (after apikey/ in a Create-a-Feed link)",
+    "rapi.awin.savedLine": "Publisher ID {id} saved — feed key stored server-side, never shown.",
+    "rapi.awin.advertisers": "Joined advertisers: {names}",
+    "rapi.ebay.campaign": "eBay Partner Network campaign ID (optional, free — tracked links, same price)",
+    "rapi.ebay.campaignOn": "EPN tracked links on",
+    "ready.awin": "Awin feeds (publisher ID + feed key)",
+    "ready.ebay": "eBay developer app",
+    "launch.live.awin": "Awin retailer feeds connected + test passed",
+  },
+  de: {
+    "push.hint": "Preissenkungs- und Rückerstattungs-Alarme auf diesem Gerät, auch wenn Owlget geschlossen ist. Kostenloser Standard-Web-Push — kein Konto bei einem Push-Anbieter.",
+    "push.on": "An",
+    "push.waitingKeys": "Push-Schlüssel sind noch nicht eingerichtet — der Besitzer erzeugt sie kostenlos unter Admin → Push-Alarme (ein Tipp). Bis dahin erscheinen Alarme in der Glocke in der App.",
+    "push.enabling": "Aktivieren…",
+    "push.enableFail": "Push konnte auf diesem Gerät nicht aktiviert werden — prüfen Sie die Benachrichtigungs-Erlaubnis des Browsers und versuchen Sie es erneut.",
+    "push.enabledMsg": "Push-Alarme sind für dieses Gerät an. Senden Sie einen Test, um einen ankommen zu sehen.",
+    "push.disabledMsg": "Push-Alarme sind für dieses Gerät aus. Die Glocke in der App funktioniert weiter.",
+    "push.disable": "Auf diesem Gerät ausschalten",
+    "push.testBtn": "Test-Push senden",
+    "push.iosHint": "Auf iPhone/iPad funktioniert Push, nachdem Owlget zum Home-Bildschirm hinzugefügt wurde (Teilen → Zum Home-Bildschirm) und von dort geöffnet wird.",
+    "push.deviceCount": "Abonnierte Geräte: {n}",
+    "pushAdmin.title": "Push-Alarme (Web Push / VAPID)",
+    "pushAdmin.body": "Kostenloser Standard-Browser-Push — kein Anbieter, keine Kosten pro Nachricht. Erzeugen Sie hier das VAPID-Schlüsselpaar (oder setzen Sie VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT in der Bereitstellung) und aktivieren Sie dann Push auf jedem Gerät unter Profil → Benachrichtigungen. Preissenkungs- und Preisschutz-Alarme kommen dann auch bei geschlossenem Owlget an.",
+    "pushAdmin.notSet": "Schlüssel noch nicht eingerichtet",
+    "pushAdmin.sourceEnv": "Schlüssel aus Bereitstellungs-Env",
+    "pushAdmin.sourceSaved": "Schlüssel in Owlget gespeichert",
+    "pushAdmin.subject": "Kontakt (mailto: oder https:-URL, wird Push-Diensten gezeigt)",
+    "pushAdmin.generate": "Kostenlose Push-Schlüssel erzeugen",
+    "pushAdmin.generating": "Erzeugen…",
+    "pushAdmin.rotate": "Schlüssel rotieren",
+    "pushAdmin.rotateYes": "Ja, Schlüssel rotieren",
+    "pushAdmin.rotateWarn": "Rotieren löscht jedes Geräte-Abonnement — jedes Gerät muss Push danach erneut aktivieren.",
+    "pushAdmin.ownKeys": "Stattdessen meine eigenen VAPID-Schlüssel verwenden",
+    "pushAdmin.publicKey": "VAPID-Public-Key",
+    "pushAdmin.privateKey": "VAPID-Private-Key (serverseitig gespeichert, wird nie wieder gezeigt)",
+    "pushAdmin.removed": "Push-Schlüssel und Geräte-Abonnements entfernt.",
+    "rapi.awin.name": "Awin-Händler-Feeds",
+    "rapi.awin.powers": "Das kostenlose EU-Affiliate-Netzwerk: OTTO, Conrad, Shops aus dem MediaMarkt/Saturn-Netzwerk und Hunderte mehr veröffentlichen Produkt-Feeds über Awin. Als Publisher beitreten (kostenlos), den Händlerprogrammen beitreten, Publisher-ID + Datenfeed-Schlüssel hier speichern — Dealsuchen prüfen dann die eigenen Feeds dieser Händler direkt, mit „Awin feed“-Abzeichen und getrackten Links, die zum gleichen Käuferpreis Provision verdienen.",
+    "rapi.awin.steps": "Kostenloses Awin-Publisher-Konto erstellen und Profil vervollständigen.\nDen gewünschten Händlerprogrammen beitreten (z. B. OTTO, Conrad, MediaMarkt/Saturn-Netzwerk) und auf Freigabe warten.\nIn Awin Toolbox → Create-a-Feed öffnen, einen Feed erstellen und den Code nach apikey/ in dessen Download-Link kopieren — das ist der Datenfeed-Schlüssel (nicht das Publisher-API-Token).\nPublisher-ID (die Zahl in Ihrem Awin-Konto) und Datenfeed-Schlüssel hier speichern, dann den Test ausführen.",
+    "rapi.awin.link": "Awin-Feed-Hilfe (offiziell)",
+    "rapi.awin.publisherId": "Awin-Publisher-ID",
+    "rapi.awin.feedKey": "Datenfeed-Schlüssel (nach apikey/ in einem Create-a-Feed-Link)",
+    "rapi.awin.savedLine": "Publisher-ID {id} gespeichert — Feed-Schlüssel serverseitig gespeichert, wird nie gezeigt.",
+    "rapi.awin.advertisers": "Beigetretene Advertiser: {names}",
+    "rapi.ebay.campaign": "eBay-Partner-Network-Kampagnen-ID (optional, kostenlos — getrackte Links, gleicher Preis)",
+    "rapi.ebay.campaignOn": "EPN-Tracking-Links an",
+    "ready.awin": "Awin-Feeds (Publisher-ID + Feed-Schlüssel)",
+    "ready.ebay": "eBay-Developer-App",
+    "launch.live.awin": "Awin-Händler-Feeds verbunden + Test bestanden",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA32[l] = { ...EXTRA32.en };
+for (const l of Object.keys(EXTRA32) as Lang[]) { const d = EXTRA32[l]; if (d) Object.assign(DICTS[l], d); }
+
+// EXTRA33 — copy that must match the now-real push/Awin state.
+const EXTRA33: Partial<Record<Lang, Record<string, string>>> = {
+  en: {
+    "launch.live.alerts": "Push alerts connected (VAPID keys set — devices enable push in Profile)",
+    "ready.launchNote": "Launch extras: Premium billing needs all three Stripe rows; push alerts need the VAPID rows (env or generated in Admin → Push alerts); email alerts additionally need the email key. Everything else above is the core.",
+    "status.alertsBody": "In-app alerts work now: price drops, price-protection drops, warranty endings, renewals and unread messages appear in the bell at the top. Push alerts are built in free (standard Web Push): once the owner generates the VAPID keys in Admin, each device can enable push in Profile → Notifications and price-drop alerts arrive even when Owlget is closed. Email alerts still need an email provider key (for example Resend) added by the owner. Owlget never pretends an alert was sent when it wasn't.",
+  },
+  de: {
+    "launch.live.alerts": "Push-Alarme verbunden (VAPID-Schlüssel gesetzt — Geräte aktivieren Push im Profil)",
+    "ready.launchNote": "Start-Extras: Premium-Abrechnung braucht alle drei Stripe-Zeilen; Push-Alarme brauchen die VAPID-Zeilen (Env oder erzeugt unter Admin → Push-Alarme); E-Mail-Alarme brauchen zusätzlich den E-Mail-Schlüssel. Alles darüber ist der Kern.",
+    "status.alertsBody": "In-App-Alarme funktionieren jetzt: Preissenkungen, Preisschutz-Treffer, Garantieenden, Verlängerungen und ungelesene Nachrichten erscheinen in der Glocke oben. Push-Alarme sind kostenlos eingebaut (Standard-Web-Push): Sobald der Besitzer die VAPID-Schlüssel in Admin erzeugt, kann jedes Gerät Push unter Profil → Benachrichtigungen aktivieren und Preissenkungs-Alarme kommen auch bei geschlossenem Owlget an. E-Mail-Alarme brauchen noch einen E-Mail-Anbieter-Schlüssel (z. B. Resend) vom Besitzer. Owlget tut nie so, als wäre ein Alarm gesendet worden, wenn es nicht stimmt.",
+  },
+};
+for (const l of ["es", "fr", "it", "nl", "pl", "tr"] as Lang[]) EXTRA33[l] = { ...EXTRA33.en };
+for (const l of Object.keys(EXTRA33) as Lang[]) { const d = EXTRA33[l]; if (d) Object.assign(DICTS[l], d); }
