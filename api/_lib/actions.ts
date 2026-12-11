@@ -8240,15 +8240,25 @@ export const Actions = {
       const rows = await db.select().from(schema.groupBuys).where(eq(schema.groupBuys.code, args.code.trim().toUpperCase()));
       const g = rows[0];
       if (!g) return { group: null };
+      if (g.status === "closed" || g.status === "secured") return { group: null };
       const members = await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, g.id));
-      if (!members.some((m) => m.name.trim().toLowerCase() === args.name.trim().toLowerCase())) {
+      // One seat per account (guests share writeId 0, so fall back to
+      // the display name there); a different account that happens to
+      // share a name still gets its own seat.
+      const alreadyMember = members.some((m) => scope.writeId !== 0
+        ? m.userId === scope.writeId
+        : m.userId === 0 && m.name.trim().toLowerCase() === args.name.trim().toLowerCase());
+      if (!alreadyMember) {
         await db.insert(schema.groupBuyMembers).values({ userId: scope.writeId, groupBuyId: g.id, name: args.name });
         members.push({ id: 0, userId: scope.writeId, groupBuyId: g.id, name: args.name, createdAt: new Date() });
       }
       let status = g.status;
       if (status === "gathering" && members.length >= 2) {
         status = "negotiating";
-        await db.update(schema.groupBuys).set({ status: "negotiating" }).where(and(eq(schema.groupBuys.id, g.id), inArray(schema.groupBuys.userId, scope.visible)));
+        // The join code is the authorisation; the group row belongs
+        // to the creator, so scoping this update to the joiner would
+        // silently no-op and the transition would never persist.
+        await db.update(schema.groupBuys).set({ status: "negotiating" }).where(and(eq(schema.groupBuys.id, g.id), eq(schema.groupBuys.status, "gathering")));
       }
       ctx.invalidateQueries();
       return {
@@ -8269,10 +8279,20 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const [groups, members] = await Promise.all([
-        db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.userId, scope.visible)).orderBy(desc(schema.groupBuys.id)),
-        db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.userId, scope.visible)),
+      // A group is visible to its creator AND to every account that
+      // joined it by code; member names/counts cover the whole group,
+      // not just the caller's own member row.
+      const myMemberships = await db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.userId, scope.visible));
+      const joinedIds = [...new Set(myMemberships.map((m) => m.groupBuyId))];
+      const [owned, joined] = await Promise.all([
+        db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.userId, scope.visible)),
+        joinedIds.length ? db.select().from(schema.groupBuys).where(inArray(schema.groupBuys.id, joinedIds)) : Promise.resolve([]),
       ]);
+      const byId = new Map([...owned, ...joined].map((g) => [g.id, g]));
+      const groups = [...byId.values()].sort((a, b) => b.id - a.id);
+      const members = groups.length
+        ? await db.select().from(schema.groupBuyMembers).where(inArray(schema.groupBuyMembers.groupBuyId, groups.map((g) => g.id)))
+        : [];
       return {
         groups: groups.map((g) => {
           const ms = members.filter((m) => m.groupBuyId === g.id);
@@ -8304,8 +8324,10 @@ export const Actions = {
         .update(schema.groupBuys)
         .set({
           status: args.status,
-          agreedPriceCents: args.agreedPriceCents ?? null,
-          agreedUrl: args.agreedUrl ?? null,
+          // Omitted fields keep their recorded values (closing a
+          // secured group must not erase the agreed deal).
+          ...(args.agreedPriceCents !== undefined ? { agreedPriceCents: args.agreedPriceCents } : {}),
+          ...(args.agreedUrl !== undefined ? { agreedUrl: args.agreedUrl } : {}),
         })
         .where(and(eq(schema.groupBuys.id, args.id), inArray(schema.groupBuys.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -8341,8 +8363,10 @@ export const Actions = {
       // pack for a corporate retailer would promise a conversation
       // that cannot happen.
       if (args.groupBuyId) {
-        const gb = await db.select().from(schema.groupBuys).where(and(eq(schema.groupBuys.id, args.groupBuyId), inArray(schema.groupBuys.userId, scope.visible)));
-        if (!gb[0]) throw new Error("That group buy was not found in your account.");
+        const gb = await db.select().from(schema.groupBuys).where(eq(schema.groupBuys.id, args.groupBuyId));
+        const gbMembers = gb[0] ? await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, gb[0].id)) : [];
+        const gbVisible = gb[0] && (scope.visible.includes(gb[0].userId) || gbMembers.some((m) => scope.visible.includes(m.userId)));
+        if (!gbVisible) throw new Error("That group buy was not found in your account.");
       }
       if (!args.groupBuyId && !SELLER_CHAT_MARKETPLACE_RE.test(args.retailer)) {
         throw new Error(
