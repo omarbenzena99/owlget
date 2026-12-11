@@ -5405,11 +5405,14 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
         <div aria-hidden className="absolute -right-[0.75cqw] top-[49cqw] h-[21cqw] w-[1cqw] rounded-r-md bg-[#6a6a72]" />
         <div aria-hidden className="absolute -right-[0.55cqw] top-[97cqw] h-[15cqw] w-[0.7cqw] rounded-r-md bg-[#43434b]" />
         <div className="rounded-[12.3cqw] bg-black p-[2.1cqw]">
+          {/* No glare overlay: a white diagonal gradient over the
+              whole screen read as a blank white/black phone on
+              mobile (phase 9 visual FAIL). The screen UI itself is
+              the artwork and must stay fully readable. */}
           <div className="relative flex flex-col overflow-hidden rounded-[10.4cqw] bg-[var(--surface)] text-[var(--text)]" style={{ aspectRatio: "1320 / 2868" }}>
             <div aria-hidden className="absolute left-1/2 top-[2.1cqw] z-20 flex h-[5.4cqw] w-[23.5cqw] -translate-x-1/2 items-center justify-end rounded-full bg-black pr-[2.2cqw]">
               <span className="block h-[1.9cqw] w-[1.9cqw] rounded-full bg-[#1d2a45] shadow-[inset_0_0_2px_1px_rgba(90,130,210,0.8)]" />
             </div>
-            <div aria-hidden className="pointer-events-none absolute inset-0 z-30 bg-gradient-to-br from-white/10 via-transparent to-transparent" />
             <div className="relative z-10 flex items-center justify-between pl-[10cqw] pr-[8.5cqw] pt-[4.1cqw] text-[4.4cqw] font-bold leading-none text-[var(--text)]">
               <span>9:41</span>
               <StatusBarIcons />
@@ -5440,7 +5443,7 @@ function PhoneMockup() {
   return (
     <figure className="relative mx-auto w-[236px] max-w-[72vw] shrink-0 sm:w-[262px] lg:w-[280px]">
         <IPhoneFrame>
-          <div className="flex min-h-0 flex-1 flex-col px-[6cqw] pb-[4cqw] pt-[3.5cqw]">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-[6cqw] pb-[4cqw] pt-[3.5cqw]">
             <div className="flex items-center justify-between">
               <p className="owlget-logo font-display flex items-center gap-[1.8cqw] text-[6.4cqw] tracking-tight">
                 <span className="block h-[7cqw] w-[7cqw] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
@@ -6410,7 +6413,12 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
           {/* Floating phone composition: lime blob, tilted phone,
               cut-out products and the coral % tag, as in the reference. */}
-          <div className="hero-in relative mx-auto w-full max-w-[430px] pt-10 sm:pt-0 sm:max-w-[480px] lg:max-w-[540px]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
+          {/* No hero-in on the phone composition: its 560ms delay +
+              fill-both held the whole phone at opacity 0, so on
+              mobile (and in screenshot retests) the hero phone
+              rendered blank. The phone is visible immediately;
+              the text column keeps the staggered entrance. */}
+          <div className="relative mx-auto w-full max-w-[430px] pt-10 sm:pt-0 sm:max-w-[480px] lg:max-w-[540px]">
             <div aria-hidden className="absolute left-[56%] top-1/2 h-[116%] w-[54%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
             <div className="relative z-10 rotate-[3deg] py-4">
               <PhoneMockup />
@@ -6422,9 +6430,9 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 wordmark, greeting and saved card always stay fully
                 readable — a full-size cut-out used to sit on top of
                 "OWLGET." / "Good morning" at 390px. */}
-            <img src={headphonesCut} alt="" aria-hidden className="pointer-events-none absolute -top-1 left-1 z-20 w-[104px] -rotate-[6deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[128px] sm:-top-3 sm:left-0 sm:w-[190px] lg:-left-5" />
-            <img src={espressoCut} alt="" aria-hidden className="pointer-events-none absolute -left-1 bottom-24 z-20 w-[92px] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[112px] sm:-left-2 sm:bottom-14 sm:w-[160px] lg:-left-4" />
-            <img src={sneakersCut} alt="" aria-hidden className="pointer-events-none absolute -right-1 bottom-0 z-20 w-[108px] rotate-[5deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[132px] sm:-right-2 sm:w-[188px] lg:-right-4" />
+            <img src={headphonesCut} alt="" aria-hidden className="pointer-events-none absolute -top-2 left-0 z-20 w-[72px] -rotate-[6deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[128px] sm:-top-3 sm:left-0 sm:w-[190px] lg:-left-5" />
+            <img src={espressoCut} alt="" aria-hidden className="pointer-events-none absolute -left-2 bottom-32 z-20 w-[64px] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[112px] sm:-left-2 sm:bottom-14 sm:w-[160px] lg:-left-4" />
+            <img src={sneakersCut} alt="" aria-hidden className="pointer-events-none absolute -right-2 bottom-2 z-20 w-[76px] rotate-[5deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[132px] sm:-right-2 sm:w-[188px] lg:-right-4" />
             <span aria-hidden className="absolute right-1 top-9 z-30 rotate-[14deg] rounded-2xl bg-[#ff7a59] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-3">%</span>
           </div>
         </div>
@@ -7591,8 +7599,8 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
             )}
             <span className="mt-3 grid gap-1.5">
               {deal.offers.slice(0, 3).map((o, i) => (
-                <span key={`${o.retailer}-${i}`} className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--surface)] px-3 py-1.5">
-                  <span className="flex min-w-0 items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="truncate">{o.retailer}</span>{o.isBestPrice && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}{(!o.stock || o.stock === "unknown") && <span className="ml-2 shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}</span>
+                <span key={`${o.retailer}-${i}`} className="flex min-w-0 max-w-full items-center justify-between gap-2 overflow-hidden rounded-2xl bg-[var(--surface)] px-3 py-1.5">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1 text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="min-w-0 truncate">{o.retailer}</span>{o.isBestPrice && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}{(!o.stock || o.stock === "unknown") && <span className="ml-2 shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}</span>
                   <span className="shrink-0 font-display text-sm font-extrabold text-[var(--text)]">{fmt(o.totalCents || o.priceCents)}</span>
                 </span>
               ))}
@@ -8190,23 +8198,29 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         )}
         {messages.map((m) => (
           <div key={m.id} className={`flex items-end gap-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-            <div className={`msg-in max-w-[88%] rounded-[24px] px-4 py-3 text-[15px] leading-relaxed sm:max-w-[80%] ${m.role === "user" ? "rounded-br-md bg-[var(--chat-user-bg)] text-[var(--chat-user-text)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)]"}`}>
+            <div className={`msg-in min-w-0 max-w-[88%] rounded-[24px] px-4 py-3 text-[15px] leading-relaxed sm:max-w-[80%] ${m.role === "user" ? "rounded-br-md bg-[var(--chat-user-bg)] text-[var(--chat-user-text)]" : "rounded-bl-md bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-card)]"}`}>
               <p>{renderChatText(m.text, m.deal)}</p>
               {m.deal && m.deal.offers.length > 0 && (
-                <ul className="mt-3 grid gap-2">
+                <ul className="mt-3 grid min-w-0 gap-2">
                   {m.deal.offers.slice(0, 4).map((o, i) => (
-                    <li key={`${o.retailer}-${i}`} className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--surface)] px-3 py-2">
-                      <span className="min-w-0">
+                    <li key={`${o.retailer}-${i}`} className="flex min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden rounded-2xl bg-[var(--surface)] px-3 py-2">
+                      {/* flex-1 + min-w-0 + wrap: a long retailer
+                          (notebooksbilliger.de) plus cheapest/stock
+                          badges used to push the price out of the
+                          bubble on mobile (phase 9 Sony rows). */}
+                      <span className="min-w-0 flex-1 overflow-hidden">
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         {offerHref(o) ? (
-                          <a href={offerHref(o)!} target="_blank" rel="noreferrer" className="font-bold text-[var(--text)] underline decoration-[#cdf463] underline-offset-2"><RetailerLogo name={o.retailer} />{o.retailer}{o.urlKind === "search" && <span className="ml-1.5 rounded-full bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.search")}</span>}</a>
+                          <a href={offerHref(o)!} target="_blank" rel="noreferrer" className="min-w-0 truncate font-bold text-[var(--text)] underline decoration-[#cdf463] underline-offset-2"><RetailerLogo name={o.retailer} />{o.retailer}{o.urlKind === "search" && <span className="ml-1.5 rounded-full bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.search")}</span>}</a>
                         ) : (
-                          <span className="font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
+                          <span className="min-w-0 truncate font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
                         )}
-                        {o.isBestPrice && <span className="ml-2 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
-                        {o.stock === "out" && <span className="ml-2 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
-                        {(!o.stock || o.stock === "unknown") && <span className="ml-2 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
-                        {o.title && <span className="block truncate text-xs font-semibold text-[var(--text)]">{o.title}</span>}
-                        {o.note && <span className="block truncate text-xs text-[var(--dim)]">{o.note}</span>}
+                        {o.isBestPrice && <span className="shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {o.stock === "out" && <span className="shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
+                        {(!o.stock || o.stock === "unknown") && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
+                        </span>
+                        {o.title && <span className="block max-w-full truncate text-xs font-semibold text-[var(--text)]">{o.title}</span>}
+                        {o.note && <span className="block max-w-full truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.priceCents)}</span>
@@ -11613,8 +11627,8 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <p className="font-display text-[17px] font-black leading-tight">{fmt(21500)}</p>
           </div>
         </div>
-        <div className="mt-2 flex items-center gap-2 border-t border-black/[0.06] pt-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
+        <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-2">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
           <span className="font-display text-[15px] font-black">{fmt(22800)}</span>
           <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(2100)}</span>
         </div>
@@ -12261,7 +12275,10 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
         </div>
         <label className="sr-only" htmlFor="hub-search">{t("hub.searchPh")}</label>
         <input id="hub-search" className={`${inputCls} mt-3`} placeholder={t("hub.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={t("msg.title")}>
+        {/* Wrap on mobile instead of a hidden-scrollbar sideways
+            scroller: the active lime pill was cut off at the edge
+            and read as overflow (phase 9). One row again from sm. */}
+        <div className="mt-3 flex flex-wrap gap-1.5 pb-1 sm:flex-nowrap sm:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label={t("msg.title")}>
           {railPill("all", t("msg.all"), totalUnread)}
           {railPill("seller", t("msg.catSellingShort"), sellerUnread)}
           {railPill("neg", t("msg.catNegotiatingShort"))}
@@ -12314,7 +12331,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
                   {negLogo && <span className="mt-1 block"><CompanyChipLogo logo={negLogo} /></span>}
                   <span className={`mt-0.5 block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
                 </span>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{n.status}</span>
+                <span className={`max-w-[34%] shrink truncate rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{n.status}</span>
               </button>
             );
           })}
