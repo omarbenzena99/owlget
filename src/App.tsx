@@ -420,7 +420,7 @@ export function catLabel(c: string): string {
 }
 
 const inputCls =
-  "w-full rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:text-[var(--dim)] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
+  "w-full rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:italic placeholder:text-[var(--dim)] placeholder:opacity-55 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
 const labelCls = "block text-sm font-medium text-[var(--text)] mb-1";
 const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_10px_25px_rgba(23,18,33,0.18)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12";
@@ -1665,7 +1665,7 @@ function CarSearchForm() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    if (!make.trim()) { setErr(t("car.errMake")); document.getElementById("car-make")?.focus(); return; }
     if (budget && parseEurToCents(budget) == null) { setErr(t("deals.ask.errBudget")); return; }
     search.mutate();
   };
@@ -1676,12 +1676,12 @@ function CarSearchForm() {
       </h3>
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("car.sub")}</p>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
-        <Field label={t("car.make")}>
-          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes" autoComplete="off" placeholder="Volkswagen" />
+        <Field label={`${t("car.make")} *`}>
+          <input id="car-make" aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} aria-required="true" aria-invalid={err === t("car.errMake") || undefined} onChange={(e) => { setMake(e.target.value); if (e.target.value.trim()) setErr(null); }} list="car-makes" autoComplete="off" placeholder="e.g. Volkswagen" />
           <datalist id="car-makes">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
         </Field>
         <Field label={t("car.model")}>
-          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="e.g. Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
         </Field>
         <Field label={t("car.yearFrom")}>
           <input aria-label={t("car.yearFrom")} className={inputCls} inputMode="numeric" placeholder="2018" value={yearFrom} onChange={(e) => setYearFrom(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
@@ -12888,12 +12888,12 @@ function SellCarSection() {
   const submitValue = (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    if (!make.trim()) { setErr(t("car.errMake")); document.getElementById("car-make-sell")?.focus(); return; }
     value.mutate();
   };
   const submitList = () => {
     setErr(null);
-    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    if (!make.trim()) { setErr(t("car.errMake")); document.getElementById("car-make-sell")?.focus(); return; }
     if (channels.length === 0) { setErr(t("sell.errPlatform")); return; }
     if ((parseEurToCents(asking) ?? estC ?? 0) <= 0) { setErr(t("sell.errPrice")); return; }
     create.mutate();
@@ -12904,12 +12904,12 @@ function SellCarSection() {
         <Car className="h-5 w-5" aria-hidden /> {t("car.sell.title")}
       </h3>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submitValue}>
-        <Field label={t("car.make")}>
-          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes-sell" autoComplete="off" placeholder="Volkswagen" />
+        <Field label={`${t("car.make")} *`}>
+          <input id="car-make-sell" aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} aria-required="true" aria-invalid={err === t("car.errMake") || undefined} onChange={(e) => { setMake(e.target.value); if (e.target.value.trim()) setErr(null); }} list="car-makes-sell" autoComplete="off" placeholder="e.g. Volkswagen" />
           <datalist id="car-makes-sell">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
         </Field>
         <Field label={t("car.model")}>
-          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="e.g. Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
         </Field>
         <Field label={t("car.sell.year")}>
           <input aria-label={t("car.sell.year")} className={inputCls} inputMode="numeric" placeholder="2019" value={year} onChange={(e) => setYear(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
