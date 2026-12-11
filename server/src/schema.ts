@@ -22,6 +22,10 @@ export const dealRequests = sqliteTable("deal_requests", {
   negotiationDraft: text("negotiation_draft"),
   bestPriceCents: integer("best_price_cents"),
   approvedOfferUrl: text("approved_offer_url"),
+  preparedCheckoutKey: text("prepared_checkout_key"),
+  preparedCheckoutState: text("prepared_checkout_state"),
+  preparedCheckoutJson: text("prepared_checkout_json"),
+  preparedCheckoutAt: text("prepared_checkout_at"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
