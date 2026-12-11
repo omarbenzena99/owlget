@@ -2110,14 +2110,14 @@ function OnePromptAgent() {
   const approveMut = useMutation({
     mutationFn: async () => {
       if (!run) throw new Error(t("common.error"));
-      return api.prepareAgentCheckout({ dealId: run.deal.id, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
+      return api.prepareAgentCheckout({ dealId: run.deal.id, quantity: run.parsed.quantity, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
     },
     onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
   });
   const confirmMut = useMutation({
     mutationFn: async () => {
       if (!run) throw new Error(t("common.error"));
-      return api.confirmDealBought({ dealId: run.deal.id, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
+      return api.confirmDealBought({ dealId: run.deal.id, quantity: run.parsed.quantity, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
     },
     onSuccess: (r) => {
       setFiled(r);
@@ -2254,7 +2254,7 @@ function OnePromptAgent() {
                     <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
                   )}
                   <div className="min-w-0">
-                    <p className="font-display text-[15px] font-extrabold leading-snug">{run.quote.productTitle}</p>
+                    <p className="font-display text-[15px] font-extrabold leading-snug">{run.parsed.quantity > 1 ? `${run.parsed.quantity} × ` : ""}{run.quote.productTitle}</p>
                     {run.quote.retailer && <p className="mt-0.5 flex items-center text-sm font-bold"><RetailerLogo name={run.quote.retailer} />{run.quote.retailer}</p>}
                   </div>
                 </div>
