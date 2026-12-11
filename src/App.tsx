@@ -76,7 +76,9 @@ Dumbbell,
 Gamepad2,
 Baby,
 Car,
-Armchair
+Armchair,
+Calculator,
+Ship
 } from "lucide-react";
 import headphonesImg from "./assets/headphones.webp";
 import earbudsImg from "./assets/earbuds.jpg";
@@ -105,6 +107,14 @@ import ebayLogo from "./assets/logos/ebay.svg";
 import zalandoLogo from "./assets/logos/zalando.svg";
 import ikeaMonoLogo from "./assets/logos/ikea-mono.svg";
 import kleinanzeigenLogo from "./assets/logos/kleinanzeigen.svg";
+import mobiledeLogo from "./assets/logos/mobilede.svg";
+import autoscout24Logo from "./assets/logos/autoscout24.svg";
+import copartLogo from "./assets/logos/copart.svg";
+import autotraderLogo from "./assets/logos/autotrader.svg";
+import carscomLogo from "./assets/logos/carscom.png";
+import leboncoinLogo from "./assets/logos/leboncoin.svg";
+import olxLogo from "./assets/logos/olx.svg";
+import cars24Logo from "./assets/logos/cars24.png";
 import vintedLogo from "./assets/logos/vinted.svg";
 import depopLogo from "./assets/logos/depop.svg";
 import wallapopLogo from "./assets/logos/wallapop.svg";
@@ -1099,10 +1109,12 @@ function DealCard({ deal }: { deal: Deal }) {
         </p>
       )}
 
-      {deal.offers.length > 0 && (
+      {!isCarDeal(deal) && deal.offers.length > 0 && (
         <div className="mt-4"><PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); }} /></div>
       )}
-      {displayOffers.length > 0 ? (
+      {isCarDeal(deal) ? (
+        <CarDealBody deal={deal} />
+      ) : displayOffers.length > 0 ? (
         <div className="mt-3 overflow-x-auto rounded-[24px] bg-[var(--surface-2)] p-2">
           <table className="w-full min-w-[340px] text-sm">
             <thead>
@@ -1255,11 +1267,11 @@ function DealCard({ deal }: { deal: Deal }) {
         </p>
       )}
 
-      <CouponFinder deal={deal} />
+      {!isCarDeal(deal) && <CouponFinder deal={deal} />}
 
-      <VerdictCard deal={deal} />
+      {!isCarDeal(deal) && <VerdictCard deal={deal} />}
 
-      {riskyOffers.length > 0 && (
+      {!isCarDeal(deal) && riskyOffers.length > 0 && (
         <div className="mt-3 rounded-[24px] bg-[#fff1f2] p-3 dark:bg-[#3f1d24]" role="alert">
           <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><ShieldCheck className="h-4 w-4" aria-hidden /> {t("trust.riskySection")}</p>
           <ul className="mt-2 grid gap-1.5">
@@ -1281,7 +1293,7 @@ function DealCard({ deal }: { deal: Deal }) {
         </div>
       )}
 
-      <PriceHistoryCard query={deal.query} />
+      {!isCarDeal(deal) && <PriceHistoryCard query={deal.query} />}
 
       {shownDraft && (
         <div className="mt-4 rounded-[20px] border border-black/5 dark:border-white/10 bg-[var(--surface-2)] p-4 rounded-[24px]">
@@ -1434,7 +1446,7 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
   // they switch offers, an untouched name follows the new offer.
   const [name, setName] = useState(() => (cheapestIdx >= 0 ? deal.offers[cheapestIdx]?.title?.trim() : undefined) || dealTitle(deal.query));
   const [nameEdited, setNameEdited] = useState(false);
-  const [category, setCategory] = useState("Tech");
+  const [category, setCategory] = useState(() => (isCarDeal(deal) ? "Motors" : "Tech"));
   const [purchaseDate, setPurchaseDate] = useState(todayStr());
   const [warrantyEnd, setWarrantyEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -1551,15 +1563,472 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
   );
 }
 
+// ------------------------------------------------------------------ Cars
+// Motors end to end: a structured car search over the worldwide car
+// marketplaces + auctions, verified listing cards (photo, price, km,
+// year, fuel, gearbox, location, seller — only what the listing's own
+// page states), true-cost and landed-cost ESTIMATES with editable
+// assumptions, scam flags from the report's own numbers, history +
+// viewing checklists, and price tracking through the wishlist.
+function isCarDeal(deal: Deal): boolean {
+  return deal.offers.some((o) => o.carYear != null || o.carKm != null || o.carFuel != null || o.carAuction);
+}
+const CAR_MAKES = ["Volkswagen", "BMW", "Mercedes-Benz", "Audi", "Opel", "Ford", "Toyota", "Honda", "Nissan", "Renault", "Peugeot", "Citroën", "Fiat", "Skoda", "Seat", "Cupra", "Hyundai", "Kia", "Mazda", "Volvo", "Tesla", "Porsche", "Ferrari", "Lamborghini", "Land Rover", "Jaguar", "Mini", "Smart", "Dacia", "Suzuki", "Mitsubishi", "Subaru", "Lexus", "Alfa Romeo", "Jeep", "Chevrolet", "Dodge", "Cadillac", "Polestar", "MG", "BYD"];
+const CAR_MARKET_CODES = ["DE", "AT", "CH", "GB", "US", "FR", "IT", "ES", "NL", "PL", "AE", "IN", "AU"];
+
+function CarSearchForm() {
+  useLang();
+  const queryClient = useQueryClient();
+  const profQ = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [yearFrom, setYearFrom] = useState("");
+  const [yearTo, setYearTo] = useState("");
+  const [fuel, setFuel] = useState("");
+  const [gearbox, setGearbox] = useState("");
+  const [maxKm, setMaxKm] = useState("");
+  const [budget, setBudget] = useState("");
+  const [location, setLocation] = useState("");
+  const [market, setMarket] = useState("");
+  const [auctions, setAuctions] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [result, setResult] = useState<Deal | null>(null);
+  useEffect(() => {
+    const c = profQ.data?.profile?.country;
+    if (c && !market && CAR_MARKET_CODES.includes(c.toUpperCase())) setMarket(c.toUpperCase());
+  }, [profQ.data, market]);
+  const search = useMutation({
+    mutationFn: () =>
+      api.runCarSearch({
+        make: make.trim(),
+        model: model.trim(),
+        ...(yearFrom ? { yearFrom: Number(yearFrom) } : {}),
+        ...(yearTo ? { yearTo: Number(yearTo) } : {}),
+        ...(fuel ? { fuel } : {}),
+        ...(gearbox ? { gearbox } : {}),
+        ...(maxKm ? { maxKm: Number(maxKm.replace(/[^\d]/g, "")) } : {}),
+        ...(budget ? { budgetCents: parseEurToCents(budget) ?? undefined } : {}),
+        ...(location.trim() ? { location: location.trim() } : {}),
+        ...(market ? { market } : {}),
+        includeAuctions: auctions,
+        language: localeOf(getLang()),
+      }),
+    onSuccess: (r) => {
+      setResult(r.deal);
+      queryClient.invalidateQueries({ queryKey: ["deals"] });
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    if (budget && parseEurToCents(budget) == null) { setErr(t("deals.ask.errBudget")); return; }
+    search.mutate();
+  };
+  return (
+    <section aria-label={t("car.title")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_12px_32px_rgba(23,18,33,0.06)] border border-black/[0.03]">
+      <h3 className="font-display flex items-center gap-2 text-xl font-extrabold tracking-tight text-[var(--text)]">
+        <Car className="h-5 w-5" aria-hidden /> {t("car.title")}
+      </h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("car.sub")}</p>
+      <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
+        <Field label={t("car.make")}>
+          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes" autoComplete="off" />
+          <datalist id="car-makes">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
+        </Field>
+        <Field label={t("car.model")}>
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+        </Field>
+        <Field label={t("car.yearFrom")}>
+          <input aria-label={t("car.yearFrom")} className={inputCls} inputMode="numeric" placeholder="2018" value={yearFrom} onChange={(e) => setYearFrom(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
+        </Field>
+        <Field label={t("car.yearTo")}>
+          <input aria-label={t("car.yearTo")} className={inputCls} inputMode="numeric" placeholder="2023" value={yearTo} onChange={(e) => setYearTo(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
+        </Field>
+        <Field label={t("car.fuel")}>
+          <select aria-label={t("car.fuel")} className={inputCls} value={fuel} onChange={(e) => setFuel(e.target.value)}>
+            <option value="">{t("car.any")}</option>
+            <option value="Petrol">{t("car.fuel.petrol")}</option>
+            <option value="Diesel">{t("car.fuel.diesel")}</option>
+            <option value="Electric">{t("car.fuel.electric")}</option>
+            <option value="Hybrid">{t("car.fuel.hybrid")}</option>
+            <option value="LPG">{t("car.fuel.lpg")}</option>
+          </select>
+        </Field>
+        <Field label={t("car.gearbox")}>
+          <select aria-label={t("car.gearbox")} className={inputCls} value={gearbox} onChange={(e) => setGearbox(e.target.value)}>
+            <option value="">{t("car.any")}</option>
+            <option value="Manual">{t("car.gear.manual")}</option>
+            <option value="Automatic">{t("car.gear.automatic")}</option>
+          </select>
+        </Field>
+        <Field label={t("car.maxKm")}>
+          <input aria-label={t("car.maxKm")} className={inputCls} inputMode="numeric" placeholder="100000" value={maxKm} onChange={(e) => setMaxKm(e.target.value)} />
+        </Field>
+        <Field label={t("car.budget")}>
+          <input aria-label={t("car.budget")} className={inputCls} inputMode="decimal" placeholder="20000" value={budget} onChange={(e) => setBudget(e.target.value)} />
+        </Field>
+        <Field label={t("car.location")}>
+          <input aria-label={t("car.location")} className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)} autoComplete="off" />
+        </Field>
+        <Field label={t("car.market")}>
+          <select aria-label={t("car.market")} className={inputCls} value={market || "DE"} onChange={(e) => setMarket(e.target.value)}>
+            {CAR_MARKET_CODES.map((c) => (
+              <option key={c} value={c}>{countryName(c) !== c ? `${countryName(c)} (${c})` : c}</option>
+            ))}
+          </select>
+        </Field>
+        <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium text-[var(--text)] sm:col-span-2">
+          <input type="checkbox" className="h-5 w-5 accent-[#7cb518]" checked={auctions} onChange={(e) => setAuctions(e.target.checked)} />
+          {t("car.auctions")}
+        </label>
+        <div className="sm:col-span-2">
+          <button type="submit" className={btnPrimary} disabled={search.isPending}>
+            <Search className="h-4 w-4" aria-hidden /> {search.isPending ? t("car.searching") : t("car.search")}
+          </button>
+          {err && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p>}
+        </div>
+      </form>
+      {result && result.id === -1 && (
+        <p role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text)]">{result.verdict}</p>
+      )}
+    </section>
+  );
+}
+
+function numInput(v: string, fallback: number): number {
+  const n = Number(v.replace(",", "."));
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function TrueCostPanel({ offer }: { offer: ClientOffer }) {
+  useLang();
+  const fuelKey = (offer.carFuel ?? "").toLowerCase();
+  const isEv = /elektr|electric|ev\b/.test(fuelKey);
+  const isDiesel = /diesel/.test(fuelKey);
+  const isHybrid = /hybrid/.test(fuelKey);
+  const price = offer.priceCents;
+  const [insurance, setInsurance] = useState(String(price < 500000 ? 600 : price < 1500000 ? 850 : price < 3000000 ? 1200 : 1600));
+  const [tax, setTax] = useState(isEv ? "0" : isDiesel ? "220" : isHybrid ? "60" : "120");
+  const [use, setUse] = useState(isEv ? "18" : isDiesel ? "6" : isHybrid ? "5" : "7.5");
+  const [kmYear, setKmYear] = useState("15000");
+  const [fuelPrice, setFuelPrice] = useState(isEv ? "0.34" : isDiesel ? "1.66" : "1.78");
+  const [maint, setMaint] = useState("600");
+  const [years, setYears] = useState("4");
+  const [downPct, setDownPct] = useState("20");
+  const [apr, setApr] = useState("6.9");
+  const [term, setTerm] = useState("60");
+  const insC = Math.round(numInput(insurance, 0) * 100);
+  const taxC = Math.round(numInput(tax, 0) * 100);
+  const maintC = Math.round(numInput(maint, 0) * 100);
+  const fuelYearC = Math.round((numInput(use, 0) / 100) * numInput(kmYear, 0) * numInput(fuelPrice, 0) * 100);
+  const runningC = insC + taxC + maintC + fuelYearC;
+  const yrs = Math.max(1, Math.min(15, Math.round(numInput(years, 4))));
+  const cashTotalC = price + runningC * yrs;
+  const downC = Math.round(price * (Math.min(90, numInput(downPct, 20)) / 100));
+  const principal = price - downC;
+  const r = numInput(apr, 0) / 100 / 12;
+  const n = Math.max(1, Math.round(numInput(term, 60)));
+  const monthlyC = r > 0 ? Math.round((principal * r) / (1 - Math.pow(1 + r, -n))) : Math.round(principal / n);
+  const totalPayableC = downC + monthlyC * n;
+  const finTotalC = totalPayableC + runningC * yrs;
+  const fld = (label: string, v: string, set: (s: string) => void, step = "any") => (
+    <Field label={label}>
+      <input aria-label={label} className={inputCls} inputMode="decimal" step={step} value={v} onChange={(e) => set(e.target.value)} />
+    </Field>
+  );
+  return (
+    <div className="mt-3 rounded-[20px] bg-[var(--surface)] p-3.5">
+      <p className="text-sm font-bold text-[var(--text)]">{t("car.tc.title")}</p>
+      <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">{t("car.tc.note")}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {fld(t("car.tc.insurance"), insurance, setInsurance)}
+        {fld(t("car.tc.tax"), tax, setTax)}
+        {fld(t("car.tc.fuelUse"), use, setUse)}
+        {fld(t("car.tc.kmYear"), kmYear, setKmYear, "1")}
+        {fld(t("car.tc.fuelPrice"), fuelPrice, setFuelPrice)}
+        {fld(t("car.tc.maint"), maint, setMaint)}
+        {fld(t("car.tc.years"), years, setYears, "1")}
+      </div>
+      <dl className="mt-3 grid gap-1 text-sm">
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.fuelYear")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(fuelYearC)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.runningYear")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(runningC)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.totalCost", { n: String(yrs) })}</dt><dd className="font-display text-base font-extrabold text-[var(--text)]">{fmt(cashTotalC)}</dd></div>
+      </dl>
+      <p className="mt-3 text-sm font-bold text-[var(--text)]">{t("car.tc.finance")}</p>
+      <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {fld(t("car.tc.down"), String(Math.round(downC / 100)), (s) => setDownPct(String(Math.min(90, Math.max(0, (numInput(s, 0) * 10000) / Math.max(1, price))))), "1")}
+        {fld(t("car.tc.apr"), apr, setApr)}
+        {fld(t("car.tc.term"), term, setTerm, "1")}
+      </div>
+      <dl className="mt-3 grid gap-1 text-sm">
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.monthly")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(monthlyC)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.totalPayable")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(totalPayableC)} <span className="text-xs text-[var(--dim)]">({t("car.tc.extraVsCash")}: {fmt(Math.max(0, totalPayableC - price))})</span></dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.cashTotal", { n: String(yrs) })}</dt><dd className="font-semibold text-[var(--text)]">{fmt(cashTotalC)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.tc.finTotal", { n: String(yrs) })}</dt><dd className="font-display text-base font-extrabold text-[var(--text)]">{fmt(finTotalC)}</dd></div>
+      </dl>
+      <a href="https://www.check24.de/kfz-versicherung/" target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)]">
+        <CompanyChip name="CHECK24" /> {t("car.tc.insuranceLink")}
+      </a>
+    </div>
+  );
+}
+
+function LandedCostPanel({ offer }: { offer: ClientOffer }) {
+  useLang();
+  const [feePct, setFeePct] = useState("10");
+  const [shipping, setShipping] = useState("1200");
+  const [dutyPct, setDutyPct] = useState(offer.carPriceNote ? "10" : "0");
+  const [vatPct, setVatPct] = useState("19");
+  const bid = offer.priceCents;
+  const feeC = Math.round(bid * (numInput(feePct, 0) / 100));
+  const shipC = Math.round(numInput(shipping, 0) * 100);
+  const customs = bid + shipC;
+  const dutyC = Math.round(customs * (numInput(dutyPct, 0) / 100));
+  const vatC = Math.round((customs + dutyC) * (numInput(vatPct, 0) / 100));
+  const total = bid + feeC + shipC + dutyC + vatC;
+  const fld = (label: string, v: string, set: (s: string) => void) => (
+    <Field label={label}>
+      <input aria-label={label} className={inputCls} inputMode="decimal" value={v} onChange={(e) => set(e.target.value)} />
+    </Field>
+  );
+  return (
+    <div className="mt-3 rounded-[20px] bg-[var(--surface)] p-3.5">
+      <p className="text-sm font-bold text-[var(--text)]">{t("car.lc.title")}</p>
+      <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">{t("car.lc.note")}</p>
+      {(offer.carTitleStatus === "salvage" || offer.carAuction) && (
+        <p role="alert" className="mt-2 rounded-2xl bg-[#fff1f2] px-3 py-2 text-[13px] font-medium leading-relaxed text-[var(--text)] dark:bg-[#3f1d24]">{t("car.lc.salvageWarn")}</p>
+      )}
+      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        {fld(t("car.lc.feePct"), feePct, setFeePct)}
+        {fld(t("car.lc.shipping"), shipping, setShipping)}
+        {fld(t("car.lc.dutyPct"), dutyPct, setDutyPct)}
+        {fld(t("car.lc.vatPct"), vatPct, setVatPct)}
+      </div>
+      <dl className="mt-3 grid gap-1 text-sm">
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.lc.bid")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(bid)}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.lc.total")}</dt><dd className="font-display text-base font-extrabold text-[var(--text)]">{fmt(total)}</dd></div>
+      </dl>
+    </div>
+  );
+}
+
+function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [showCost, setShowCost] = useState(false);
+  const [showLanded, setShowLanded] = useState(false);
+  const [tracked, setTracked] = useState(false);
+  const [negMsg, setNegMsg] = useState<string | null>(null);
+  const negotiateOffer = useMutation({
+    mutationFn: () =>
+      api.createNegotiation({
+        productName: offer.title ?? dealTitle(deal.query),
+        retailer: offer.retailer,
+        dealRequestId: deal.id > 0 ? deal.id : undefined,
+        ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}),
+      }),
+    onSuccess: (r) => {
+      setNegMsg(t("deal.negReady", { retailer: r.negotiation.retailer }));
+      queryClient.invalidateQueries();
+    },
+    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const track = useMutation({
+    mutationFn: () =>
+      api.addWishlistItem({
+        name: offer.title ?? dealTitle(deal.query),
+        category: "Motors",
+        ...(offer.url ? { productUrl: offer.url } : {}),
+        targetPriceCents: offer.priceCents,
+      }),
+    onSuccess: () => {
+      setTracked(true);
+      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
+    },
+    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+  });
+  const href = safeHref(offer.url);
+  const specs: string[] = [
+    offer.carYear != null ? String(offer.carYear) : t("car.notStated"),
+    offer.carKm != null ? t("car.km", { n: offer.carKm.toLocaleString(localeOf(getLang())) }) : t("car.notStated"),
+    offer.carFuel ?? t("car.notStated"),
+    offer.carGearbox ?? t("car.notStated"),
+  ];
+  return (
+    <article className={`overflow-hidden rounded-[22px] bg-[var(--surface-2)] ${offer.isRisky ? "ring-2 ring-[var(--danger)]" : ""}`}>
+      {offer.imageUrl ? (
+        <img src={offer.imageUrl} alt={offer.title ?? offer.retailer} loading="lazy" className="h-44 w-full object-cover" />
+      ) : (
+        <div className="flex h-24 items-center justify-center bg-[var(--surface)]" aria-hidden>
+          <Car className="h-10 w-10 text-[var(--dim)]" />
+        </div>
+      )}
+      <div className="p-3.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center text-sm font-bold text-[var(--text)]"><RetailerLogo name={offer.retailer} />{offer.retailer}</span>
+          {offer.isBestPrice && (
+            <span className="rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">{t("deal.cheapest")}</span>
+          )}
+          {offer.carAuction && (
+            <span className="rounded-full bg-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-black">{t("car.auction")}</span>
+          )}
+          {offer.carTitleStatus === "salvage" && (
+            <span className="rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("car.salvage")}</span>
+          )}
+          {offer.carSellerKind && (
+            <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">
+              {offer.carSellerKind === "dealer" ? t("car.dealer") : offer.carSellerKind === "private" ? t("car.private") : t("car.auction")}
+            </span>
+          )}
+          {offer.trustLabel && (
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${trustChipCls(offer.trustLabel)}`} title={(offer.trustReasons ?? []).join(" · ")}>
+              <ShieldCheck className="h-3 w-3" aria-hidden /> {t(`trust.${offer.trustLabel}`)}{offer.trustScore != null ? ` · ${offer.trustScore}` : ""}
+            </span>
+          )}
+        </div>
+        {offer.title && <h4 className="font-display mt-1.5 text-[17px] font-extrabold leading-snug tracking-tight text-[var(--text)]">{offer.title}</h4>}
+        <p className="font-display mt-1 text-2xl font-extrabold text-[var(--text)]">{fmt(offer.priceCents)}</p>
+        {offer.carPriceNote && <p className="mt-0.5 text-xs leading-relaxed text-[var(--dim)]">{offer.carPriceNote}</p>}
+        <p className="mt-2 flex flex-wrap gap-1.5">
+          {specs.map((s, i) => (
+            <span key={i} className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">{s}</span>
+          ))}
+          {(offer.sellerLocation || offer.sellerName) && (
+            <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text)]">
+              {[offer.sellerName, offer.sellerLocation].filter(Boolean).join(" · ")}
+            </span>
+          )}
+        </p>
+        {(offer.trustReasons ?? []).length > 0 && (
+          <ul className="mt-2 grid gap-1">
+            {(offer.trustReasons ?? []).map((r, i) => (
+              <li key={i} className="flex gap-1.5 text-xs leading-relaxed text-[var(--text)]"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--amber)]" aria-hidden /> {r}</li>
+            ))}
+          </ul>
+        )}
+        {offer.carAuction && offer.carTitleStatus !== "salvage" && (
+          <p className="mt-1.5 text-xs text-[var(--dim)]">{t("car.titleUnknown")}</p>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {href && (
+            <a href={href} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]">
+              {t("car.viewListing")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden />
+            </a>
+          )}
+          {MARKETPLACE_RE.test(offer.retailer) && (
+            <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" disabled={negotiateOffer.isPending} onClick={() => negotiateOffer.mutate()}>
+              <MessagesSquare className="h-3.5 w-3.5" aria-hidden /> {t("deals.negotiate")}
+            </button>
+          )}
+          <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" disabled={track.isPending || tracked} onClick={() => track.mutate()}>
+            <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {tracked ? t("car.tracked") : t("car.track")}
+          </button>
+          <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" aria-expanded={showCost} onClick={() => setShowCost((s) => !s)}>
+            <Calculator className="h-3.5 w-3.5" aria-hidden /> {t("car.trueCost")}
+          </button>
+          {(offer.carAuction || offer.carPriceNote) && (
+            <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" aria-expanded={showLanded} onClick={() => setShowLanded((s) => !s)}>
+              <Ship className="h-3.5 w-3.5" aria-hidden /> {t("car.landed")}
+            </button>
+          )}
+        </div>
+        {negMsg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{negMsg}</p>}
+        {showCost && <TrueCostPanel offer={offer} />}
+        {showLanded && <LandedCostPanel offer={offer} />}
+      </div>
+    </article>
+  );
+}
+
+function CarChecklists({ dealId }: { dealId: number }) {
+  useLang();
+  const storeKey = `owlget-car-checks-${dealId}`;
+  const [checks, setChecks] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(window.localStorage.getItem(storeKey) ?? "{}") as Record<string, boolean>; } catch { return {}; }
+  });
+  const toggle = (id: string) => {
+    setChecks((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try { window.localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  };
+  const group = (title: string, prefix: string, keys: string[]) => (
+    <div className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
+      <p className="text-sm font-bold text-[var(--text)]">{title}</p>
+      <ul className="mt-2 grid gap-1.5">
+        {keys.map((k) => {
+          const id = `${prefix}.${k}`;
+          return (
+            <li key={id}>
+              <label className="flex min-h-9 items-start gap-2.5 text-sm leading-relaxed text-[var(--text)]">
+                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-[#7cb518]" checked={!!checks[id]} onChange={() => toggle(id)} aria-label={t(`car.${id}`)} />
+                <span>{t(`car.${id}`)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+  return (
+    <div className="mt-3 grid gap-3 lg:grid-cols-2">
+      {group(t("car.hist.title"), "hist", ["1", "2", "3", "4", "5", "6"])}
+      {group(t("car.view.title"), "view", ["1", "2", "3", "4", "5", "6"])}
+    </div>
+  );
+}
+
+function CarDealBody({ deal }: { deal: Deal }) {
+  useLang();
+  const risky = deal.offers.filter((o) => o.isRisky);
+  const normal = deal.offers.filter((o) => !o.isRisky);
+  return (
+    <div className="mt-3">
+      <div className="grid gap-3 lg:grid-cols-2">
+        {normal.map((o, i) => <CarOfferCard key={`${o.retailer}-${i}`} offer={o} deal={deal} />)}
+      </div>
+      {risky.length > 0 && (
+        <div className="mt-3 rounded-[24px] bg-[#fff1f2] p-3 dark:bg-[#3f1d24]" role="alert">
+          <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><ShieldCheck className="h-4 w-4" aria-hidden /> {t("trust.riskySection")}</p>
+          <div className="mt-2 grid gap-3 lg:grid-cols-2">
+            {risky.map((o, i) => <CarOfferCard key={`risky-${o.retailer}-${i}`} offer={o} deal={deal} />)}
+          </div>
+        </div>
+      )}
+      <CarChecklists dealId={deal.id} />
+    </div>
+  );
+}
+
 function DealsView() {
   useLang();
   const deals = useQuery({
     queryKey: ["deals"],
     queryFn: () => api.listDealRequests({ limit: 30 }),
   });
+  // Products | Cars: the homepage Cars band sets the stored mode
+  // before navigating here; the toggle itself remembers the choice.
+  const [mode, setMode] = useState<"products" | "cars">(() => {
+    try { return window.localStorage.getItem("owlget-deals-mode") === "cars" ? "cars" : "products"; } catch { return "products"; }
+  });
+  const pickMode = (m: "products" | "cars") => {
+    setMode(m);
+    try { window.localStorage.setItem("owlget-deals-mode", m); } catch { /* private mode */ }
+  };
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
-      <AskOwlget onDone={() => {}} />
+      <div className="flex w-fit rounded-full bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)]" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
+        <button type="button" aria-pressed={mode === "products"} onClick={() => pickMode("products")} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${mode === "products" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
+          <Tag className="h-4 w-4" aria-hidden /> {t("car.mode.products")}
+        </button>
+        <button type="button" aria-pressed={mode === "cars"} onClick={() => pickMode("cars")} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${mode === "cars" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
+          <Car className="h-4 w-4" aria-hidden /> {t("car.mode.cars")}
+        </button>
+      </div>
+      {mode === "cars" ? <CarSearchForm /> : <AskOwlget onDone={() => {}} />}
       {deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
       {deals.error && (
         <p className="text-sm text-[var(--danger)]">{t("deal.loadErr")}</p>
@@ -3008,6 +3477,128 @@ function CatTile({ category, sizeCls = "h-14 w-14 rounded-[18px]" }: { category:
   );
 }
 
+// The car passport (category Motors): VIN, plate, mileage, fuel,
+// gearbox, first registration and the three dates that matter — TÜV /
+// inspection, insurance renewal, next service — each with a one-tap
+// reminder, plus the stored-documents checklist. Every field is the
+// owner's own entry (edited via the passport form); nothing is
+// fetched or invented.
+const CAR_DOC_KEYS = ["registration", "servicebook", "tuv", "insurance", "contract", "key"] as const;
+function CarPassportPanel({ item }: { item: OwnedItem }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const [reminded, setReminded] = useState<Record<string, boolean>>({});
+  const remind = useMutation({
+    mutationFn: (r: { field: string; title: string; dueDate: string }) => api.addReminder({ title: r.title, dueDate: r.dueDate }),
+    onSuccess: (_r, vars) => {
+      setReminded((prev) => ({ ...prev, [vars.field]: true }));
+      queryClient.invalidateQueries({ queryKey: ["reminders"] });
+    },
+  });
+  const saveDocs = useMutation({
+    mutationFn: (docs: string[]) =>
+      api.updateOwnedItem({
+        id: item.id,
+        name: item.name,
+        category: item.category,
+        retailer: item.retailer,
+        purchaseDate: item.purchaseDate,
+        pricePaidCents: item.pricePaidCents,
+        warrantyEndDate: item.warrantyEndDate,
+        manualUrl: item.manualUrl,
+        repairGuide: item.repairGuide,
+        spareParts: item.spareParts,
+        serialNumber: item.serialNumber,
+        modelNumber: item.modelNumber,
+        ean: item.ean,
+        mpn: item.mpn,
+        notes: item.notes,
+        documents: docs,
+      }),
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const dateRow = (field: string, label: string, date: string | null) => (
+    <div>
+      <dt className="text-xs font-medium text-[var(--dim)]">{label}</dt>
+      <dd className="flex flex-wrap items-center gap-2 text-[var(--text)]">
+        {date ? <>{fmtDate(date)} <span className="text-xs text-[var(--dim)]">({dueLabel(date)})</span></> : "—"}
+        {date && (
+          <button
+            type="button"
+            className="inline-flex min-h-8 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 text-[11px] font-bold text-[var(--text)]"
+            disabled={remind.isPending || reminded[field]}
+            onClick={() => remind.mutate({ field, title: `${label} — ${item.name}`, dueDate: date })}
+          >
+            <Bell className="h-3 w-3" aria-hidden /> {reminded[field] ? t("car.pp.reminded") : t("car.pp.remind")}
+          </button>
+        )}
+      </dd>
+    </div>
+  );
+  const hasAny = item.vin || item.licensePlate || item.mileageKm != null || item.fuelType || item.gearbox || item.firstRegistration || item.tuvUntil || item.insuranceUntil || item.serviceUntil;
+  return (
+    <section aria-label={t("car.pp.title")} className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-4">
+      <p className="flex items-center gap-2 text-sm font-bold text-[var(--text)]">
+        <Car className="h-4 w-4" aria-hidden /> {t("car.pp.title")}
+      </p>
+      {hasAny ? (
+        <dl className="mt-2.5 grid gap-2 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.pp.vin")}</dt>
+            <dd className="text-[var(--text)]">{item.vin ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.pp.plate")}</dt>
+            <dd className="text-[var(--text)]">{item.licensePlate ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.pp.mileage")}</dt>
+            <dd className="text-[var(--text)]">{item.mileageKm != null ? t("car.km", { n: item.mileageKm.toLocaleString(localeOf(getLang())) }) : "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.pp.firstReg")}</dt>
+            <dd className="text-[var(--text)]">{fmtDate(item.firstRegistration)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.fuel")}</dt>
+            <dd className="text-[var(--text)]">{item.fuelType ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-medium text-[var(--dim)]">{t("car.gearbox")}</dt>
+            <dd className="text-[var(--text)]">{item.gearbox ?? "—"}</dd>
+          </div>
+          {dateRow("tuv", t("car.pp.tuv"), item.tuvUntil)}
+          {dateRow("insurance", t("car.pp.insurance"), item.insuranceUntil)}
+          {dateRow("service", t("car.pp.service"), item.serviceUntil)}
+        </dl>
+      ) : (
+        <p className="mt-1.5 text-sm text-[var(--dim)]">{t("car.pp.vin")} · {t("car.pp.plate")} · {t("car.pp.tuv")} — {t("form.editPassport")}</p>
+      )}
+      <p className="mt-3 text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{t("car.pp.docs")}</p>
+      <ul className="mt-1.5 grid gap-1 sm:grid-cols-2">
+        {CAR_DOC_KEYS.map((k) => {
+          const on = item.documents.includes(k);
+          return (
+            <li key={k}>
+              <label className="flex min-h-9 items-center gap-2.5 text-sm text-[var(--text)]">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-[#7cb518]"
+                  checked={on}
+                  disabled={saveDocs.isPending}
+                  aria-label={t(`car.doc.${k}`)}
+                  onChange={() => saveDocs.mutate(on ? item.documents.filter((d) => d !== k) : [...item.documents, k])}
+                />
+                <span>{t(`car.doc.${k}`)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function OwnedCard({ item }: { item: OwnedItem }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -3207,6 +3798,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
 
       {open && !editing && (
         <>
+          {item.category === "Motors" && <CarPassportPanel item={item} />}
           <ProtectionPanel item={item} />
           <RegretShieldPanel item={item} />
           <DeliveryPanel item={item} />
@@ -3234,6 +3826,16 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
   const [ean, setEan] = useState(item.ean ?? "");
   const [mpn, setMpn] = useState(item.mpn ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
+  // Car passport fields (category Motors).
+  const [vin, setVin] = useState(item.vin ?? "");
+  const [plate, setPlate] = useState(item.licensePlate ?? "");
+  const [mileage, setMileage] = useState(item.mileageKm != null ? String(item.mileageKm) : "");
+  const [fuelType, setFuelType] = useState(item.fuelType ?? "");
+  const [gearbox, setGearbox] = useState(item.gearbox ?? "");
+  const [firstReg, setFirstReg] = useState(item.firstRegistration ?? "");
+  const [tuvUntil, setTuvUntil] = useState(item.tuvUntil ?? "");
+  const [insuranceUntil, setInsuranceUntil] = useState(item.insuranceUntil ?? "");
+  const [serviceUntil, setServiceUntil] = useState(item.serviceUntil ?? "");
 
   const save = useMutation({
     mutationFn: async () =>
@@ -3253,6 +3855,15 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
         ean: ean.trim() ? ean.trim() : null,
         mpn: mpn.trim() ? mpn.trim() : null,
         notes: notes.trim() ? notes.trim() : null,
+        vin: vin.trim() ? vin.trim() : null,
+        licensePlate: plate.trim() ? plate.trim() : null,
+        mileageKm: mileage.trim() ? Number(mileage.replace(/[^\d]/g, "")) || null : null,
+        fuelType: fuelType.trim() ? fuelType.trim() : null,
+        gearbox: gearbox.trim() ? gearbox.trim() : null,
+        firstRegistration: firstReg ? firstReg : null,
+        tuvUntil: tuvUntil ? tuvUntil : null,
+        insuranceUntil: insuranceUntil ? insuranceUntil : null,
+        serviceUntil: serviceUntil ? serviceUntil : null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries();
@@ -3314,6 +3925,40 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
           <input aria-label={t("form.notes")} {...FIELDS.updateOwnedItem.notes} className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
       </div>
+      {category === "Motors" && (
+        <>
+          <p className="flex items-center gap-2 text-sm font-bold text-[var(--text)] sm:col-span-2">
+            <Car className="h-4 w-4" aria-hidden /> {t("car.pp.title")}
+          </p>
+          <Field label={t("car.pp.vin")}>
+            <input aria-label={t("car.pp.vin")} {...FIELDS.updateOwnedItem.vin} className={inputCls} value={vin} onChange={(e) => setVin(e.target.value)} autoComplete="off" />
+          </Field>
+          <Field label={t("car.pp.plate")}>
+            <input aria-label={t("car.pp.plate")} {...FIELDS.updateOwnedItem.licensePlate} className={inputCls} value={plate} onChange={(e) => setPlate(e.target.value)} autoComplete="off" />
+          </Field>
+          <Field label={t("car.pp.mileage")}>
+            <input aria-label={t("car.pp.mileage")} className={inputCls} inputMode="numeric" value={mileage} onChange={(e) => setMileage(e.target.value)} />
+          </Field>
+          <Field label={t("car.pp.firstReg")}>
+            <input aria-label={t("car.pp.firstReg")} type="date" className={inputCls} value={firstReg} onChange={(e) => setFirstReg(e.target.value)} />
+          </Field>
+          <Field label={t("car.fuel")}>
+            <input aria-label={t("car.fuel")} {...FIELDS.updateOwnedItem.fuelType} className={inputCls} value={fuelType} onChange={(e) => setFuelType(e.target.value)} autoComplete="off" />
+          </Field>
+          <Field label={t("car.gearbox")}>
+            <input aria-label={t("car.gearbox")} {...FIELDS.updateOwnedItem.gearbox} className={inputCls} value={gearbox} onChange={(e) => setGearbox(e.target.value)} autoComplete="off" />
+          </Field>
+          <Field label={t("car.pp.tuv")}>
+            <input aria-label={t("car.pp.tuv")} type="date" className={inputCls} value={tuvUntil} onChange={(e) => setTuvUntil(e.target.value)} />
+          </Field>
+          <Field label={t("car.pp.insurance")}>
+            <input aria-label={t("car.pp.insurance")} type="date" className={inputCls} value={insuranceUntil} onChange={(e) => setInsuranceUntil(e.target.value)} />
+          </Field>
+          <Field label={t("car.pp.service")}>
+            <input aria-label={t("car.pp.service")} type="date" className={inputCls} value={serviceUntil} onChange={(e) => setServiceUntil(e.target.value)} />
+          </Field>
+        </>
+      )}
       <div className="flex gap-2 sm:col-span-2">
         <button type="submit" className={btnPrimary} disabled={save.isPending}>
           {save.isPending ? t("common.saving") : t("form.savePassport")}
@@ -5417,6 +6062,42 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
+      {/* Cars entry: one slim band under the retailer strip — the
+          whole Motors category (find, true cost, auctions, sell,
+          passport) behind two taps, no extra clutter on the page. */}
+      <section aria-label={t("car.home.t")} className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
+        <Reveal>
+          <div className="mt-8 flex flex-col gap-4 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] lg:flex-row lg:items-center">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--lime)] text-[var(--on-lime)]" aria-hidden>
+              <Car className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-xl font-black tracking-tight text-[var(--text)] sm:text-2xl">{t("car.home.t")}</h2>
+              <p className="mt-0.5 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-hidden>
+                <ChannelLogo name="mobile.de" tile="h-7 w-12" />
+                <ChannelLogo name="AutoScout24" tile="h-7 w-12" />
+                <ChannelLogo name="Kleinanzeigen" tile="h-7 w-12" />
+                <ChannelLogo name="eBay" tile="h-7 w-12" />
+                <ChannelLogo name="Copart" tile="h-7 w-12" />
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                onClick={() => { try { window.localStorage.setItem("owlget-deals-mode", "cars"); } catch { /* private mode */ } go("deals"); }}
+              >
+                <Search className="h-4 w-4" aria-hidden /> {t("car.home.find")}
+              </button>
+              <button type="button" className={btnGhost} onClick={() => go("sell")}>
+                <Tag className="h-4 w-4" aria-hidden /> {t("car.home.sell")}
+              </button>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
         <div className="grid min-w-0 gap-10 py-10 sm:gap-12 sm:py-12 [&>*]:min-w-0">
 
@@ -5620,7 +6301,7 @@ type ChatMsg = {
 // quotes (momox, rebuy) and checkout marketplaces with no haggle
 // chat (Kaufland) were removed — there is nobody to negotiate with
 // there. Corporate retailers get a price-match ask instead.
-export const MARKETPLACE_RE = /ebay|kleinanzeigen|alibaba|aliexpress|facebook|vinted|depop|wallapop|marktplaats|willhaben|shpock/i;
+export const MARKETPLACE_RE = /ebay|kleinanzeigen|alibaba|aliexpress|facebook|vinted|depop|wallapop|marktplaats|willhaben|shpock|leboncoin|gumtree|olx|subito/i;
 
 // ------------------------------------------------- Never read the user back
 // Omar's rule: the voice speaks ONLY Owlget's own replies — never the
@@ -6847,7 +7528,34 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     try {
       const history = messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
       const plan = await api.modoChat({ message: text, history, language: localeOf(getLang()) });
-      if (plan.intent === "deal_search" && plan.product) {
+      if (plan.intent === "car_search" && plan.product) {
+        push("assistant", plan.reply || t("car.chat.searching", { product: plan.product }));
+        // "Make Model" → the car search's structured fields. Two-word
+        // makes (Land Rover, Mercedes-Benz, Alfa Romeo) stay together.
+        const words = plan.product.trim().split(/\s+/);
+        const twoWordMakes = ["land rover", "mercedes benz", "mercedes-benz", "alfa romeo"];
+        let make = words[0]!;
+        let model = words.slice(1).join(" ");
+        if (words.length > 2 && twoWordMakes.includes(words.slice(0, 2).join(" ").toLowerCase())) {
+          make = words.slice(0, 2).join(" ");
+          model = words.slice(2).join(" ");
+        }
+        const { deal } = await api.runCarSearch({
+          make,
+          model,
+          language: localeOf(getLang()),
+          ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
+        });
+        queryClient.invalidateQueries();
+        const chatBest = clientBestOffer(deal.offers, deal.query);
+        push(
+          "assistant",
+          chatBest && deal.bestPriceCents != null
+            ? `${deal.verdict} ${t("chat.ans.foundTail", { price: fmt(deal.bestPriceCents), retailer: chatBest.retailer })}`
+            : deal.verdict,
+          { deal },
+        );
+      } else if (plan.intent === "deal_search" && plan.product) {
         push("assistant", plan.reply || t("chat.ans.searching", { product: plan.product }));
         const { deal } = await api.runDealSearch({
           query: plan.product,
@@ -10609,6 +11317,18 @@ const COMPANY_LOGOS: { name: string; src: string; match: RegExp }[] = [
   { name: "Wallapop", src: wallapopLogo, match: /wallapop/ },
   { name: "Marktplaats", src: marktplaatsLogo, match: /marktplaats/ },
   { name: "willhaben", src: willhabenLogo, match: /willhaben/ },
+  // Car marketplaces + auctions (Motors): exact brand artwork from
+  // Wikimedia Commons (see DATA-PLAN). IAAI, Manheim, CarGurus,
+  // Gumtree, Subito, Dubizzle and Otomoto have no verified Commons
+  // logo file — they render as name text, never a substitute mark.
+  { name: "mobile.de", src: mobiledeLogo, match: /mobile\.de/ },
+  { name: "AutoScout24", src: autoscout24Logo, match: /autoscout24/ },
+  { name: "Copart", src: copartLogo, match: /copart/ },
+  { name: "AutoTrader", src: autotraderLogo, match: /autotrader/ },
+  { name: "Cars.com", src: carscomLogo, match: /cars\.com/ },
+  { name: "Leboncoin", src: leboncoinLogo, match: /leboncoin/ },
+  { name: "OLX", src: olxLogo, match: /\bolx\b/ },
+  { name: "Cars24", src: cars24Logo, match: /cars24/ },
 ];
 
 function companyLogo(name: string | null | undefined): { name: string; src: string } | null {
@@ -11366,8 +12086,28 @@ const SELL_PLATFORMS: {
 type Listing = ApiResponse<typeof api, "listListings">["listings"][number];
 type ListingChannel = Listing["channels"][number];
 
+// Car sell channels: the car marketplaces, kept OUT of the main
+// 8-channel board (that board's shape is locked) and offered in the
+// Sell-your-car section instead. Same honesty rules: partner status
+// only — no marketplace seller API is connected, so the user lists
+// on the channel itself and pastes the link; Owlget tracks it.
+const CAR_SELL_CHANNELS: {
+  id: "mobilede" | "autoscout24" | "kleinanzeigen" | "ebaymotors";
+  name: string;
+  home: string;
+  kind: SellChannelKind;
+  bodyKey: string;
+  applyUrl?: string;
+  applyKey?: string;
+}[] = [
+  { id: "mobilede", name: "mobile.de", home: "https://www.mobile.de", kind: "partner", bodyKey: "conn.body.mobilede" },
+  { id: "autoscout24", name: "AutoScout24", home: "https://www.autoscout24.de", kind: "partner", bodyKey: "conn.body.autoscout24" },
+  { id: "kleinanzeigen", name: "Kleinanzeigen", home: "https://www.kleinanzeigen.de", kind: "partner", bodyKey: "conn.body.kleinanzeigen" },
+  { id: "ebaymotors", name: "eBay Motors", home: "https://www.ebay.de", kind: "partner", bodyKey: "conn.body.ebaymotors" },
+];
+
 function sellPlatformMeta(id: string) {
-  return SELL_PLATFORMS.find((p) => p.id === id);
+  return SELL_PLATFORMS.find((p) => p.id === id) ?? CAR_SELL_CHANNELS.find((p) => p.id === id);
 }
 
 function channelKindKey(kind: SellChannelKind): string {
@@ -11414,11 +12154,161 @@ const LEGACY_SELL_PLATFORMS: Record<string, { name: string; home: string }> = {
 
 function platformName(id: string): string {
   if (id === "other") return "Other";
-  return SELL_PLATFORMS.find((p) => p.id === id)?.name ?? LEGACY_SELL_PLATFORMS[id]?.name ?? id;
+  return SELL_PLATFORMS.find((p) => p.id === id)?.name ?? CAR_SELL_CHANNELS.find((p) => p.id === id)?.name ?? LEGACY_SELL_PLATFORMS[id]?.name ?? id;
 }
 
 function platformHome(id: string): string | undefined {
-  return SELL_PLATFORMS.find((p) => p.id === id)?.home ?? LEGACY_SELL_PLATFORMS[id]?.home;
+  return SELL_PLATFORMS.find((p) => p.id === id)?.home ?? CAR_SELL_CHANNELS.find((p) => p.id === id)?.home ?? LEGACY_SELL_PLATFORMS[id]?.home;
+}
+
+// Sell your car: a valuation from LIVE comparable listings (the same
+// verified car search, purpose "value" — nothing is stored), an
+// honest trade-in range under it, and the car sell channels with a
+// one-tap listing that lands in the tracked listings board below.
+function SellCarSection() {
+  useLang();
+  const queryClient = useQueryClient();
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [year, setYear] = useState("");
+  const [km, setKm] = useState("");
+  const [condition, setCondition] = useState("good");
+  const [asking, setAsking] = useState("");
+  const [channels, setChannels] = useState<("mobilede" | "autoscout24" | "kleinanzeigen" | "ebaymotors")[]>(["mobilede", "autoscout24"]);
+  const [err, setErr] = useState<string | null>(null);
+  const [listed, setListed] = useState(false);
+  const value = useMutation({
+    mutationFn: () =>
+      api.runCarSearch({
+        make: make.trim(),
+        model: model.trim(),
+        ...(year.trim().length === 4 ? { yearFrom: Number(year) - 1, yearTo: Number(year) + 1 } : {}),
+        purpose: "value",
+        language: localeOf(getLang()),
+      }),
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const offers = value.data?.deal.offers ?? [];
+  const prices = offers.map((o) => o.priceCents).sort((a, b) => a - b);
+  const median = prices.length > 0 ? prices[Math.floor(prices.length / 2)]! : null;
+  const kmN = Number(km.replace(/[^\d]/g, ""));
+  const kmFactor = !kmN ? 1 : kmN <= 80000 ? 1 : kmN <= 150000 ? 0.95 : 0.88;
+  const condFactor = condition === "good" ? 1 : condition === "fair" ? 0.92 : 0.8;
+  const estC = median != null ? Math.round(median * kmFactor * condFactor) : null;
+  const create = useMutation({
+    mutationFn: () =>
+      api.createListing({
+        title: `${make.trim()} ${model.trim()} ${year.trim()}`.trim(),
+        askingPriceCents: parseEurToCents(asking) ?? estC ?? 0,
+        platforms: channels,
+      }),
+    onSuccess: () => {
+      setListed(true);
+      queryClient.invalidateQueries({ queryKey: ["listings"] });
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const submitValue = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    value.mutate();
+  };
+  const submitList = () => {
+    setErr(null);
+    if (!make.trim()) { setErr(t("car.errMake")); return; }
+    if (channels.length === 0) { setErr(t("sell.errPlatform")); return; }
+    if ((parseEurToCents(asking) ?? estC ?? 0) <= 0) { setErr(t("sell.errPrice")); return; }
+    create.mutate();
+  };
+  return (
+    <section aria-label={t("car.sell.title")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
+      <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]">
+        <Car className="h-5 w-5" aria-hidden /> {t("car.sell.title")}
+      </h3>
+      <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submitValue}>
+        <Field label={t("car.make")}>
+          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes-sell" autoComplete="off" />
+          <datalist id="car-makes-sell">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
+        </Field>
+        <Field label={t("car.model")}>
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+        </Field>
+        <Field label={t("car.sell.year")}>
+          <input aria-label={t("car.sell.year")} className={inputCls} inputMode="numeric" placeholder="2019" value={year} onChange={(e) => setYear(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
+        </Field>
+        <Field label={t("car.pp.mileage")}>
+          <input aria-label={t("car.pp.mileage")} className={inputCls} inputMode="numeric" placeholder="120000" value={km} onChange={(e) => setKm(e.target.value)} />
+        </Field>
+        <Field label={t("car.sell.condition")}>
+          <select aria-label={t("car.sell.condition")} className={inputCls} value={condition} onChange={(e) => setCondition(e.target.value)}>
+            <option value="good">{t("car.sell.condGood")}</option>
+            <option value="fair">{t("car.sell.condFair")}</option>
+            <option value="poor">{t("car.sell.condPoor")}</option>
+          </select>
+        </Field>
+        <div className="flex items-end">
+          <button type="submit" className={btnPrimary} disabled={value.isPending}>
+            <Calculator className="h-4 w-4" aria-hidden /> {value.isPending ? t("car.searching") : t("car.sell.valueBtn")}
+          </button>
+        </div>
+      </form>
+      {value.isSuccess && prices.length === 0 && (
+        <p role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text)]">{t("car.sell.noData")}</p>
+      )}
+      {value.isSuccess && prices.length > 0 && median != null && estC != null && (
+        <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3.5">
+          <dl className="grid gap-1.5 text-sm">
+            <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.sell.range")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(prices[0]!)} – {fmt(prices[prices.length - 1]!)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.sell.median")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(median)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.sell.estimate")}</dt><dd className="font-display text-lg font-extrabold text-[var(--text)]">{fmt(estC)}</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-[var(--dim)]">{t("car.sell.tradeIn")}</dt><dd className="font-semibold text-[var(--text)]">{fmt(Math.round(estC * 0.8))} – {fmt(Math.round(estC * 0.9))}</dd></div>
+          </dl>
+          <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">{t("car.sell.basis", { n: String(prices.length) })} {t("car.sell.tradeInNote")} {t("car.sell.note")}</p>
+        </div>
+      )}
+      <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+        {CAR_SELL_CHANNELS.map((p) => {
+          const on = channels.includes(p.id);
+          return (
+            <div key={p.id} className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
+              <div className="flex items-center gap-2.5">
+                <ChannelLogo name={p.name} />
+                <span className="text-sm font-bold text-[var(--text)]">{p.name}</span>
+                <span className="ms-auto rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{t(channelKindKey(p.kind))}</span>
+              </div>
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--dim)]">{t(p.bodyKey)}</p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <label className="flex min-h-9 items-center gap-2 text-sm font-medium text-[var(--text)]">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[#7cb518]"
+                    checked={on}
+                    aria-label={p.name}
+                    onChange={() => setChannels((prev) => (on ? prev.filter((c) => c !== p.id) : [...prev, p.id]))}
+                  />
+                  {t("car.sell.listOn")}
+                </label>
+                <a href={p.home} target="_blank" rel="noreferrer" className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-[13px] font-bold text-[var(--text)]">
+                  {t("sell.openPlatform")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden />
+                </a>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+        <Field label={t("sell.askingPrice")}>
+          <input aria-label={t("sell.askingPrice")} className={inputCls} inputMode="decimal" value={asking} onChange={(e) => setAsking(e.target.value)} placeholder={estC != null ? String(Math.round(estC / 100)) : "0.00"} />
+        </Field>
+        <button type="button" className={btnPrimary} disabled={create.isPending} onClick={submitList}>
+          <Plus className="h-4 w-4" aria-hidden /> {t("car.sell.listBtn")}
+        </button>
+      </div>
+      {listed && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{t("car.sell.listed")}</p>}
+      {err && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p>}
+    </section>
+  );
 }
 
 function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => void }) {
@@ -11507,6 +12397,8 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
       <p className="-mt-1 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("sell.statsNote")}</p>
 
       <ConnectedAccounts />
+
+      <SellCarSection />
 
       <section id="sell-create" className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plus className="h-5 w-5" aria-hidden /> {t("sell.createTitle")}</h3>
