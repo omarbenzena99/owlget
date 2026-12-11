@@ -25,15 +25,23 @@ import { ensureSchema } from "./_lib/db.js";
 export const config = { maxDuration: 60 };
 
 // Actions reachable without a session when OWLGET_REQUIRE_AUTH=1.
+// Public = auth entry points, public identifiers (OAuth client IDs,
+// imprint), count-only waitlists and the two allowAnonymous status
+// reads (empty scope when signed out). getProductionConfig is NOT
+// public: owner-only env-presence booleans.
 const PUBLIC_ACTIONS = new Set([
   "registerWithEmail",
   "signInWithEmail",
   "signInWithOAuthToken",
+  "signOut",
   "getAccount",
   "getOAuthConfig",
-  "getProductionConfig",
+  "getLegalDetails",
+  "getAlertSetup",
   "getAccessInfo",
+  "joinPremiumWaitlist",
   "getPremiumWaitlist",
+  "joinCardWaitlist",
   "getCardWaitlist",
 ]);
 
@@ -122,7 +130,11 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
     const ctx = createCtx();
 
     if (process.env.OWLGET_REQUIRE_AUTH === "1" && !PUBLIC_ACTIONS.has(name)) {
-      const token = typeof args.sessionToken === "string" ? args.sessionToken : undefined;
+      // Token from the RAW body: schemas without a sessionToken field
+      // strip it during safeParse, which previously 401'd even
+      // signed-in users on those actions.
+      const token = typeof args.sessionToken === "string" ? args.sessionToken
+        : typeof argsRaw.sessionToken === "string" ? argsRaw.sessionToken : undefined;
       const info = (await Actions.getAccessInfo.handler(ctx, { sessionToken: token })) as {
         signedIn?: boolean;
       };
