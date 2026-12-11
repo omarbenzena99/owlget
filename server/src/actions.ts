@@ -16,6 +16,51 @@ import {
   type VapidKeys,
 } from "./push";
 
+
+// ---- Real calendar dates + agent quantity ----
+// Date request fields used to be shape-only regexes, so impossible
+// dates (2026-02-30, 2026-13-01) were stored and later silently
+// rolled over by Date arithmetic (wrong protection/payoff dates) or
+// threw RangeError on toISOString(). isoDate rejects anything that
+// is not a real calendar day; read paths guard legacy rows with
+// isValidIsoDate instead of crashing or inventing a date.
+export function isValidIsoDate(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]!;
+  return d <= days;
+}
+const isoDate = z.string().refine(isValidIsoDate, "Enter a real calendar date (YYYY-MM-DD).");
+// ISO date + N days, or null when the stored date is not a real day
+// (legacy rows) — callers surface that honestly, never a rolled-over
+// or invented date.
+function addDaysIso(iso: string, days: number): string | null {
+  if (!isValidIsoDate(iso)) return null;
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+// Deterministic quantity for the one-prompt agent when no AI brain
+// parsed one: only explicit forms ("buy 3 …", "2x …", "quantity 4"),
+// never a model/generation number ("AirPods Pro 2"). Capped at the
+// same 10 the agent schema allows.
+export function extractQuantity(prompt: string): number {
+  const m =
+    /\b(?:quantity|qty)\s*(?:of\s*)?(\d{1,2})\b/i.exec(prompt) ??
+    /\b(?:buy|get|order|want|need)\s+(?:me\s+)?(\d{1,2})\b/i.exec(prompt) ??
+    /\b(\d{1,2})\s*(?:x|×|pcs|pieces|units|items)\b/i.exec(prompt);
+  const n = m ? Number(m[1]) : 1;
+  return Number.isFinite(n) && n >= 1 ? Math.min(10, n) : 1;
+}
+// What quantity actually costs: unit price × quantity, delivery once.
+export function quantityTotalCents(priceCents: number, deliveryCents: number | null, quantity: number): number {
+  return priceCents * quantity + (deliveryCents ?? 0);
+}
+
 // ---- SSRF guard for user/store-supplied URLs ----
 // Scanned links, search-evidence offer URLs, a store's UCP profile and
 // its MCP endpoint are all attacker-influencable and were fetched
@@ -4037,7 +4082,7 @@ async function discoverUcp(rawHost: string): Promise<UcpProfile> {
 // Shop catalog, try the store's OWN UCP/MCP endpoint directly: same
 // tools, served by the store itself. Best-effort — any failure just
 // means the handoff stays the product page.
-async function ucpStoreCheckout(profile: UcpProfile, productTitle: string): Promise<ShopCheckout | null> {
+async function ucpStoreCheckout(profile: UcpProfile, productTitle: string, quantity = 1): Promise<ShopCheckout | null> {
   if (!profile.mcpEndpoint) return null;
   try {
     const doc = await mcpToolCall(profile.mcpEndpoint, "search_catalog", {
@@ -4047,7 +4092,7 @@ async function ucpStoreCheckout(profile: UcpProfile, productTitle: string): Prom
     const hits = parseShopHits(doc);
     const hit = hits.find((h) => h.available && shopHitMatches(h, productTitle)) ?? hits.find((h) => h.available) ?? null;
     if (!hit) return null;
-    return await shopCreateCheckout(profile.mcpEndpoint, null, hit.variantId);
+    return await shopCreateCheckout(profile.mcpEndpoint, null, hit.variantId, quantity);
   } catch {
     return null;
   }
@@ -4060,15 +4105,15 @@ async function ucpStoreCheckout(profile: UcpProfile, productTitle: string): Prom
 // key. The stop rules are the product: the agent fills the basket
 // and walks to the checkout door — sign-in, CAPTCHA and payment are
 // the user's, always.
-function browserAgentHandoff(offer: Offer, totalCents: number, deliveryAtCheckout: boolean) {
-  const startUrl = checkoutDeepLink(offer);
+function browserAgentHandoff(offer: Offer, totalCents: number, deliveryAtCheckout: boolean, quantity = 1) {
+  const startUrl = checkoutDeepLink(offer, quantity);
   const title = offer.title?.trim() ? offer.title.trim() : offer.retailer;
   const totalText = deliveryAtCheckout
-    ? `The item price is €${(offer.priceCents / 100).toFixed(2)}; delivery is added at checkout.`
-    : `The expected total is €${(totalCents / 100).toFixed(2)} including delivery.`;
+    ? `The item price is €${(offer.priceCents / 100).toFixed(2)} each${quantity > 1 ? ` for ${quantity}` : ""}; delivery is added at checkout.`
+    : `The expected total is €${(totalCents / 100).toFixed(2)} including delivery${quantity > 1 ? ` for ${quantity} items` : ""}.`;
   const task = [
     `Open ${startUrl} — the exact product page for "${title}" at ${offer.retailer}.`,
-    "Add exactly this item to the basket (quantity 1), open the basket and proceed to the checkout.",
+    `Add exactly this item to the basket (quantity ${quantity}), open the basket and proceed to the checkout.`,
     totalText,
     "If the basket total for this item differs from that figure, stop and report the difference instead of continuing.",
     "STOP and hand control back to the user as soon as the site asks for any of: sign-in or account creation, a CAPTCHA or bot check, a delivery-address form, or payment details.",
@@ -5565,14 +5610,14 @@ const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
 // across origins, past its login or CAPTCHA, and Owlget never
 // pretends otherwise; the user confirms payment there, with their
 // own saved card or wallet, and nowhere else.
-function checkoutDeepLink(offer: Offer): string {
+function checkoutDeepLink(offer: Offer, quantity = 1): string {
   const url = offer.url ?? "";
   if (/amazon\./i.test(offer.retailer) || /amazon\./i.test(url)) {
     const asin = /\/dp\/([A-Z0-9]{10})/i.exec(url)?.[1] ?? /\/gp\/product\/([A-Z0-9]{10})/i.exec(url)?.[1];
     if (asin) {
       try {
         const u = new URL(url);
-        return `${u.origin}/gp/aws/cart/add.html?ASIN.1=${asin}&Quantity.1=1`;
+        return `${u.origin}/gp/aws/cart/add.html?ASIN.1=${asin}&Quantity.1=${quantity}`;
       } catch { /* fall through to the product page */ }
     }
   }
@@ -6922,10 +6967,8 @@ export const Actions = {
       priceCents: z.number().int().positive().max(100_000_000),
       name: z.string().trim().min(1).max(200),
       category: z.string().trim().min(1).max(60),
-      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      warrantyEndDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
+      purchaseDate: isoDate,
+      warrantyEndDate: isoDate
         .optional(),
     }),
     response: z.object({ ownedId: z.number() }),
@@ -6959,8 +7002,7 @@ export const Actions = {
       } catch { /* identifiers stay empty — the passport says so honestly */ }
       // Every purchase starts price protection automatically (30-day
       // window from the purchase date).
-      const protEnd = new Date(`${args.purchaseDate}T00:00:00`);
-      protEnd.setDate(protEnd.getDate() + 30);
+      const protectionUntil = addDaysIso(args.purchaseDate, 30);
       // Atomic claim BEFORE inserting: concurrent/double-tap calls
       // race on this conditional update; only the winner files.
       const claimed = await db.update(schema.dealRequests).set({ status: "bought" })
@@ -6986,7 +7028,7 @@ export const Actions = {
           mpn: offerIds.mpn,
           dealRequestId: args.dealId,
           protectionStatus: "watching",
-          protectionUntil: protEnd.toISOString().slice(0, 10),
+          protectionUntil,
         })
         .returning({ id: schema.ownedItems.id });
       } catch (e) {
@@ -7320,9 +7362,9 @@ export const Actions = {
       name: z.string().trim().min(1).max(200),
       category: z.string().trim().min(1).max(60),
       retailer: z.string().trim().max(120).optional(),
-      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      purchaseDate: isoDate,
       pricePaidCents: z.number().int().min(0).max(100_000_000),
-      warrantyEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      warrantyEndDate: isoDate.optional(),
       manualUrl: z.string().trim().max(1000).optional(),
       repairGuide: z.string().trim().max(2000).optional(),
       spareParts: z.string().trim().max(1000).optional(),
@@ -7337,10 +7379,10 @@ export const Actions = {
       mileageKm: z.number().int().min(0).max(2_000_000).optional(),
       fuelType: z.string().trim().max(30).optional(),
       gearbox: z.string().trim().max(30).optional(),
-      firstRegistration: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      tuvUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      insuranceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      serviceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      firstRegistration: isoDate.optional(),
+      tuvUntil: isoDate.optional(),
+      insuranceUntil: isoDate.optional(),
+      serviceUntil: isoDate.optional(),
       documents: z.array(z.string().trim().max(40)).max(12).optional(),
       // When set, price protection starts immediately for this many
       // days from the purchase date (receipt auto-filing uses 30).
@@ -7353,10 +7395,8 @@ export const Actions = {
       let protectionStatus = "none";
       let protectionUntil: string | null = null;
       if (args.protectionDays) {
-        const end = new Date(`${args.purchaseDate}T00:00:00`);
-        end.setDate(end.getDate() + args.protectionDays);
-        protectionUntil = end.toISOString().slice(0, 10);
-        protectionStatus = protectionUntil >= new Date().toISOString().slice(0, 10) ? "watching" : "expired";
+        protectionUntil = addDaysIso(args.purchaseDate, args.protectionDays);
+        protectionStatus = protectionUntil && protectionUntil >= new Date().toISOString().slice(0, 10) ? "watching" : "expired";
       }
       const inserted = await db
         .insert(schema.ownedItems).values({ userId: scope.writeId,
@@ -7403,9 +7443,9 @@ export const Actions = {
       name: z.string().trim().min(1).max(200),
       category: z.string().trim().min(1).max(60),
       retailer: z.string().trim().max(120).nullable(),
-      purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      purchaseDate: isoDate,
       pricePaidCents: z.number().int().min(0).max(100_000_000),
-      warrantyEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      warrantyEndDate: isoDate.nullable(),
       manualUrl: z.string().trim().max(1000).nullable(),
       repairGuide: z.string().trim().max(2000).nullable(),
       spareParts: z.string().trim().max(1000).nullable(),
@@ -7421,10 +7461,10 @@ export const Actions = {
       mileageKm: z.number().int().min(0).max(2_000_000).nullable().optional(),
       fuelType: z.string().trim().max(30).nullable().optional(),
       gearbox: z.string().trim().max(30).nullable().optional(),
-      firstRegistration: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      tuvUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      insuranceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      serviceUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      firstRegistration: isoDate.nullable().optional(),
+      tuvUntil: isoDate.nullable().optional(),
+      insuranceUntil: isoDate.nullable().optional(),
+      serviceUntil: isoDate.nullable().optional(),
       documents: z.array(z.string().trim().max(40)).max(12).nullable().optional(),
     }),
     response: okResponse,
@@ -7450,8 +7490,8 @@ export const Actions = {
       orderStatus: z.enum(["ordered", "shipped", "out_for_delivery", "delivered", "returned"]).optional(),
       trackingNumber: z.string().trim().max(120).nullable().optional(),
       trackingUrl: z.string().trim().max(1000).nullable().optional(),
-      deliveryEta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-      returnBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      deliveryEta: isoDate.nullable().optional(),
+      returnBy: isoDate.nullable().optional(),
     }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
@@ -7548,7 +7588,7 @@ export const Actions = {
       name: z.string().trim().min(1).max(120),
       amountCents: z.number().int().positive().max(10_000_000),
       cycle: z.enum(["weekly", "monthly", "yearly"]),
-      nextRenewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      nextRenewalDate: isoDate,
       category: z.string().trim().min(1).max(60),
     }),
     response: z.object({ id: z.number() }),
@@ -7573,7 +7613,7 @@ export const Actions = {
       name: z.string().trim().min(1).max(120),
       amountCents: z.number().int().positive().max(10_000_000),
       cycle: z.enum(["weekly", "monthly", "yearly"]),
-      nextRenewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      nextRenewalDate: isoDate,
       category: z.string().trim().min(1).max(60),
       active: z.boolean(),
     }),
@@ -7614,7 +7654,7 @@ export const Actions = {
       label: z.string().trim().min(1).max(200),
       amountCents: z.number().int().positive().max(100_000_000),
       category: z.string().trim().min(1).max(60),
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      date: isoDate,
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
@@ -7946,7 +7986,7 @@ export const Actions = {
     description: "Adds a manual reminder with a due date.",
     request: z.object({ sessionToken: optSessionToken,
       title: z.string().trim().min(1).max(200),
-      dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dueDate: isoDate,
       note: z.string().trim().max(500).optional(),
     }),
     response: z.object({ id: z.number() }),
@@ -8062,9 +8102,8 @@ export const Actions = {
           : item.protectionRefundCents;
       }
       if (args.state === "watching" && args.windowDays) {
-        const end = new Date(`${item.purchaseDate}T00:00:00`);
-        end.setDate(end.getDate() + args.windowDays);
-        patch.protectionUntil = end.toISOString().slice(0, 10);
+        // Legacy impossible purchase dates get no invented end date.
+        patch.protectionUntil = addDaysIso(item.purchaseDate, args.windowDays);
       }
       await db.update(schema.ownedItems).set(patch).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -8100,7 +8139,9 @@ export const Actions = {
       const eligibleNew = offers.filter((o) => o.stock !== "out" && o.condition !== "refurbished" && (o.totalCents || o.priceCents) > 0);
       const newBest = eligibleNew.length > 0 ? Math.min(...eligibleNew.map((o) => o.totalCents || o.priceCents)) : null;
       const basisCents = newBest ?? item.pricePaidCents;
-      const ageMonths = Math.max(0, Math.round((Date.now() - new Date(`${item.purchaseDate}T00:00:00`).getTime()) / (30.44 * 24 * 3600 * 1000)));
+      const ageMonths = isValidIsoDate(item.purchaseDate)
+        ? Math.max(0, Math.round((Date.now() - new Date(`${item.purchaseDate}T00:00:00Z`).getTime()) / (30.44 * 24 * 3600 * 1000)))
+        : 0;
       const ageFactor = Math.max(0.35, 1 - ageMonths * 0.012);
       const cond = args.condition === "like_new" ? { lo: 0.55, hi: 0.68 } : args.condition === "good" ? { lo: 0.42, hi: 0.55 } : { lo: 0.28, hi: 0.4 };
       // A used asking range must never reach the best NEW price.
@@ -9414,7 +9455,7 @@ export const Actions = {
       memberNumber: z.string().trim().max(60).optional(),
       points: z.number().int().min(0).max(100_000_000),
       valueCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
-      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      expiryDate: isoDate.nullable().optional(),
       note: z.string().trim().max(300).optional(),
     }),
     response: z.object({ id: z.number() }),
@@ -9465,7 +9506,7 @@ export const Actions = {
       return {
         program, points,
         valueCents: typeof o.valueEur === "number" && o.valueEur >= 0 ? Math.round(o.valueEur * 100) : null,
-        expiryDate: typeof o.expiryDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.expiryDate) ? o.expiryDate : null,
+        expiryDate: typeof o.expiryDate === "string" && isValidIsoDate(o.expiryDate) ? o.expiryDate : null,
         found: program != null || points != null,
       };
     },
@@ -9479,7 +9520,7 @@ export const Actions = {
       store: z.string().trim().min(1).max(80),
       balanceCents: z.number().int().min(0).max(100_000_000),
       codeHint: z.string().trim().max(40).optional(),
-      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      expiryDate: isoDate.nullable().optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
@@ -9516,7 +9557,7 @@ export const Actions = {
       store: z.string().trim().max(80).optional(),
       code: z.string().trim().max(60).optional(),
       discountText: z.string().trim().max(120).optional(),
-      expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+      expiryDate: isoDate.nullable().optional(),
       used: z.boolean().optional(),
     }),
     response: z.object({ id: z.number() }),
@@ -9765,9 +9806,10 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [plans, cons, goals] = await Promise.all([db.select().from(schema.installmentPlans).where(inArray(schema.installmentPlans.userId, scope.visible)).orderBy(desc(schema.installmentPlans.id)), db.select().from(schema.contracts).where(inArray(schema.contracts.userId, scope.visible)).orderBy(desc(schema.contracts.id)), db.select().from(schema.savingsGoals).where(inArray(schema.savingsGoals.userId, scope.visible)).orderBy(desc(schema.savingsGoals.id))]);
       const mapped = plans.map((pl) => {
-        const payoff = new Date(`${pl.startDate}T00:00:00`); payoff.setMonth(payoff.getMonth() + pl.termMonths);
+        const payoff = isValidIsoDate(pl.startDate) ? new Date(`${pl.startDate}T00:00:00Z`) : null;
+        if (payoff) payoff.setUTCMonth(payoff.getUTCMonth() + pl.termMonths);
         const total = pl.totalCents ?? pl.monthlyCents * pl.termMonths;
-        return { id: pl.id, name: pl.name, retailer: pl.retailer, monthlyCents: pl.monthlyCents, termMonths: pl.termMonths, paidMonths: pl.paidMonths, totalCents: pl.totalCents, startDate: pl.startDate, payoffDate: payoff.toISOString().slice(0, 10), remainingCents: Math.max(0, total - pl.monthlyCents * pl.paidMonths) };
+        return { id: pl.id, name: pl.name, retailer: pl.retailer, monthlyCents: pl.monthlyCents, termMonths: pl.termMonths, paidMonths: pl.paidMonths, totalCents: pl.totalCents, startDate: pl.startDate, payoffDate: payoff ? payoff.toISOString().slice(0, 10) : pl.startDate, remainingCents: Math.max(0, total - pl.monthlyCents * pl.paidMonths) };
       });
       return {
         plans: mapped,
@@ -9781,7 +9823,7 @@ export const Actions = {
   saveInstallmentPlan: defineAction({
     privileged: [privileged.readEnv],
     description: "Adds or edits an installment plan in the Money tracker.",
-    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), retailer: z.string().trim().max(80).optional(), monthlyCents: z.number().int().positive().max(100_000_000), termMonths: z.number().int().min(1).max(60), paidMonths: z.number().int().min(0).max(60).default(0), startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), retailer: z.string().trim().max(80).optional(), monthlyCents: z.number().int().positive().max(100_000_000), termMonths: z.number().int().min(1).max(60), paidMonths: z.number().int().min(0).max(60).default(0), startDate: isoDate }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -9805,7 +9847,7 @@ export const Actions = {
   saveContract: defineAction({
     privileged: [privileged.readEnv],
     description: "Adds or edits a contract (phone/internet/energy/insurance) with renewal and cancel-by dates for renegotiation reminders.",
-    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), kind: z.enum(["phone", "internet", "energy", "insurance", "other"]).default("other"), provider: z.string().trim().max(80).optional(), monthlyCents: z.number().int().min(0).max(100_000_000).nullable().optional(), renewalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), cancelByDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), note: z.string().trim().max(300).optional() }),
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), name: z.string().trim().min(1).max(120), kind: z.enum(["phone", "internet", "energy", "insurance", "other"]).default("other"), provider: z.string().trim().max(80).optional(), monthlyCents: z.number().int().min(0).max(100_000_000).nullable().optional(), renewalDate: isoDate.nullable().optional(), cancelByDate: isoDate.nullable().optional(), note: z.string().trim().max(300).optional() }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -9884,7 +9926,7 @@ export const Actions = {
   saveGiftPlan: defineAction({
     privileged: [privileged.readEnv],
     description: "Adds or edits a gift-planner entry.",
-    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), person: z.string().trim().min(1).max(80), occasion: z.string().trim().min(1).max(80), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), budgetCents: z.number().int().min(0).max(100_000_000).nullable().optional(), idea: z.string().trim().max(300).optional() }),
+    request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive().optional(), person: z.string().trim().min(1).max(80), occasion: z.string().trim().min(1).max(80), date: isoDate, budgetCents: z.number().int().min(0).max(100_000_000).nullable().optional(), idea: z.string().trim().max(300).optional() }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -10723,7 +10765,7 @@ export const Actions = {
   confirmDealBought: defineAction({
     privileged: [privileged.readEnv],
     description: "Files the purchase AFTER the user confirms they paid on the retailer's page: creates the tracked order in the library with the passport shell and 30-day price protection at the approved total, and marks the deal bought. Refuses unless the deal is in Pending payment (approved) state, so nothing is ever filed before payment. Honours the same offerUrl selection the user approved, so the filed order is the offer they actually paid on.",
-    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional(), quantity: z.number().int().min(1).max(10).optional() }),
     response: z.object({
       ownedId: z.number(), retailer: z.string(), totalCents: z.number(), protectionUntil: z.string(),
     }),
@@ -10741,6 +10783,7 @@ export const Actions = {
       const pick = pickBuyOffer(offers, deal.query, deal.approvedOfferUrl ?? args.offerUrl);
       if (!pick) throw new Error("The offer you approved is no longer available, so nothing was filed — approve a current offer first. Owlget will not file a different seller or total.");
       const o = pick.offer;
+      const totalCents = quantityTotalCents(o.priceCents, o.deliveryCents, args.quantity ?? 1);
       const today = new Date();
       const dayStr = (d: Date) => d.toISOString().slice(0, 10);
       const protectionUntil = dayStr(new Date(today.getTime() + 30 * 86400000));
@@ -10765,7 +10808,7 @@ export const Actions = {
         category: inferCategory(filedName),
         retailer: o.retailer,
         purchaseDate: dayStr(today),
-        pricePaidCents: pick.totalCents,
+        pricePaidCents: totalCents,
         modelNumber: o.modelNumber ?? null,
         ean: o.ean ?? null,
         mpn: o.mpn ?? null,
@@ -10780,7 +10823,7 @@ export const Actions = {
         throw e;
       }
       ctx.invalidateQueries();
-      return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents: pick.totalCents, protectionUntil };
+      return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents, protectionUntil };
     },
   }),
 
@@ -10903,7 +10946,7 @@ export const Actions = {
       }
       let product = parsed?.product?.trim() ? parsed.product.trim() : (productFromMessage(args.prompt) ?? cleanDealTitle(args.prompt));
       let budgetCents = parsed?.budgetEur != null && parsed.budgetEur > 0 ? Math.round(parsed.budgetEur * 100) : extractBudgetCents(args.prompt);
-      const quantity = parsed?.quantity ?? 1;
+      const quantity = parsed?.quantity ?? extractQuantity(args.prompt);
       if (!product || product.length < 2 || isGenericProductAsk(args.prompt, product)) {
         throw new Error("Tell me what to buy — name the product (brand + model works best), e.g. “Buy me Sony WH-1000XM5 headphones under €250”.");
       }
@@ -10938,9 +10981,9 @@ export const Actions = {
               retailer: o.retailer,
               priceCents: o.priceCents,
               deliveryCents: o.deliveryCents,
-              totalCents: pick.totalCents,
+              totalCents: quantityTotalCents(o.priceCents, o.deliveryCents, quantity),
               deliveryAtCheckout: pick.deliveryAtCheckout,
-              checkoutUrl: checkoutDeepLink(o),
+              checkoutUrl: checkoutDeepLink(o, quantity),
               offerUrl: o.url ?? null,
               isRisky: o.isRisky ?? false,
             };
@@ -10960,12 +11003,12 @@ export const Actions = {
         } catch { /* quote stays ineligible — the report itself still shows */ }
       }
       const steps = [
-        { key: "understand", state: "done" as const, detail: budgetCents != null ? `${product} · budget ${fmtEur(budgetCents, lang)}` : product },
+        { key: "understand", state: "done" as const, detail: `${quantity > 1 ? `${quantity} × ` : ""}${product}${budgetCents != null ? ` · budget ${fmtEur(budgetCents, lang)}` : ""}` },
         { key: "search_web", state: webCount > 0 ? ("done" as const) : ("skipped" as const), detail: webCount > 0 ? `${webCount} offer${webCount === 1 ? "" : "s"} from retailer pages` : "No priced retailer offers this time" },
         { key: "search_shop", state: shopCount > 0 ? ("done" as const) : ("skipped" as const), detail: shopCount > 0 ? `${shopCount} offer${shopCount === 1 ? "" : "s"} from Shopify stores (free Shop catalog)` : "No matching Shopify-store offers" },
         { key: "compare", state: deal.offers.length > 0 ? ("done" as const) : ("skipped" as const), detail: deal.offers.length > 0 ? `${deal.offers.length} offers compared by true total (price + delivery)` : "Nothing to compare yet" },
         { key: "negotiate", state: deal.negotiationDraft ? ("done" as const) : ("skipped" as const), detail: deal.negotiationDraft ? "Negotiation draft written for the best offer — editable, never sent without you" : "No draft (no priced offer to negotiate on)" },
-        { key: "prepare", state: quote.eligible ? ("done" as const) : ("skipped" as const), detail: quote.eligible ? `Buy prepared: ${quote.productTitle} at ${quote.retailer ?? ""}` : "No buyable offer to prepare" },
+        { key: "prepare", state: quote.eligible ? ("done" as const) : ("skipped" as const), detail: quote.eligible ? `Buy prepared: ${quantity > 1 ? `${quantity} × ` : ""}${quote.productTitle} at ${quote.retailer ?? ""}` : "No buyable offer to prepare" },
       ];
       return {
         parsed: { product, budgetCents, quantity },
@@ -10986,9 +11029,10 @@ export const Actions = {
   prepareAgentCheckout: defineAction({
     privileged: [privileged.readEnv],
     description: "The one approval of the one-prompt agent: re-picks the verified offer server-side, marks the deal Pending payment, and prepares the deepest FREE checkout that exists for it — a real checkout via Shopify's Shop MCP (or the store's own UCP endpoint), a UCP-profile handoff, or a Stagehand/browser-use handoff package for the user's own machine. Charges NOTHING and files NOTHING: confirmDealBought files the purchase only after the user confirms they paid on the store's page.",
-    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional(), quantity: z.number().int().min(1).max(10).optional() }),
     response: z.object({
       route: z.enum(["shop_mcp", "ucp", "browser_agent"]),
+      quantity: z.number(),
       retailer: z.string(),
       productTitle: z.string(),
       totalCents: z.number(),
@@ -11019,6 +11063,8 @@ export const Actions = {
       const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
       if (!pick) throw new Error(args.offerUrl ? "That offer is no longer available to buy — refresh the deal and approve a current offer. Owlget will not switch you to a different seller." : BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const o = pick.offer;
+      const quantity = args.quantity ?? 1;
+      const totalCents = quantityTotalCents(o.priceCents, o.deliveryCents, quantity);
       const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
       const prof = await profileLocale(ctx);
       // 1) A real agent checkout: the pick's own catalog variant,
@@ -11036,7 +11082,7 @@ export const Actions = {
       let checkout: ShopCheckout | null = null;
       let viaStoreUcp = false;
       if (variantId && shopDomain) {
-        checkout = await shopCreateCheckout(SHOP_MCP_ENDPOINT, shopDomain, variantId);
+        checkout = await shopCreateCheckout(SHOP_MCP_ENDPOINT, shopDomain, variantId, quantity);
       }
       // 2) The store's own UCP endpoint, when it publishes one.
       let profile: UcpProfile | null = null;
@@ -11046,7 +11092,7 @@ export const Actions = {
         if (host) {
           profile = await discoverUcp(host);
           if (profile.supported && profile.mcpEndpoint) {
-            checkout = await ucpStoreCheckout(profile, title);
+            checkout = await ucpStoreCheckout(profile, title, quantity);
             viaStoreUcp = checkout != null;
           }
         }
@@ -11068,7 +11114,8 @@ export const Actions = {
           route: viaStoreUcp ? ("ucp" as const) : ("shop_mcp" as const),
           retailer: o.retailer,
           productTitle: title,
-          totalCents: pick.totalCents,
+          quantity,
+          totalCents,
           deliveryAtCheckout: pick.deliveryAtCheckout,
           checkoutUrl: checkout.continueUrl,
           checkoutTotalCents: checkout.totalCents,
@@ -11086,9 +11133,10 @@ export const Actions = {
           route: "ucp" as const,
           retailer: o.retailer,
           productTitle: title,
-          totalCents: pick.totalCents,
+          quantity,
+          totalCents,
           deliveryAtCheckout: pick.deliveryAtCheckout,
-          checkoutUrl: checkoutDeepLink(o),
+          checkoutUrl: checkoutDeepLink(o, quantity),
           checkoutTotalCents: null,
           checkoutCurrency: null,
           status: "pending_payment" as const,
@@ -11104,15 +11152,16 @@ export const Actions = {
         route: "browser_agent" as const,
         retailer: o.retailer,
         productTitle: title,
-        totalCents: pick.totalCents,
+        quantity,
+          totalCents,
         deliveryAtCheckout: pick.deliveryAtCheckout,
-        checkoutUrl: checkoutDeepLink(o),
+        checkoutUrl: checkoutDeepLink(o, quantity),
         checkoutTotalCents: null,
         checkoutCurrency: null,
         status: "pending_payment" as const,
         note: `${o.retailer} offers no agent checkout, so Owlget prepared the free browser-agent package below: run it on your computer (Stagehand or browser-use + your own free Gemini/Groq key) and it fills the basket and stops at sign-in, CAPTCHA and payment — you confirm only those. Or simply open the product page and check out as usual.`,
         ucp: ucpOut,
-        handoff: browserAgentHandoff(o, pick.totalCents, pick.deliveryAtCheckout),
+        handoff: browserAgentHandoff(o, totalCents, pick.deliveryAtCheckout, quantity),
       };
     },
   }),
@@ -11947,8 +11996,7 @@ export const Actions = {
           return empty(srv(lang, "scan.unclear"), null);
         }
         const d = checked.data;
-        const dateOk = (v: string | null) =>
-          v != null && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+        const dateOk = (v: string | null) => (isValidIsoDate(v) ? v : null);
         return {
           found: d.name != null || d.priceEur != null,
           name: d.name,
