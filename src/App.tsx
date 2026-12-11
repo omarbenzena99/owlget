@@ -2003,6 +2003,331 @@ function CarDealBody({ deal }: { deal: Deal }) {
   );
 }
 
+// ------------------------------------------- One-prompt agent (free rails)
+// ONE prompt runs the whole pipeline server-side (runOnePromptAgent):
+// understand → search web + Shopify's free Shop catalog → compare →
+// negotiation draft → buy prepared. ONE approval
+// (prepareAgentCheckout) then opens the deepest free checkout that
+// exists for the picked offer: a real Shop MCP checkout, the store's
+// own UCP checkout, or a Stagehand/browser-use handoff package for
+// the user's own machine. Payment is always the user's, on the
+// store's page — the panel says so, and lists the honest limits.
+type AgentRun = ApiResponse<typeof api, "runOnePromptAgent">;
+type AgentCheckout = ApiResponse<typeof api, "prepareAgentCheckout">;
+
+function fmtForeign(cents: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat(localeOf(getLang()), { style: "currency", currency }).format(cents / 100);
+  } catch {
+    return `${(cents / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+function CopyBlock({ label, text, copyKey, copied, onCopy }: { label: string; text: string; copyKey: string; copied: string | null; onCopy: (key: string, text: string) => void }) {
+  return (
+    <div className="mt-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{label}</p>
+        <button type="button" onClick={() => onCopy(copyKey, text)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 text-xs font-bold ring-1 ring-[var(--border)] transition-transform active:scale-95">
+          <Copy className="h-3.5 w-3.5" aria-hidden /> {copied === copyKey ? t("agent.copied") : t("agent.copy")}
+        </button>
+      </div>
+      <pre className="msg-scroll mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface)] p-3 text-[11.5px] leading-relaxed ring-1 ring-[var(--border)]">{text}</pre>
+    </div>
+  );
+}
+
+function OnePromptAgent() {
+  useLang();
+  const queryClient = useQueryClient();
+  const [prompt, setPrompt] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [run, setRun] = useState<AgentRun | null>(null);
+  const [checkout, setCheckout] = useState<AgentCheckout | null>(null);
+  const [filed, setFiled] = useState<ApiResponse<typeof api, "confirmDealBought"> | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [ucpUrl, setUcpUrl] = useState("");
+  const [ucpErr, setUcpErr] = useState<string | null>(null);
+  const [ucpRes, setUcpRes] = useState<ApiResponse<typeof api, "checkUcpSupport"> | null>(null);
+
+  const statusQ = useQuery({ queryKey: ["agent-status"], queryFn: () => api.getAgentStatus({}), staleTime: 5 * 60 * 1000 });
+
+  const runMut = useMutation({
+    mutationFn: async () => api.runOnePromptAgent({ prompt: prompt.trim(), language: localeOf(getLang()) }),
+    onSuccess: (res) => {
+      setRun(res);
+      setCheckout(null);
+      setFiled(null);
+      queryClient.invalidateQueries();
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const approveMut = useMutation({
+    mutationFn: async () => {
+      if (!run) throw new Error(t("common.error"));
+      return api.prepareAgentCheckout({ dealId: run.deal.id, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const confirmMut = useMutation({
+    mutationFn: async () => {
+      if (!run) throw new Error(t("common.error"));
+      return api.confirmDealBought({ dealId: run.deal.id, ...(run.quote.offerUrl ? { offerUrl: run.quote.offerUrl } : {}) });
+    },
+    onSuccess: (r) => {
+      setFiled(r);
+      queryClient.invalidateQueries();
+    },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const ucpMut = useMutation({
+    mutationFn: async () => api.checkUcpSupport({ url: ucpUrl.trim() }),
+    onSuccess: (res) => setUcpRes(res),
+    onError: (e) => setUcpErr(e instanceof Error ? e.message : t("common.error")),
+  });
+
+  const onCopy = (key: string, text: string) => {
+    const done = () => {
+      setCopied(key);
+      window.setTimeout(() => setCopied((c) => (c === key ? null : c)), 2000);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => setErr(t("common.error")));
+    } else {
+      setErr(t("common.error"));
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (prompt.trim().length < 3) {
+      setErr(t("agent.errPrompt"));
+      return;
+    }
+    runMut.mutate();
+  };
+
+  const onApprove = () => {
+    setErr(null);
+    // Popup-safe, same rule as the Buy card: the tab opens inside
+    // the tap and navigates once the server prepared the checkout;
+    // a self-handle (in-app webview) counts as blocked and the
+    // ready panel's real link below is the way out.
+    const win = window.open("about:blank", "_blank");
+    const openedNewTab = !!win && win !== window;
+    approveMut.mutate(undefined, {
+      onSuccess: (r) => {
+        setCheckout(r);
+        queryClient.invalidateQueries();
+        if (openedNewTab && win) {
+          try { win.location.href = r.checkoutUrl; } catch { /* tab already navigated/closed */ }
+        }
+      },
+      onError: () => { if (openedNewTab && win) { try { win.close(); } catch { /* ignore */ } } },
+    });
+  };
+
+  const quoteOffer = run?.quote.offerUrl ? run.deal.offers.find((o) => o.url === run.quote.offerUrl) : undefined;
+  const st = statusQ.data;
+
+  return (
+    <section aria-label={t("agent.badge")} className="relative overflow-hidden rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_16px_40px_rgba(23,18,33,0.10)] sm:p-5">
+      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-[#cdf463]/25" />
+      <div className="relative">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2 rounded-full bg-[#cdf463] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
+            <Bot className="h-3.5 w-3.5" aria-hidden /> {t("agent.badge")}
+          </span>
+          {st && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]" role="status">
+              <span className={`h-2 w-2 rounded-full ${st.shopMcpLive ? "bg-[#7cb518]" : "bg-[#ff8a9a]"}`} aria-hidden />
+              {st.shopMcpLive ? t("agent.shopLive") : t("agent.shopDown")}
+              <span aria-hidden>·</span> Gemini {st.geminiConnected ? t("agent.brainOn") : t("agent.brainOff")}
+              <span aria-hidden>·</span> Groq {st.groqConnected ? t("agent.brainOn") : t("agent.brainOff")}
+            </span>
+          )}
+        </div>
+        <h2 className="font-display mt-2 text-[22px] font-black leading-[1.05] tracking-tight sm:text-[28px]">{t("agent.title")}</h2>
+        <p className="mt-1.5 max-w-xl text-[13.5px] font-medium leading-snug text-[var(--dim)]">{t("agent.sub")}</p>
+
+        <form onSubmit={submit} className="mt-3 grid gap-2.5">
+          <div>
+            <label htmlFor="agent-prompt" className="mb-1.5 block pl-2 text-[13px] font-bold uppercase tracking-wide text-[var(--dim)]">{t("agent.promptLabel")}</label>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id="agent-prompt"
+                {...FIELDS.runOnePromptAgent.prompt}
+                className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                placeholder={t("agent.promptPh")}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                autoComplete="off"
+              />
+              <button type="submit" className={btnLime} disabled={runMut.isPending}>
+                {runMut.isPending ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden /> : <Bot className="h-4 w-4" aria-hidden />}
+                {runMut.isPending ? t("agent.running") : t("agent.run")}
+              </button>
+            </div>
+          </div>
+        </form>
+        {err && <p className="mt-2 text-sm font-bold text-[var(--danger)]" role="alert">{err}</p>}
+
+        {run && (
+          <div className="mt-4 grid gap-3">
+            <ol className="grid gap-1.5" aria-label={t("agent.badge")}>
+              {run.steps.map((s) => (
+                <li key={s.key} className="flex items-start gap-2 text-sm">
+                  <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black ${s.state === "done" ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>
+                    {s.state === "done" ? <Check className="h-3 w-3" aria-hidden /> : <span aria-hidden>–</span>}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="font-bold">{t(`agent.step.${s.key}`)}</span>
+                    {s.state === "skipped" && <span className="text-[var(--dim)]"> · {t("agent.skipped")}</span>}
+                    <span className="block text-[13px] leading-snug text-[var(--dim)]">{s.detail}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+
+            <p className="rounded-2xl bg-[var(--surface-2)] px-3.5 py-3 text-sm leading-relaxed">{run.deal.verdict}</p>
+
+            {run.deal.negotiationDraft && (
+              <details className="rounded-2xl bg-[var(--surface-2)] px-3.5 py-3">
+                <summary className="cursor-pointer text-sm font-bold">{t("agent.negTitle")}</summary>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dim)]">{run.deal.negotiationDraft}</p>
+              </details>
+            )}
+
+            {run.quote.eligible && !checkout && !filed && (
+              <div className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
+                <p className="font-display text-base font-extrabold">{t("agent.bestTitle")}</p>
+                <div className="mt-2.5 flex items-center gap-3">
+                  {quoteOffer?.imageUrl ? (
+                    <img src={quoteOffer.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                  ) : (
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-display text-[15px] font-extrabold leading-snug">{run.quote.productTitle}</p>
+                    {run.quote.retailer && <p className="mt-0.5 flex items-center text-sm font-bold"><RetailerLogo name={run.quote.retailer} />{run.quote.retailer}</p>}
+                  </div>
+                </div>
+                <dl className="mt-3 grid gap-1.5 text-sm">
+                  <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("buy.price")}</dt><dd className="font-bold">{fmt(run.quote.priceCents)}</dd></div>
+                  <div className="flex items-baseline justify-between gap-3"><dt className="text-[var(--dim)]">{t("chat.buyDelivery")}</dt><dd className="font-bold">{run.quote.deliveryCents == null ? t("buy.deliveryAtCheckout") : run.quote.deliveryCents === 0 ? t("buy.deliveryFree") : fmt(run.quote.deliveryCents)}</dd></div>
+                  <div className="flex items-baseline justify-between gap-3 border-t border-[var(--border)] pt-1.5"><dt className="font-bold">{run.quote.deliveryAtCheckout ? t("buy.totalPlusDelivery") : t("chat.buyTotal")}</dt><dd className="font-display text-lg font-black">{fmt(run.quote.totalCents)}</dd></div>
+                </dl>
+                {run.quote.isRisky && (
+                  <p className="mt-2 flex items-start gap-1.5 text-[13px] font-bold leading-relaxed" role="alert"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {t("buy.riskTitle")} — {t("buy.riskFlag")}</p>
+                )}
+                <p className="mt-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#cdf463]/30 px-2.5 py-1 text-[11px] font-extrabold ring-1 ring-[#cdf463]/50">
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden /> {t(`agent.route.${run.route.kind}`)}
+                  </span>
+                </p>
+                <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--dim)]">{run.route.detail}</p>
+                <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={approveMut.isPending} onClick={onApprove}>
+                  <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("agent.approving") : t("agent.approve")}
+                </button>
+              </div>
+            )}
+
+            {checkout && !filed && (
+              <div className="rounded-[20px] bg-[#cdf463]/15 p-3.5 ring-1 ring-[#cdf463]/40">
+                <p className="flex items-center gap-2 font-display text-base font-extrabold"><Clock className="h-4 w-4" aria-hidden /> {t("agent.checkoutReady")} · {t("buy.pendingTitle")}</p>
+                <p className="mt-1 text-[13.5px] leading-relaxed">{checkout.note}</p>
+                {checkout.checkoutTotalCents != null && checkout.checkoutCurrency && checkout.checkoutCurrency !== "EUR" && (
+                  <p className="mt-1.5 text-[13.5px] font-bold leading-relaxed" role="note">{t("agent.storeTotal", { amount: fmtForeign(checkout.checkoutTotalCents, checkout.checkoutCurrency), retailer: checkout.retailer, currency: checkout.checkoutCurrency })}</p>
+                )}
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <a href={checkout.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
+                    {checkout.route === "browser_agent" ? t("agent.openProduct") : t("agent.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                  </a>
+                  <button type="button" className={btnPrimary} disabled={confirmMut.isPending} onClick={() => { setErr(null); confirmMut.mutate(); }}>
+                    <CheckCircle2 className="h-4 w-4" aria-hidden /> {confirmMut.isPending ? t("chat.buyWorking") : t("buy.confirmPaid")}
+                  </button>
+                </div>
+                {checkout.handoff && (
+                  <div className="mt-3 rounded-2xl bg-[var(--surface)] p-3.5 ring-1 ring-[var(--border)]">
+                    <p className="flex items-center gap-2 font-display text-sm font-extrabold"><Bot className="h-4 w-4" aria-hidden /> {t("agent.handoffTitle")}</p>
+                    <p className="mt-1 text-[13px] leading-relaxed text-[var(--dim)]">{t("agent.handoffBody")}</p>
+                    <CopyBlock label={t("agent.taskLabel")} text={checkout.handoff.task} copyKey="task" copied={copied} onCopy={onCopy} />
+                    <p className="mt-3 text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("agent.stopRules")}</p>
+                    <ul className="mt-1 grid gap-1">
+                      {checkout.handoff.stopRules.map((r) => (
+                        <li key={r} className="flex items-start gap-1.5 text-[13px] leading-snug"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {r}</li>
+                      ))}
+                    </ul>
+                    <CopyBlock label="Stagehand (TypeScript)" text={checkout.handoff.stagehandTs} copyKey="stagehand" copied={copied} onCopy={onCopy} />
+                    <CopyBlock label="browser-use (Python)" text={checkout.handoff.browserUsePy} copyKey="browseruse" copied={copied} onCopy={onCopy} />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {filed && (
+              <div className="rounded-[20px] bg-[#cdf463]/25 p-3.5" role="status">
+                <p className="flex items-center gap-2 font-display text-base font-extrabold"><CheckCircle2 className="h-5 w-5 text-[#7cb518]" aria-hidden /> {t("chat.buyDoneTitle")}</p>
+                <p className="mt-1 text-[13.5px] leading-relaxed">{t("chat.buyDoneBody", { retailer: filed.retailer, total: fmt(filed.totalCents), date: fmtDate(filed.protectionUntil) })} {t("agent.filedNote")}</p>
+              </div>
+            )}
+
+            <div className="rounded-2xl bg-[var(--surface-2)] px-3.5 py-3">
+              <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("agent.limitsTitle")}</p>
+              <ul className="mt-1.5 grid gap-1">
+                {run.limits.map((l) => (
+                  <li key={l} className="flex items-start gap-1.5 text-[13px] leading-snug text-[var(--dim)]"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {l}</li>
+                ))}
+              </ul>
+              <button type="button" className={`${btnGhost} mt-2.5`} onClick={() => { setRun(null); setCheckout(null); setFiled(null); setPrompt(""); setErr(null); }}>
+                <RotateCcw className="h-4 w-4" aria-hidden /> {t("agent.newRun")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-[var(--border)] pt-3.5">
+          <p className="font-display text-sm font-extrabold">{t("agent.ucpTitle")}</p>
+          <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--dim)]">{t("agent.ucpSub")}</p>
+          <form
+            className="mt-2 flex flex-col gap-2 sm:flex-row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setUcpErr(null);
+              setUcpRes(null);
+              if (ucpUrl.trim().length < 4) { setUcpErr(t("agent.errPrompt")); return; }
+              ucpMut.mutate();
+            }}
+          >
+            <input
+              id="agent-ucp-url"
+              {...FIELDS.checkUcpSupport.url}
+              aria-label={t("agent.ucpTitle")}
+              className="min-h-[48px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              placeholder={t("agent.ucpPh")}
+              value={ucpUrl}
+              onChange={(e) => setUcpUrl(e.target.value)}
+              autoComplete="off"
+            />
+            <button type="submit" className={btnGhost} disabled={ucpMut.isPending}>
+              <Globe className="h-4 w-4" aria-hidden /> {ucpMut.isPending ? t("agent.ucpChecking") : t("agent.ucpCheck")}
+            </button>
+          </form>
+          {ucpErr && <p className="mt-2 text-sm font-bold text-[var(--danger)]" role="alert">{ucpErr}</p>}
+          {ucpRes && (
+            <p className="mt-2 rounded-2xl bg-[var(--surface-2)] px-3 py-2.5 text-[13.5px] font-bold leading-relaxed" role="status">
+              {ucpRes.supported
+                ? t("agent.ucpYes", { host: ucpRes.host, version: ucpRes.version ?? "", caps: ucpRes.capabilities.map((c) => c.replace("dev.ucp.", "").replace("dev.shopify.", "shopify:")).join(", "), handlers: ucpRes.paymentHandlers.join(", ") })
+                : t("agent.ucpNo", { host: ucpRes.host })}
+            </p>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DealsView() {
   useLang();
   const deals = useQuery({
@@ -2028,7 +2353,7 @@ function DealsView() {
           <Car className="h-4 w-4" aria-hidden /> {t("car.mode.cars")}
         </button>
       </div>
-      {mode === "cars" ? <CarSearchForm /> : <AskOwlget onDone={() => {}} />}
+      {mode === "cars" ? <CarSearchForm /> : <><OnePromptAgent /><AskOwlget onDone={() => {}} /></>}
       {deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
       {deals.error && (
         <p className="text-sm text-[var(--danger)]">{t("deal.loadErr")}</p>
