@@ -5,7 +5,7 @@
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { privileged } from "@space/privileged";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 import * as schema from "./schema";
 import {
   generateVapidKeyPair,
@@ -11079,6 +11079,58 @@ export const Actions = {
       const quantity = args.quantity ?? 1;
       const totalCents = quantityTotalCents(o.priceCents, o.deliveryCents, quantity);
       const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
+      // Repeat-reuse: a double-tap / retry / concurrent call for the
+      // same deal+offer+quantity+total must NOT create a second
+      // Shop/UCP checkout. The prepared response is stored on the
+      // deal and reused for 2 hours (checkout links can expire);
+      // an atomic compare-and-swap claim means only one concurrent
+      // caller creates, the rest poll for and return that checkout.
+      const checkoutKey = `${o.url ?? o.retailer}|${quantity}|${totalCents}`;
+      const db0 = ctx.db<typeof schema>();
+      const readPrepared = async () => (await db0.select().from(schema.dealRequests).where(eq(schema.dealRequests.id, deal.id)))[0] ?? null;
+      const freshReady = (row: typeof deal | null) => {
+        if (!row || row.preparedCheckoutState !== "ready" || row.preparedCheckoutKey !== checkoutKey || !row.preparedCheckoutJson || !row.preparedCheckoutAt) return null;
+        if (Date.now() - Date.parse(row.preparedCheckoutAt) > 2 * 3600 * 1000) return null;
+        try {
+          const parsed = JSON.parse(row.preparedCheckoutJson) as { response?: Record<string, unknown> };
+          const r = parsed.response;
+          if (r && typeof r.checkoutUrl === "string" && isPublicHttpsUrl(r.checkoutUrl)) return r;
+        } catch { /* corrupt stored checkout: recreate below */ }
+        return null;
+      };
+      let claimedCheckout = false;
+      for (let attempt = 0; attempt < 3 && !claimedCheckout; attempt++) {
+        const row = await readPrepared();
+        const ready = freshReady(row);
+        if (ready) {
+          await db0.update(schema.dealRequests).set({ status: "approved", approvedOfferUrl: pick.offer.url ?? null }).where(eq(schema.dealRequests.id, deal.id));
+          ctx.invalidateQueries();
+          return ready as never;
+        }
+        const pendingFresh = row?.preparedCheckoutState === "pending" && row.preparedCheckoutKey === checkoutKey
+          && row.preparedCheckoutAt != null && Date.now() - Date.parse(row.preparedCheckoutAt) < 3 * 60 * 1000;
+        if (pendingFresh) {
+          for (let i = 0; i < 40; i++) {
+            await new Promise((r) => setTimeout(r, 500));
+            const polled = freshReady(await readPrepared());
+            if (polled) return polled as never;
+          }
+          throw new Error("Your checkout is already being prepared — tap again in a moment and Owlget will open that same checkout.");
+        }
+        const casWhere = row?.preparedCheckoutJson == null
+          ? and(eq(schema.dealRequests.id, deal.id), isNull(schema.dealRequests.preparedCheckoutJson))
+          : and(eq(schema.dealRequests.id, deal.id), eq(schema.dealRequests.preparedCheckoutJson, row.preparedCheckoutJson));
+        const claimed = await db0.update(schema.dealRequests).set({
+          preparedCheckoutKey: checkoutKey, preparedCheckoutState: "pending",
+          preparedCheckoutJson: JSON.stringify({ key: checkoutKey, pending: true }),
+          preparedCheckoutAt: new Date().toISOString(),
+        }).where(casWhere).returning({ id: schema.dealRequests.id });
+        claimedCheckout = claimed.length > 0;
+      }
+      if (!claimedCheckout) throw new Error("Your checkout is already being prepared — tap again in a moment and Owlget will open that same checkout.");
+      let preparedResult: Record<string, unknown>;
+      try {
+        preparedResult = await (async (): Promise<Record<string, unknown>> => {
       const prof = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       // 1) A real agent checkout: the pick's own catalog variant,
       // or the same product page resolved through the catalog.
@@ -11176,6 +11228,19 @@ export const Actions = {
         ucp: ucpOut,
         handoff: browserAgentHandoff(o, totalCents, pick.deliveryAtCheckout, quantity),
       };
+        })();
+      } catch (e) {
+        // Release the claim so a genuine retry can prepare anew.
+        await db0.update(schema.dealRequests).set({ preparedCheckoutKey: null, preparedCheckoutState: null, preparedCheckoutJson: null, preparedCheckoutAt: null })
+          .where(and(eq(schema.dealRequests.id, deal.id), eq(schema.dealRequests.preparedCheckoutKey, checkoutKey), eq(schema.dealRequests.preparedCheckoutState, "pending")));
+        throw e;
+      }
+      await db0.update(schema.dealRequests).set({
+        preparedCheckoutState: "ready",
+        preparedCheckoutJson: JSON.stringify({ key: checkoutKey, response: preparedResult }),
+        preparedCheckoutAt: new Date().toISOString(),
+      }).where(and(eq(schema.dealRequests.id, deal.id), eq(schema.dealRequests.preparedCheckoutKey, checkoutKey), eq(schema.dealRequests.preparedCheckoutState, "pending")));
+      return preparedResult as never;
     },
   }),
 
