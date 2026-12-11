@@ -1,9 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Owlget actions — VERCEL PORT. This file is the Muse app's
-// `server/src/actions.ts` carried over verbatim except for three import
+// `server/src/actions.ts` carried over verbatim except for four import
 // lines: `@hatch/space-sdk` → `./sdk.js`, `@space/privileged` →
-// `./privileged.js`, and `./schema` → `./schema.js` (the Postgres schema
-// in this folder). The `.js` extensions are REQUIRED: the package is
+// `./privileged.js`, `./schema` → `./schema.js` (the Postgres schema
+// in this folder), and `./push` → `./push.js` (verbatim copy of
+// `server/src/push.ts`, the free Web Push/VAPID module). The `.js` extensions are REQUIRED: the package is
 // pure ESM ("type": "module") and Node's ESM loader — which runs the
 // Vercel Function — rejects extensionless relative imports with
 // ERR_MODULE_NOT_FOUND ("Cannot find module './_lib/actions'").
@@ -13,6 +14,7 @@
 //   sed -e 's|from "@hatch/space-sdk"|from "./sdk.js"|' \
 //       -e 's|from "@space/privileged"|from "./privileged.js"|' \
 //       -e 's|from "./schema"|from "./schema.js"|' \
+//       -e 's|from "./push"|from "./push.js"|' \
 //       server/src/actions.ts >> api/_lib/actions.ts   (after this header)
 // ─────────────────────────────────────────────────────────────────────────────
 // Owlget actions. Money crosses the wire in integer cents (EUR).
@@ -24,6 +26,14 @@ import { defineAction, z, type ActionsModule, type Ctx } from "./sdk.js";
 import { privileged } from "./privileged.js";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import * as schema from "./schema.js";
+import {
+  generateVapidKeyPair,
+  isValidVapidPrivateKey,
+  isValidVapidPublicKey,
+  sendWebPush,
+  type PushPayload,
+  type VapidKeys,
+} from "./push.js";
 
 const offerSchema = z.object({
   retailer: z.string(),
@@ -534,6 +544,7 @@ function fmtTime(d: Date, lang: UiLang): string {
 const SRV: Record<UiLang, Record<string, string>> = {
   en: {
     "rem.priceDrop": "Price drop on {name} — now {price} at {retailer}", "rem.refundBack": "You paid {paid} — potential refund {diff}", "rem.warrantyEnds": "Warranty ends: {name}", "rem.boughtFrom": "Bought from {retailer}", "rem.renews": "{name} renews", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "week", "cycle.monthly": "month", "cycle.yearly": "year", "rem.targetHit": "{name} hit your target price", "rem.nowAt": "Now {price} at {retailer}", "rem.aRetailer": "a retailer",
+    "push.dropTitle": "Price drop — {name}", "push.dropBody": "Now {price} at {retailer}. Tap to open Owlget.", "push.protectTitle": "Refund chance — {name}", "push.protectBody": "Now {price} at {retailer} — you paid {paid}. Tap to claim the difference.", "push.testTitle": "Owlget push alerts work", "push.testBody": "This device will now get price-drop alerts from Owlget.",
     "tr.noKey": "No Groq key connected — using browser voice typing.", "tr.cap": "This month's voice-typing soft cap is reached — using browser voice typing.", "tr.fail": "Groq voice typing didn't work — using browser voice typing.",
     "neg.sendEbayManual": "Approved and logged. Your eBay account is connected, but eBay's public API doesn't let apps send buyer-to-seller order messages (that's partner-only) — so paste this message in eBay's own message box; Owlget tracks the reply here in Messages.",
     "neg.sendEbayConnect": "Approved and logged. Connect your eBay account in Sell → Connected accounts to keep everything in one place — for now, paste this message in eBay's own message box; Owlget tracks the reply here in Messages.",
@@ -545,6 +556,7 @@ const SRV: Record<UiLang, Record<string, string>> = {
   },
   de: {
     "rem.priceDrop": "Preissenkung bei {name} — jetzt {price} bei {retailer}", "rem.refundBack": "Sie zahlten {paid} — mögliche Rückerstattung {diff}", "rem.warrantyEnds": "Garantie endet: {name}", "rem.boughtFrom": "Gekauft bei {retailer}", "rem.renews": "{name} verlängert sich", "rem.cyclePer": "{amount} / {cycle}", "cycle.weekly": "Woche", "cycle.monthly": "Monat", "cycle.yearly": "Jahr", "rem.targetHit": "{name} hat deinen Zielpreis erreicht", "rem.nowAt": "Jetzt {price} bei {retailer}", "rem.aRetailer": "einem Händler",
+    "push.dropTitle": "Preissenkung — {name}", "push.dropBody": "Jetzt {price} bei {retailer}. Tippen, um Owlget zu öffnen.", "push.protectTitle": "Rückerstattungs-Chance — {name}", "push.protectBody": "Jetzt {price} bei {retailer} — Sie zahlten {paid}. Tippen, um die Differenz zu fordern.", "push.testTitle": "Owlget Push-Alarme funktionieren", "push.testBody": "Dieses Gerät erhält jetzt Preissenkungs-Alarme von Owlget.",
     "tr.noKey": "Kein Groq-Schlüssel verbunden — Spracheingabe des Browsers wird verwendet.", "tr.cap": "Das monatliche Sprach-Tipp-Limit ist erreicht — Spracheingabe des Browsers wird verwendet.", "tr.fail": "Die Groq-Spracheingabe hat nicht funktioniert — Spracheingabe des Browsers wird verwendet.",
     "neg.sendEbayManual": "Genehmigt und protokolliert. Ihr eBay-Konto ist verbunden, aber eBays öffentliche API erlaubt Apps keine Käufer-zu-Verkäufer-Nachrichten zu Bestellungen (nur für Partner) — fügen Sie diese Nachricht daher in eBays eigenem Nachrichtenfeld ein; Owlget verfolgt die Antwort hier in Nachrichten.",
     "neg.sendEbayConnect": "Genehmigt und protokolliert. Verbinden Sie Ihr eBay-Konto unter Verkaufen → Verbundene Konten, damit alles an einem Ort bleibt — fügen Sie diese Nachricht vorerst in eBays eigenem Nachrichtenfeld ein; Owlget verfolgt die Antwort hier in Nachrichten.",
@@ -1361,7 +1373,9 @@ const ALL_ENV_NAMES = [
   "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENROUTER_API_KEY", "DATABASE_URL", "AUTH_SECRET",
   "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "APPLE_CLIENT_ID",
   "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
-  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "RESEND_API_KEY",
+  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY",
+  "AWIN_PUBLISHER_ID", "AWIN_FEED_API_KEY",
+  "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME", "EBAY_CAMPAIGN_ID",
 ];
 let envCache: Record<string, string | null> | null = null;
 async function loadEnv(ctx: Ctx): Promise<Record<string, string | null>> {
@@ -2905,14 +2919,25 @@ type ApiOffer = {
   imageUrl: string | null;
 };
 
-type EbayCreds = { clientId: string; clientSecret: string; ruName: string };
+type EbayCreds = { clientId: string; clientSecret: string; ruName: string; campaignId?: string | null };
 async function ebayCreds(ctx: Ctx): Promise<EbayCreds | null> {
   const raw = await getSettingValue(ctx, "mp_cred_ebay");
-  if (!raw) return null;
-  try {
-    const c = JSON.parse(raw) as Partial<EbayCreds>;
-    if (c.clientId && c.clientSecret && c.ruName) return { clientId: c.clientId, clientSecret: c.clientSecret, ruName: c.ruName };
-  } catch { /* malformed */ }
+  if (raw) {
+    try {
+      const c = JSON.parse(raw) as Partial<EbayCreds>;
+      if (c.clientId && c.clientSecret && c.ruName) {
+        return { clientId: c.clientId, clientSecret: c.clientSecret, ruName: c.ruName, campaignId: c.campaignId ?? (await envValue(ctx, "EBAY_CAMPAIGN_ID")) };
+      }
+    } catch { /* malformed — fall through to env */ }
+  }
+  // Deployment env vars work too (Vercel): the same free developer app,
+  // configured without opening Admin. Saved credentials win.
+  const clientId = await envValue(ctx, "EBAY_CLIENT_ID");
+  const clientSecret = await envValue(ctx, "EBAY_CLIENT_SECRET");
+  const ruName = await envValue(ctx, "EBAY_RUNAME");
+  if (clientId && clientSecret && ruName) {
+    return { clientId, clientSecret, ruName, campaignId: await envValue(ctx, "EBAY_CAMPAIGN_ID") };
+  }
   return null;
 }
 
@@ -2965,6 +2990,7 @@ const EBAY_MARKETPLACES: Record<string, { id: string; lang: string }> = {
 type EbayItemSummary = {
   title?: string;
   itemWebUrl?: string;
+  itemAffiliateWebUrl?: string;
   condition?: string;
   price?: { value?: string; currency?: string };
   shippingOptions?: { shippingCost?: { value?: string; currency?: string } }[];
@@ -2977,11 +3003,15 @@ async function ebayBrowseSearchRaw(ctx: Ctx, product: string, country: string): 
   if ("error" in tok) return { error: "no_token" };
   const mkt = EBAY_MARKETPLACES[country.trim().toUpperCase()] ?? EBAY_MARKETPLACES.DE!;
   const params = new URLSearchParams({ q: product, limit: "8", filter: "buyingOptions:{FIXED_PRICE}" });
+  // eBay Partner Network: when the owner saved their (free) EPN
+  // campaign id, Browse returns tracked affiliate URLs for the same
+  // listings — the price the buyer pays is identical either way.
+  const creds = await ebayCreds(ctx);
+  const headers: Record<string, string> = { Authorization: `Bearer ${tok.token}`, "X-EBAY-C-MARKETPLACE-ID": mkt.id, "Accept-Language": mkt.lang, Accept: "application/json" };
+  if (creds?.campaignId) headers["X-EBAY-C-ENDUSERCTX"] = `affiliateCampaignId=${creds.campaignId}`;
   let res: Response;
   try {
-    res = await fetch(`https://api.ebay.com/buy/browse/v1/item_summary/search?${params.toString()}`, {
-      headers: { Authorization: `Bearer ${tok.token}`, "X-EBAY-C-MARKETPLACE-ID": mkt.id, "Accept-Language": mkt.lang, Accept: "application/json" },
-    });
+    res = await fetch(`https://api.ebay.com/buy/browse/v1/item_summary/search?${params.toString()}`, { headers });
   } catch {
     return { error: "network" };
   }
@@ -2993,7 +3023,7 @@ async function ebayBrowseSearchRaw(ctx: Ctx, product: string, country: string): 
     const cents = Math.round(Number(it.price.value) * 100);
     if (!Number.isFinite(cents) || cents < 1500) continue;
     const title = (it.title ?? "").trim();
-    const url = it.itemWebUrl ?? null;
+    const url = it.itemAffiliateWebUrl ?? it.itemWebUrl ?? null;
     if (!title || !url) continue;
     // New items only: used/refurbished stock is never dressed up as a
     // normal offer (same honesty rule as the web pipeline).
@@ -3164,6 +3194,250 @@ async function amazonPaapiOffers(ctx: Ctx, product: string): Promise<ApiOffer[]>
       sellerReviews: null,
       imageUrl: it.imageUrl,
     }));
+}
+
+// =====================================================================
+// Awin product feeds — the free EU affiliate network.
+//
+// Awin is how OTTO / Conrad / MediaMarkt-Saturn-network retailers are
+// reached without a paid API: the owner joins Awin as a publisher
+// (free), joins retailer programmes, and Awin's Create-a-Feed gives a
+// data-feed key. With publisher id + feed key saved (Admin → Retailer
+// APIs, or AWIN_PUBLISHER_ID / AWIN_FEED_API_KEY env vars), deal
+// searches check the joined advertisers' own product feeds directly:
+// real prices, tracked aw_deep_link URLs (commission on a sale, same
+// price for the buyer), badged "Awin feed". Until the owner joins,
+// this whole section is inert and the card says exactly that — no
+// feed is ever faked.
+// Feed list:  https://productdata.awin.com/datafeed/list/apikey/{key}
+// Feed file:  https://productdata.awin.com/datafeed/download/apikey/{key}/fid/{feedId}/columns/…/format/csv/delimiter/%2C/compression/gzip/
+// =====================================================================
+type AwinCreds = { publisherId: string; feedApiKey: string };
+async function awinCreds(ctx: Ctx): Promise<AwinCreds | null> {
+  const envPublisher = await envValue(ctx, "AWIN_PUBLISHER_ID");
+  const envKey = await envValue(ctx, "AWIN_FEED_API_KEY");
+  if (envPublisher && envKey) return { publisherId: envPublisher, feedApiKey: envKey };
+  const raw = await getSettingValue(ctx, "mp_cred_awin");
+  if (!raw) return null;
+  try {
+    const c = JSON.parse(raw) as Partial<AwinCreds>;
+    if (c.publisherId && c.feedApiKey) return { publisherId: c.publisherId, feedApiKey: c.feedApiKey };
+  } catch { /* malformed */ }
+  return null;
+}
+
+/** Minimal RFC 4180 CSV parser (quoted fields, embedded commas/newlines). */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else field += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); field = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  if (field !== "" || row.length > 0) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+type AwinFeed = { advertiserId: string; advertiserName: string; feedId: string; products: number | null };
+let awinFeedCache: { key: string; at: number; feeds: AwinFeed[] } | null = null;
+
+type AwinListResult = { feeds: AwinFeed[] } | { error: string };
+async function awinFeedList(ctx: Ctx, force = false): Promise<AwinListResult> {
+  const creds = await awinCreds(ctx);
+  if (!creds) return { error: "Add your Awin publisher ID and data-feed key first." };
+  if (!force && awinFeedCache && awinFeedCache.key === creds.publisherId && Date.now() - awinFeedCache.at < 6 * 3600 * 1000) {
+    return { feeds: awinFeedCache.feeds };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`https://productdata.awin.com/datafeed/list/apikey/${encodeURIComponent(creds.feedApiKey)}`, {
+      headers: { Accept: "text/csv" },
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    return { error: "Could not reach Awin's feed service — check the connection and try again." };
+  }
+  if (!res.ok) {
+    return { error: `Awin refused the feed list (HTTP ${res.status}). Check the data-feed key — it is the code after apikey/ in a Create-a-Feed download link, not the Publisher API token.` };
+  }
+  const text = await res.text().catch(() => "");
+  const rows = parseCsv(text);
+  if (rows.length < 2) {
+    return { error: "Awin answered, but the feed list is empty — join at least one retailer programme in Awin, then test again." };
+  }
+  const header = rows[0]!.map((h) => h.trim().toLowerCase());
+  const col = (re: RegExp, fallback: number) => {
+    const i = header.findIndex((h) => re.test(h));
+    return i >= 0 ? i : fallback;
+  };
+  const iAdvId = col(/advertiser.*id|merchant.*id/, 0);
+  const iAdvName = col(/advertiser.*name|merchant.*name|^advertiser$|^merchant$/, 1);
+  const iFeedId = col(/feed.*id/, 5);
+  const iProducts = col(/product.*count|no\.? of products|number of products/, -1);
+  const feeds: AwinFeed[] = [];
+  for (const r of rows.slice(1)) {
+    const feedId = (r[iFeedId] ?? "").trim();
+    const advertiserName = (r[iAdvName] ?? "").trim();
+    if (!feedId || !advertiserName) continue;
+    const productsRaw = iProducts >= 0 ? Number((r[iProducts] ?? "").replace(/[^\d]/g, "")) : NaN;
+    feeds.push({
+      advertiserId: (r[iAdvId] ?? "").trim(),
+      advertiserName,
+      feedId,
+      products: Number.isFinite(productsRaw) && productsRaw > 0 ? productsRaw : null,
+    });
+  }
+  if (feeds.length === 0) return { error: "Awin's feed list could not be read — join a retailer programme with a product feed, then test again." };
+  awinFeedCache = { key: creds.publisherId, at: Date.now(), feeds };
+  return { feeds };
+}
+
+const AWIN_COLUMNS = "aw_deep_link,product_name,search_price,merchant_name,merchant_image_url,aw_image_url,delivery_cost,currency,last_updated";
+/** Download one feed CSV with a hard byte/time cap — feeds can be huge. */
+async function awinFeedRows(creds: AwinCreds, feed: AwinFeed): Promise<string[][]> {
+  const url = `https://productdata.awin.com/datafeed/download/apikey/${encodeURIComponent(creds.feedApiKey)}/fid/${encodeURIComponent(feed.feedId)}/columns/${AWIN_COLUMNS}/format/csv/delimiter/%2C/compression/gzip/`;
+  const res = await fetch(url, { headers: { Accept: "text/csv" }, signal: AbortSignal.timeout(15_000) });
+  if (!res.ok || !res.body) return [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  const CAP = 6_000_000;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+    if (text.length > CAP) { await reader.cancel().catch(() => undefined); break; }
+  }
+  text += decoder.decode();
+  // A capped download can end mid-row: drop the partial last line.
+  if (text.length > CAP) text = text.slice(0, text.lastIndexOf("\n"));
+  return parseCsv(text);
+}
+
+function awinPriceCents(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = Number(raw.trim().replace(/\s/g, "").replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100);
+}
+
+async function awinOffers(ctx: Ctx, product: string): Promise<ApiOffer[]> {
+  const creds = await awinCreds(ctx);
+  if (!creds) return [];
+  const list = await awinFeedList(ctx);
+  if ("error" in list) return [];
+  // Check the joined feeds most likely to stock the product first:
+  // known electronics/general retailers by name, else the smallest
+  // feeds (fastest to scan). At most 3 feeds per search, byte-capped.
+  const RETAILER_HINT = /media|saturn|otto|conrad|alternate|cyberport|expert|euronics|notebooks|galaxus|digitec|coolblue|bol\.|fnac|darty|boulanger|carrefour|zalando|kaufland|caseking|mindfactory|reichelt|voelkner|pollin|pearl|medimax|computeruniverse|el corte|pccomponentes|ldlc|materiel|back ?market|refurbed/i;
+  const hinted = list.feeds.filter((f) => RETAILER_HINT.test(f.advertiserName));
+  const chosen = (hinted.length > 0 ? hinted : [...list.feeds].sort((a, b) => (a.products ?? 1e9) - (b.products ?? 1e9))).slice(0, 3);
+  const out: ApiOffer[] = [];
+  for (const feed of chosen) {
+    let rows: string[][];
+    try { rows = await awinFeedRows(creds, feed); } catch { continue; }
+    if (rows.length < 2) continue;
+    const header = rows[0]!.map((h) => h.trim().toLowerCase());
+    const at = (name: string) => header.indexOf(name);
+    const iLink = at("aw_deep_link"), iName = at("product_name"), iPrice = at("search_price");
+    const iMerchant = at("merchant_name"), iImg = at("merchant_image_url"), iAwImg = at("aw_image_url");
+    const iDelivery = at("delivery_cost"), iCurrency = at("currency");
+    if (iLink < 0 || iName < 0 || iPrice < 0) continue;
+    let bestForFeed: ApiOffer | null = null;
+    for (const r of rows.slice(1)) {
+      const title = (r[iName] ?? "").trim();
+      const url = (r[iLink] ?? "").trim();
+      if (!title || !/^https:\/\//i.test(url)) continue;
+      const currency = iCurrency >= 0 ? (r[iCurrency] ?? "").trim().toUpperCase() : "EUR";
+      if (currency && currency !== "EUR") continue;
+      const cents = awinPriceCents(r[iPrice]);
+      if (cents == null || cents < 1500) continue;
+      if (!offerRelevant(title, url, "", product)) continue;
+      if (ACCESSORY_RE.test(title) && !ACCESSORY_RE.test(product)) continue;
+      const delivery = iDelivery >= 0 ? awinPriceCents(r[iDelivery]) : null;
+      const offer: ApiOffer = {
+        retailer: (iMerchant >= 0 && (r[iMerchant] ?? "").trim()) || feed.advertiserName,
+        title,
+        priceCents: cents,
+        url,
+        deliveryCents: delivery,
+        apiSource: "Awin feed",
+        sellerName: null,
+        sellerRatingPct: null,
+        sellerReviews: null,
+        imageUrl: (iImg >= 0 && (r[iImg] ?? "").trim()) || (iAwImg >= 0 && (r[iAwImg] ?? "").trim()) || null,
+      };
+      if (!bestForFeed || offer.priceCents < bestForFeed.priceCents) bestForFeed = offer;
+    }
+    if (bestForFeed) out.push(bestForFeed);
+  }
+  return out.slice(0, 3);
+}
+
+// =====================================================================
+// Web Push alerts (VAPID) — free standard push, no vendor.
+// Key resolution: VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY env vars win;
+// otherwise the pair the owner generated/saved in Admin
+// (`vapid_json` setting). The private key never leaves the server.
+// =====================================================================
+async function vapidKeys(ctx: Ctx): Promise<(VapidKeys & { source: "env" | "saved" }) | null> {
+  const envPublic = await envValue(ctx, "VAPID_PUBLIC_KEY");
+  const envPrivate = await envValue(ctx, "VAPID_PRIVATE_KEY");
+  const envSubject = await envValue(ctx, "VAPID_SUBJECT");
+  if (envPublic && envPrivate && isValidVapidPublicKey(envPublic) && isValidVapidPrivateKey(envPrivate)) {
+    return { publicKey: envPublic, privateKey: envPrivate, subject: envSubject ?? "https://owlget.vercel.app", source: "env" };
+  }
+  const raw = await getSettingValue(ctx, "vapid_json");
+  if (raw) {
+    try {
+      const c = JSON.parse(raw) as Partial<VapidKeys>;
+      if (c.publicKey && c.privateKey && isValidVapidPublicKey(c.publicKey) && isValidVapidPrivateKey(c.privateKey)) {
+        return { publicKey: c.publicKey, privateKey: c.privateKey, subject: envSubject ?? c.subject ?? "https://owlget.vercel.app", source: "saved" };
+      }
+    } catch { /* malformed */ }
+  }
+  return null;
+}
+
+/**
+ * Send one alert to every device the caller subscribed. Expired
+ * subscriptions (push service 404/410) are pruned. Returns honest
+ * counts; with no VAPID keys or no subscriptions it sends nothing
+ * and says so in the counts (sent 0) — never a fake success.
+ */
+async function sendPushToScope(
+  ctx: Ctx,
+  scope: Scope,
+  payload: PushPayload,
+): Promise<{ sent: number; failed: number; removed: number; configured: boolean }> {
+  const keys = await vapidKeys(ctx);
+  if (!keys) return { sent: 0, failed: 0, removed: 0, configured: false };
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.userId, scope.visible));
+  let sent = 0, failed = 0, removed = 0;
+  for (const row of rows) {
+    const r = await sendWebPush(keys, { endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth }, payload);
+    if (r.ok) sent++;
+    else if (r.expired) {
+      await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.id, row.id));
+      removed++;
+    } else failed++;
+  }
+  return { sent, failed, removed, configured: true };
 }
 
 // =====================================================================
@@ -3871,6 +4145,7 @@ async function searchOffers(
   const apiOffers: ApiOffer[] = [];
   try { apiOffers.push(...(await ebayBrowseOffers(ctx, product, prof.country))); } catch { /* web evidence still applies */ }
   try { apiOffers.push(...(await amazonPaapiOffers(ctx, product))); } catch { /* web evidence still applies */ }
+  try { apiOffers.push(...(await awinOffers(ctx, product))); } catch { /* web evidence still applies */ }
   for (const a of apiOffers) {
     if (pool.length > 0 && (a.priceCents < bandLow * 0.7 || a.priceCents > bandHigh * 1.3)) continue;
     const noteParts: string[] = [];
@@ -3896,6 +4171,7 @@ async function searchOffers(
   const allSources = [...sources];
   if (apiOffers.some((a) => a.retailer === "eBay")) allSources.push("eBay API");
   if (apiOffers.some((a) => a.retailer === "Amazon")) allSources.push("Amazon API");
+  if (apiOffers.some((a) => a.apiSource === "Awin feed")) allSources.push("Awin feed");
 
   let candList = [...cands.values()];
   // If any non-niche offers exist, niche results never headline.
@@ -6393,6 +6669,18 @@ export const Actions = {
           lastCheckedAt: new Date(),
         })
         .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+      // Push alert only on the crossing into target territory, so a
+      // price that stays low never spams the device on every check.
+      if (best && item.targetPriceCents != null && best.priceCents <= item.targetPriceCents
+        && (item.currentPriceCents == null || item.currentPriceCents > item.targetPriceCents)) {
+        const { lang } = await profileLocale(ctx);
+        await sendPushToScope(ctx, scope, {
+          title: srv(lang, "push.dropTitle", { name: exactProductName(item.name) }),
+          body: srv(lang, "push.dropBody", { price: fmtEur(best.priceCents, lang), retailer: best.retailer }),
+          url: "/",
+          tag: `owlget-wish-${item.id}`,
+        }).catch(() => undefined);
+      }
       ctx.invalidateQueries();
       return {
         found: best != null,
@@ -7204,6 +7492,15 @@ export const Actions = {
       const item = rows[0];
       if (!item) throw new Error("That product is no longer in your library.");
       const out = await runProtectionCheck(ctx, item);
+      if (out.status === "drop_found" && item.protectionStatus !== "drop_found" && out.bestPriceCents != null) {
+        const { lang } = await profileLocale(ctx);
+        await sendPushToScope(ctx, scope, {
+          title: srv(lang, "push.protectTitle", { name: exactProductName(item.name) }),
+          body: srv(lang, "push.protectBody", { price: fmtEur(out.bestPriceCents, lang), retailer: out.retailer ?? srv(lang, "rem.aRetailer"), paid: fmtEur(item.pricePaidCents, lang) }),
+          url: "/",
+          tag: `owlget-protect-${item.id}`,
+        }).catch(() => undefined);
+      }
       ctx.invalidateQueries();
       return out;
     },
@@ -7944,13 +8241,26 @@ export const Actions = {
             await db
               .update(schema.wishlistItems)
               .set({
-                currentPriceCents: best ? best.totalCents : w.currentPriceCents,
+                // Item price, exactly as the manual check stores it —
+                // this field previously flipped between price and
+                // total-incl-delivery depending on which path ran.
+                currentPriceCents: best ? best.priceCents : w.currentPriceCents,
                 retailer: best ? best.retailer : w.retailer,
                 lastCheckedAt: new Date(),
               })
               .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
             wishlistChecked += 1;
-            if (best && w.targetPriceCents != null && best.totalCents <= w.targetPriceCents) wishlistAtTarget += 1;
+            if (best && w.targetPriceCents != null && best.priceCents <= w.targetPriceCents) {
+              wishlistAtTarget += 1;
+              if (w.currentPriceCents == null || w.currentPriceCents > w.targetPriceCents) {
+                await sendPushToScope(ctx, scope, {
+                  title: srv(lang, "push.dropTitle", { name: exactProductName(w.name) }),
+                  body: srv(lang, "push.dropBody", { price: fmtEur(best.priceCents, lang), retailer: best.retailer }),
+                  url: "/",
+                  tag: `owlget-wish-${w.id}`,
+                }).catch(() => undefined);
+              }
+            }
           } catch { /* leave for next open */ }
         }
       }
@@ -7966,7 +8276,17 @@ export const Actions = {
           try {
             const out = await runProtectionCheck(ctx, item);
             protectionChecked += 1;
-            if (out.status === "drop_found") dropsFound += 1;
+            if (out.status === "drop_found") {
+              dropsFound += 1;
+              if (item.protectionStatus !== "drop_found" && out.bestPriceCents != null) {
+                await sendPushToScope(ctx, scope, {
+                  title: srv(lang, "push.protectTitle", { name: exactProductName(item.name) }),
+                  body: srv(lang, "push.protectBody", { price: fmtEur(out.bestPriceCents, lang), retailer: out.retailer ?? srv(lang, "rem.aRetailer"), paid: fmtEur(item.pricePaidCents, lang) }),
+                  url: "/",
+                  tag: `owlget-protect-${item.id}`,
+                }).catch(() => undefined);
+              }
+            }
           } catch { /* leave for next open */ }
         }
       }
@@ -9336,11 +9656,11 @@ export const Actions = {
   saveEbayCredentials: defineAction({
     privileged: [privileged.readEnv],
     description: "Saves the owner's own eBay developer app credentials (client id, client secret, RuName) server-side so the eBay OAuth connect flow can run. Owner-gated; secrets are never returned.",
-    request: z.object({ sessionToken: optSessionToken, clientId: z.string().trim().min(4).max(200), clientSecret: z.string().trim().min(4).max(300), ruName: z.string().trim().min(2).max(200) }),
+    request: z.object({ sessionToken: optSessionToken, clientId: z.string().trim().min(4).max(200), clientSecret: z.string().trim().min(4).max(300), ruName: z.string().trim().min(2).max(200), campaignId: z.string().trim().max(40).optional() }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
-      await setSettingValue(ctx, "mp_cred_ebay", JSON.stringify({ clientId: args.clientId, clientSecret: args.clientSecret, ruName: args.ruName }));
+      await setSettingValue(ctx, "mp_cred_ebay", JSON.stringify({ clientId: args.clientId, clientSecret: args.clientSecret, ruName: args.ruName, campaignId: args.campaignId?.trim() ? args.campaignId.trim() : null }));
       await deleteSettingValue(ctx, "retailer_test_ebay");
       ctx.invalidateQueries();
       return { ok: true as const };
@@ -9428,8 +9748,9 @@ export const Actions = {
     description: "Returns the status of Owlget's official retailer price APIs (eBay Browse on the stored developer app; Amazon Product Advertising API): whether credentials are saved (secrets masked, never returned), the Amazon partner tag/marketplace, and each API's last connection-test result.",
     request: z.object({ sessionToken: optSessionToken }),
     response: z.object({
-      ebay: z.object({ configured: z.boolean(), oauthConnected: z.boolean(), clientIdMasked: z.string().nullable(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
+      ebay: z.object({ configured: z.boolean(), oauthConnected: z.boolean(), clientIdMasked: z.string().nullable(), campaignSet: z.boolean(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
       amazon: z.object({ configured: z.boolean(), partnerTag: z.string().nullable(), marketplace: z.string().nullable(), accessKeyMasked: z.string().nullable(), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
+      awin: z.object({ configured: z.boolean(), publisherId: z.string().nullable(), advertisers: z.array(z.string()), lastTestOk: z.boolean().nullable(), lastTestMessage: z.string().nullable() }),
     }),
     async handler(ctx) {
       const readTest = async (id: string): Promise<{ ok: boolean | null; message: string | null }> => {
@@ -9446,11 +9767,22 @@ export const Actions = {
       const ebayTest = await readTest("ebay");
       const amazon = await amazonPaapiCreds(ctx);
       const amazonTest = await readTest("amazon");
+      const awin = await awinCreds(ctx);
+      const awinTest = await readTest("awin");
+      let awinAdvertisers: string[] = [];
+      const awinTestRaw = await getSettingValue(ctx, "retailer_test_awin");
+      if (awinTestRaw) {
+        try {
+          const t = JSON.parse(awinTestRaw) as { advertisers?: unknown };
+          if (Array.isArray(t.advertisers)) awinAdvertisers = t.advertisers.filter((x): x is string => typeof x === "string").slice(0, 12);
+        } catch { /* ignore */ }
+      }
       return {
         ebay: {
           configured: ebay != null,
           oauthConnected: (await getSettingValue(ctx, "mp_token_ebay")) != null,
           clientIdMasked: ebay ? `••••${ebay.clientId.slice(-4)}` : null,
+          campaignSet: Boolean(ebay?.campaignId),
           lastTestOk: ebayTest.ok,
           lastTestMessage: ebayTest.message,
         },
@@ -9461,6 +9793,13 @@ export const Actions = {
           accessKeyMasked: amazon ? `••••${amazon.accessKey.slice(-4)}` : null,
           lastTestOk: amazonTest.ok,
           lastTestMessage: amazonTest.message,
+        },
+        awin: {
+          configured: awin != null,
+          publisherId: awin?.publisherId ?? null,
+          advertisers: awinAdvertisers,
+          lastTestOk: awinTest.ok,
+          lastTestMessage: awinTest.message,
         },
       };
     },
@@ -9500,10 +9839,44 @@ export const Actions = {
     },
   }),
 
+  saveAwinCredentials: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Saves the owner's Awin publisher ID and Create-a-Feed data-feed key server-side so deal searches can check joined Awin retailer feeds (OTTO, Conrad, MediaMarkt/Saturn network and more) directly. Owner-gated; the feed key is never returned.",
+    request: z.object({
+      sessionToken: optSessionToken,
+      publisherId: z.string().trim().regex(/^\d{3,12}$/, "Awin publisher ID is the number in your Awin account."),
+      feedApiKey: z.string().trim().min(8).max(200),
+    }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await setSettingValue(ctx, "mp_cred_awin", JSON.stringify({ publisherId: args.publisherId, feedApiKey: args.feedApiKey }));
+      await deleteSettingValue(ctx, "retailer_test_awin");
+      awinFeedCache = null;
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  removeAwinCredentials: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes the stored Awin publisher credentials; Awin retailer prices fall back to live web search. Owner-gated.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await deleteSettingValue(ctx, "mp_cred_awin");
+      await deleteSettingValue(ctx, "retailer_test_awin");
+      awinFeedCache = null;
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
   testRetailerApi: defineAction({
     privileged: [privileged.readEnv],
     description: "Tests one connected retailer price API with a tiny real call (eBay: app token + one Browse search; Amazon: one signed Product Advertising search) and reports plain-language success or the retailer's own error. Owner-gated; never returns or logs secrets.",
-    request: z.object({ sessionToken: optSessionToken, retailer: z.enum(["ebay", "amazon"]) }),
+    request: z.object({ sessionToken: optSessionToken, retailer: z.enum(["ebay", "amazon", "awin"]) }),
     response: z.object({ ok: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
@@ -9528,6 +9901,17 @@ export const Actions = {
           return finish(false, "Could not reach eBay's Browse API — try again in a minute.");
         }
         return finish(true, `Connected — eBay's Browse API answered with ${r.items.length} live listing${r.items.length === 1 ? "" : "s"} for a test search. Deal searches now check eBay directly.`);
+      }
+      if (args.retailer === "awin") {
+        const awin = await awinCreds(ctx);
+        if (!awin) return finish(false, "Add your Awin publisher ID and data-feed key first — both are free in your Awin account (Toolbox → Create-a-Feed).");
+        const list = await awinFeedList(ctx, true);
+        if ("error" in list) return finish(false, list.error);
+        const names = [...new Set(list.feeds.map((f) => f.advertiserName))];
+        const message = `Connected — Awin lists ${list.feeds.length} product feed${list.feeds.length === 1 ? "" : "s"} from ${names.length} advertiser${names.length === 1 ? "" : "s"} (${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}). Deal searches now check those retailers' own feeds directly.`;
+        await setSettingValue(ctx, "retailer_test_awin", JSON.stringify({ ok: true, message, at: new Date().toISOString(), advertisers: names.slice(0, 12) }));
+        ctx.invalidateQueries();
+        return { ok: true, message };
       }
       const creds = await amazonPaapiCreds(ctx);
       if (!creds) return finish(false, "Add your Amazon Product Advertising API credentials first.");
@@ -11187,7 +11571,14 @@ export const Actions = {
       alerts: z.object({
         vapidPublicSet: z.boolean(),
         vapidPrivateSet: z.boolean(),
+        vapidSubjectSet: z.boolean(),
+        vapidSavedInApp: z.boolean(),
         resendSet: z.boolean(),
+      }),
+      integrations: z.object({
+        awinSet: z.boolean(),
+        ebaySet: z.boolean(),
+        ebayCampaignSet: z.boolean(),
       }),
     }),
     async handler(ctx, args) {
@@ -11217,7 +11608,14 @@ export const Actions = {
         alerts: {
           vapidPublicSet: (await envValue(ctx, "VAPID_PUBLIC_KEY")) != null,
           vapidPrivateSet: (await envValue(ctx, "VAPID_PRIVATE_KEY")) != null,
+          vapidSubjectSet: (await envValue(ctx, "VAPID_SUBJECT")) != null,
+          vapidSavedInApp: (await vapidKeys(ctx))?.source === "saved",
           resendSet: (await envValue(ctx, "RESEND_API_KEY")) != null,
+        },
+        integrations: {
+          awinSet: (await awinCreds(ctx)) != null,
+          ebaySet: (await ebayCreds(ctx)) != null,
+          ebayCampaignSet: Boolean((await ebayCreds(ctx))?.campaignId),
         },
       };
     },
@@ -11226,19 +11624,158 @@ export const Actions = {
   getAlertSetup: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Reports whether push/email alert delivery is configured on the server: the VAPID public key (a public identifier, safe to return — the browser needs it to subscribe) or null, and booleans for the VAPID private key and the email provider key. Never returns private keys or secrets.",
-    request: z.object({}),
+      "Reports whether push/email alert delivery is configured: the VAPID public key (public by design — the browser needs it to subscribe) or null, where the keys come from (deployment env, saved in Admin, or none), how many devices the caller has subscribed, and whether an email provider key exists. Never returns private keys or secrets.",
+    request: z.object({ sessionToken: optSessionToken }),
     response: z.object({
       vapidPublicKey: z.string().nullable(),
       vapidPrivateSet: z.boolean(),
+      vapidConfigured: z.boolean(),
+      vapidSource: z.enum(["env", "saved", "none"]),
+      subscriptionCount: z.number(),
       emailProviderSet: z.boolean(),
     }),
-    async handler(ctx) {
+    async handler(ctx, args) {
+      const keys = await vapidKeys(ctx);
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.userId, scope.visible));
       return {
-        vapidPublicKey: await envValue(ctx, "VAPID_PUBLIC_KEY"),
-        vapidPrivateSet: (await envValue(ctx, "VAPID_PRIVATE_KEY")) != null,
+        vapidPublicKey: keys?.publicKey ?? null,
+        vapidPrivateSet: keys != null,
+        vapidConfigured: keys != null,
+        vapidSource: keys?.source ?? ("none" as const),
+        subscriptionCount: rows.length,
         emailProviderSet: (await envValue(ctx, "RESEND_API_KEY")) != null,
       };
+    },
+  }),
+
+  savePushSubscription: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Stores this browser's Web Push subscription (endpoint + its p256dh/auth encryption keys) so Owlget can send price-drop alerts to this device. Re-subscribing the same device updates its row.",
+    request: z.object({
+      sessionToken: optSessionToken,
+      endpoint: z.string().trim().url().max(1000),
+      p256dh: z.string().trim().min(40).max(200),
+      auth: z.string().trim().min(16).max(100),
+      userAgent: z.string().trim().max(300).optional(),
+    }),
+    response: z.object({ ok: z.literal(true), subscriptionCount: z.number() }),
+    async handler(ctx, args): Promise<{ ok: true; subscriptionCount: number }> {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      let host = "";
+      try { host = new URL(args.endpoint).hostname.toLowerCase(); } catch { throw new Error("That push endpoint is not a valid URL."); }
+      if (!args.endpoint.startsWith("https://") || host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.endsWith(".local")) {
+        throw new Error("Push endpoints must be public https URLs from the browser's push service.");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.pushSubscriptions)
+        .values({ userId: scope.writeId, endpoint: args.endpoint, p256dh: args.p256dh, auth: args.auth, userAgent: args.userAgent ?? null, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: schema.pushSubscriptions.endpoint, set: { userId: scope.writeId, p256dh: args.p256dh, auth: args.auth, userAgent: args.userAgent ?? null, updatedAt: new Date() } });
+      const rows = await db.select().from(schema.pushSubscriptions).where(inArray(schema.pushSubscriptions.userId, scope.visible));
+      ctx.invalidateQueries();
+      return { ok: true as const, subscriptionCount: rows.length };
+    },
+  }),
+
+  deletePushSubscription: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes this browser's Web Push subscription — Owlget stops sending push alerts to this device. The in-app bell keeps working.",
+    request: z.object({ sessionToken: optSessionToken, endpoint: z.string().trim().url().max(1000) }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.pushSubscriptions).where(and(eq(schema.pushSubscriptions.endpoint, args.endpoint), inArray(schema.pushSubscriptions.userId, scope.visible)));
+      ctx.invalidateQueries();
+      return { ok: true as const };
+    },
+  }),
+
+  sendTestPush: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Sends a real test Web Push notification to every device the caller subscribed, and reports honest sent/failed/removed counts. Sends nothing and says so when VAPID keys or subscriptions are missing.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({ sent: z.number(), failed: z.number(), removed: z.number(), configured: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      rateLimit("push-test", 5, 60_000);
+      const { lang } = await profileLocale(ctx);
+      const out = await sendPushToScope(ctx, scope, {
+        title: srv(lang, "push.testTitle"),
+        body: srv(lang, "push.testBody"),
+        url: "/",
+        tag: "owlget-test",
+      });
+      const message = !out.configured
+        ? "Push keys are not set up yet — generate them in Admin → Push alerts (free, one tap), then enable push on this device."
+        : out.sent > 0
+          ? `Test push sent to ${out.sent} device${out.sent === 1 ? "" : "s"} — check your notifications.`
+          : out.removed > 0
+            ? "That device's subscription had expired and was removed — enable push again on this device."
+            : "No subscribed device accepted the test — enable push on this device first, then try again.";
+      return { ...out, message };
+    },
+  }),
+
+  generateVapidKeys: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Generates a fresh free VAPID key pair for Web Push and stores it server-side (Admin → Push alerts). Owner-gated. Rotating keys removes existing device subscriptions, which must re-enable push. Refused when deployment env keys are set, since those win.",
+    request: z.object({ sessionToken: optSessionToken, subject: z.string().trim().max(200).optional() }),
+    response: z.object({ ok: z.boolean(), publicKey: z.string().nullable(), message: z.string() }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      const existing = await vapidKeys(ctx);
+      if (existing?.source === "env") {
+        return { ok: false, publicKey: existing.publicKey, message: "Deployment env keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY) are set and win over saved keys — remove them from the deployment first if you want in-app keys." };
+      }
+      const pair = await generateVapidKeyPair();
+      const subject = args.subject?.trim() ? args.subject.trim() : "https://owlget.vercel.app";
+      await setSettingValue(ctx, "vapid_json", JSON.stringify({ ...pair, subject }));
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.pushSubscriptions);
+      ctx.invalidateQueries();
+      return { ok: true, publicKey: pair.publicKey, message: "Push keys generated and saved. Enable push on each device (Profile → Notifications) — old subscriptions were cleared because the keys changed." };
+    },
+  }),
+
+  saveVapidKeys: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Saves the owner's own VAPID key pair (public + private, base64url) and contact subject server-side for Web Push. Owner-gated; the private key is never returned. Saving new keys clears existing device subscriptions.",
+    request: z.object({
+      sessionToken: optSessionToken,
+      publicKey: z.string().trim().min(80).max(200),
+      privateKey: z.string().trim().min(40).max(200),
+      subject: z.string().trim().max(200).optional(),
+    }),
+    response: z.object({ ok: z.boolean(), message: z.string() }),
+    async handler(ctx, args) {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!isValidVapidPublicKey(args.publicKey) || !isValidVapidPrivateKey(args.privateKey)) {
+        return { ok: false, message: "Those keys don't look like a VAPID pair — public key is 87 base64url characters, private key 43. Or tap Generate and Owlget makes a pair for free." };
+      }
+      const subject = args.subject?.trim() ? args.subject.trim() : "https://owlget.vercel.app";
+      await setSettingValue(ctx, "vapid_json", JSON.stringify({ publicKey: args.publicKey, privateKey: args.privateKey, subject }));
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.pushSubscriptions);
+      ctx.invalidateQueries();
+      return { ok: true, message: "Push keys saved. Enable push on each device (Profile → Notifications)." };
+    },
+  }),
+
+  removeVapidKeys: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Removes the saved VAPID keys and all device push subscriptions. Owner-gated. Deployment env keys, if set, are unaffected.",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: okResponse,
+    handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
+      await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
+      await deleteSettingValue(ctx, "vapid_json");
+      const db = ctx.db<typeof schema>();
+      await db.delete(schema.pushSubscriptions);
+      ctx.invalidateQueries();
+      return { ok: true as const };
     },
   }),
 
