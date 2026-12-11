@@ -959,6 +959,22 @@ function DealCard({ deal }: { deal: Deal }) {
     deal.budgetCents != null && deal.bestPriceCents != null
       ? deal.budgetCents - deal.bestPriceCents
       : null;
+  // A refurbished/out-of-stock row below with a LOWER total than the
+  // headline makes "Best price" read as a contradiction. Name it:
+  // the header becomes "Best new price" and a note says the cheaper
+  // row exists but does not count (mirrors the server verdict note).
+  const excludedCheaper = (() => {
+    if (!best) return null;
+    const bestTotal = best.totalCents || best.priceCents;
+    const allowRefurb = clientWantsRefurbished(deal.query);
+    let cheap: ClientOffer | null = null;
+    for (const o of deal.offers) {
+      if (clientHeadlineEligible(o, allowRefurb)) continue;
+      const tot = o.totalCents || o.priceCents;
+      if (tot < bestTotal && (!cheap || tot < (cheap.totalCents || cheap.priceCents))) cheap = o;
+    }
+    return cheap;
+  })();
 
   const negotiate = useMutation({
     mutationFn: () => api.draftNegotiation({ dealId: deal.id, language: localeOf(getLang()) }),
@@ -1089,10 +1105,19 @@ function DealCard({ deal }: { deal: Deal }) {
       {best && (
         <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-1">
           <div>
-            <p className="text-xs font-medium text-[var(--dim)]">{t("deal.best")}</p>
+            <p className="text-xs font-medium text-[var(--dim)]">{t(excludedCheaper && clientIsRefurbOffer(excludedCheaper) ? "deal.bestNew" : "deal.best")}</p>
             <p className="font-display text-3xl font-extrabold text-[var(--text)]">
               {fmt(deal.bestPriceCents)}
             </p>
+            {excludedCheaper && (
+              <p className="mt-1 max-w-[340px] text-xs leading-snug text-[var(--dim)]">
+                {t("deal.bestExcluded", {
+                  price: fmt(excludedCheaper.totalCents || excludedCheaper.priceCents),
+                  retailer: excludedCheaper.retailer,
+                  reason: t(excludedCheaper.stock === "out" && !clientIsRefurbOffer(excludedCheaper) ? "offer.outStock" : "offer.refurbished"),
+                })}
+              </p>
+            )}
           </div>
           {saving != null && saving > 0 && (
             <p className="flex items-center gap-1 pb-1 text-sm font-bold text-[var(--accent)]">
