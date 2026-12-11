@@ -81,6 +81,9 @@ export const ownedItems = sqliteTable("owned_items", {
   documentsJson: text("documents_json").notNull().default("[]"),
   notes: text("notes"),
   dealRequestId: integer("deal_request_id"),
+  // Negotiation that filed this purchase (acceptNegotiation) — the
+  // idempotency key that lets a retry return this same passport.
+  negotiationId: integer("negotiation_id"),
   // Price protection: watching / drop_found / claimed / refund_received
   // / expired / none. Window end is a YYYY-MM-DD calendar date.
   protectionStatus: text("protection_status").notNull().default("none"),
