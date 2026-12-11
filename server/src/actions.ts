@@ -10547,7 +10547,9 @@ export const Actions = {
           : null;
       if (checkout) {
         return {
-          route: "shop_mcp" as const,
+          // Label the route that actually created the checkout: a
+          // store-UCP checkout is not a Shopify checkout.
+          route: viaStoreUcp ? ("ucp" as const) : ("shop_mcp" as const),
           retailer: o.retailer,
           productTitle: title,
           totalCents: pick.totalCents,
