@@ -5,7 +5,7 @@
 
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { privileged } from "@space/privileged";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import * as schema from "./schema";
 import {
   generateVapidKeyPair,
@@ -5582,7 +5582,7 @@ async function loadDealForBuy(
   ctx: Ctx,
   sessionToken: string | undefined,
   dealId: number,
-): Promise<{ deal: typeof schema.dealRequests.$inferSelect; offers: Offer[]; writeId: number }> {
+): Promise<{ deal: typeof schema.dealRequests.$inferSelect; offers: Offer[]; writeId: number; visible: number[] }> {
   const scope = await resolveScope(ctx, sessionToken);
   const db = ctx.db<typeof schema>();
   const rows = await db
@@ -5604,7 +5604,7 @@ async function loadDealForBuy(
     .map((o) => sanitizeOfferLink(o, deal.query))
     .filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title))
     .map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
-  return { deal, offers, writeId: scope.writeId };
+  return { deal, offers, writeId: scope.writeId, visible: scope.visible };
 }
 
 // ---------------------------------------------------------------------
@@ -6937,9 +6937,16 @@ export const Actions = {
       // match the offer the user picked (same retailer, closest
       // price) and copy its model/EAN/MPN.
       let offerIds: { modelNumber: string | null; ean: string | null; mpn: string | null } = { modelNumber: null, ean: null, mpn: null };
+      const dealRows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      const dealRow0 = dealRows[0];
+      if (!dealRow0) throw new Error("That deal no longer exists.");
+      // Idempotent retry: already filed -> same passport, never a second.
+      if (dealRow0.status === "bought") {
+        const existing = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.dealRequestId, args.dealId), inArray(schema.ownedItems.userId, scope.visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id };
+        throw new Error("This purchase is already filed in your products.");
+      }
       try {
-        const dealRows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
-        const dealRow0 = dealRows[0];
         if (dealRow0) {
           const parsed = z.array(offerSchema).safeParse(JSON.parse(dealRow0.offersJson));
           if (parsed.success) {
@@ -6954,7 +6961,19 @@ export const Actions = {
       // window from the purchase date).
       const protEnd = new Date(`${args.purchaseDate}T00:00:00`);
       protEnd.setDate(protEnd.getDate() + 30);
-      const inserted = await db
+      // Atomic claim BEFORE inserting: concurrent/double-tap calls
+      // race on this conditional update; only the winner files.
+      const claimed = await db.update(schema.dealRequests).set({ status: "bought" })
+        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible), ne(schema.dealRequests.status, "bought")))
+        .returning({ id: schema.dealRequests.id });
+      if (!claimed[0]) {
+        const existing = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.dealRequestId, args.dealId), inArray(schema.ownedItems.userId, scope.visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id };
+        throw new Error("This purchase is already being filed — check My products in a moment.");
+      }
+      let inserted;
+      try {
+        inserted = await db
         .insert(schema.ownedItems).values({ userId: scope.writeId,
           name: args.name,
           category: args.category,
@@ -6970,14 +6989,12 @@ export const Actions = {
           protectionUntil: protEnd.toISOString().slice(0, 10),
         })
         .returning({ id: schema.ownedItems.id });
-      await db
-        .update(schema.dealRequests)
-        // Status only: bestPriceCents stays the SEARCH's best price.
-        // Writing the price the user actually paid here made the
-        // card's "Best price" header change into the selected
-        // offer's price after every buy.
-        .set({ status: "bought" })
-        .where(and(eq(schema.dealRequests.id, args.dealId), inArray(schema.dealRequests.userId, scope.visible)));
+      } catch (e) {
+        // Filing failed after the claim: release it so a retry can file.
+        await db.update(schema.dealRequests).set({ status: dealRow0.status })
+          .where(and(eq(schema.dealRequests.id, args.dealId), eq(schema.dealRequests.status, "bought")));
+        throw e;
+      }
       const row = inserted[0];
       if (!row) throw new Error("Could not add the purchase to your library.");
       ctx.invalidateQueries();
@@ -8508,6 +8525,12 @@ export const Actions = {
       const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
       const n = rows[0];
       if (!n) throw new Error("That negotiation no longer exists.");
+      // Idempotent retry: already bought -> same passport.
+      if (n.status === "bought") {
+        const existing = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.negotiationId, args.id), inArray(schema.ownedItems.userId, scope.visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id };
+        throw new Error("This negotiation is already bought and filed in your products.");
+      }
       const price = args.agreedPriceCents ?? n.sellerOfferCents ?? n.walkawayCents ?? n.bestVerifiedCents;
       if (price == null) throw new Error("No agreed price yet — log the seller's offer first.");
       const today = new Date().toISOString().slice(0, 10);
@@ -8546,7 +8569,19 @@ export const Actions = {
           }
         } catch { /* fall back to the cleaned negotiation name */ }
       }
-      const inserted = await db
+      // Atomic claim BEFORE inserting (see approveDealPurchase).
+      const claimed = await db.update(schema.negotiations)
+        .set({ status: "bought", agreedPriceCents: price, updatedAt: new Date() })
+        .where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible), ne(schema.negotiations.status, "bought")))
+        .returning({ id: schema.negotiations.id });
+      if (!claimed[0]) {
+        const existing = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.negotiationId, args.id), inArray(schema.ownedItems.userId, scope.visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id };
+        throw new Error("This purchase is already being filed — check My products in a moment.");
+      }
+      let inserted;
+      try {
+        inserted = await db
         .insert(schema.ownedItems).values({ userId: scope.writeId,
           name: filedName,
           category: inferCategory(filedName),
@@ -8559,12 +8594,14 @@ export const Actions = {
           protectionStatus: "watching",
           protectionUntil: until.toISOString().slice(0, 10),
           dealRequestId: n.dealRequestId,
+          negotiationId: n.id,
         })
         .returning({ id: schema.ownedItems.id });
-      await db
-        .update(schema.negotiations)
-        .set({ status: "bought", agreedPriceCents: price, updatedAt: new Date() })
-        .where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+      } catch (e) {
+        await db.update(schema.negotiations).set({ status: n.status, updatedAt: new Date() })
+          .where(and(eq(schema.negotiations.id, args.id), eq(schema.negotiations.status, "bought")));
+        throw e;
+      }
       ctx.invalidateQueries();
       return { ownedId: inserted[0]!.id };
     },
@@ -10667,8 +10704,14 @@ export const Actions = {
       ownedId: z.number(), retailer: z.string(), totalCents: z.number(), protectionUntil: z.string(),
     }),
     async handler(ctx, args) {
-      const { deal, offers, writeId } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
-      if (deal.status === "bought") throw new Error("This purchase is already filed in your products.");
+      const { deal, offers, writeId, visible } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
+      const db0 = ctx.db<typeof schema>();
+      // Idempotent retry: already filed -> same passport + figures.
+      if (deal.status === "bought") {
+        const existing = await db0.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.dealRequestId, deal.id), inArray(schema.ownedItems.userId, visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id, retailer: existing[0].retailer ?? "", totalCents: existing[0].pricePaidCents, protectionUntil: existing[0].protectionUntil ?? "" };
+        throw new Error("This purchase is already filed in your products.");
+      }
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
       if (deal.approvedOfferUrl && args.offerUrl && deal.approvedOfferUrl !== args.offerUrl) throw new Error("That is not the offer you approved — approve the buy again for this offer.");
       const pick = pickBuyOffer(offers, deal.query, deal.approvedOfferUrl ?? args.offerUrl);
@@ -10679,8 +10722,21 @@ export const Actions = {
       const protectionUntil = dayStr(new Date(today.getTime() + 30 * 86400000));
       const db = ctx.db<typeof schema>();
       const filedName = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
-      const ins = await db.insert(schema.ownedItems).values({
+      // Atomic claim BEFORE inserting: only one concurrent confirm
+      // wins approved->bought; losers return/await that passport.
+      const claimed = await db.update(schema.dealRequests).set({ status: "bought" })
+        .where(and(eq(schema.dealRequests.id, deal.id), eq(schema.dealRequests.status, "approved")))
+        .returning({ id: schema.dealRequests.id });
+      if (!claimed[0]) {
+        const existing = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.dealRequestId, deal.id), inArray(schema.ownedItems.userId, visible))).orderBy(asc(schema.ownedItems.id));
+        if (existing[0]) return { ownedId: existing[0].id, retailer: existing[0].retailer ?? "", totalCents: existing[0].pricePaidCents, protectionUntil: existing[0].protectionUntil ?? "" };
+        throw new Error("This purchase is already being filed — check My products in a moment.");
+      }
+      let ins;
+      try {
+        ins = await db.insert(schema.ownedItems).values({
         userId: writeId,
+        dealRequestId: deal.id,
         name: filedName,
         category: inferCategory(filedName),
         retailer: o.retailer,
@@ -10694,7 +10750,11 @@ export const Actions = {
         orderStatus: "ordered",
         notes: "Payment confirmed by you on the retailer's page after Owlget's approval handoff; the receipt scan completes this passport.",
       }).returning({ id: schema.ownedItems.id });
-      await db.update(schema.dealRequests).set({ status: "bought" }).where(eq(schema.dealRequests.id, deal.id));
+      } catch (e) {
+        await db.update(schema.dealRequests).set({ status: "approved" })
+          .where(and(eq(schema.dealRequests.id, deal.id), eq(schema.dealRequests.status, "bought")));
+        throw e;
+      }
       ctx.invalidateQueries();
       return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents: pick.totalCents, protectionUntil };
     },
