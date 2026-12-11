@@ -74,6 +74,19 @@ export const ownedItems = pgTable("owned_items", {
   modelNumber: text("model_number"),
   ean: text("ean"),
   mpn: text("mpn"),
+  // Car passport (category "Motors"): VIN, plate, mileage, fuel /
+  // gearbox, first registration and the TÜV / insurance / service
+  // dates; documents_json is the stored-documents checklist.
+  vin: text("vin"),
+  licensePlate: text("license_plate"),
+  mileageKm: integer("mileage_km"),
+  fuelType: text("fuel_type"),
+  gearbox: text("gearbox"),
+  firstRegistration: text("first_registration"),
+  tuvUntil: text("tuv_until"),
+  insuranceUntil: text("insurance_until"),
+  serviceUntil: text("service_until"),
+  documentsJson: text("documents_json").notNull().default("[]"),
   notes: text("notes"),
   dealRequestId: integer("deal_request_id"),
   // Price protection: watching / drop_found / claimed / refund_received
@@ -376,6 +389,21 @@ export const listingChannels = pgTable("listing_channels", {
   views: integer("views").notNull().default(0),
   watchers: integer("watchers").notNull().default(0),
   inquiries: integer("inquiries").notNull().default(0),
+  updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Web Push subscriptions (migration 0013): one row per browser/device
+// that opted in; endpoint unique, payloads encrypted to p256dh/auth.
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().default(0),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true })
     .notNull()
     .$defaultFn(() => new Date()),

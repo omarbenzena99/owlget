@@ -900,6 +900,11 @@ function isStructurallyValidOfferUrl(raw: string | null): raw is string {
   } catch {
     return false;
   }
+  // Known car-listing shapes are concrete listings even when the
+  // path contains /search/ (AutoBidMaster /en/search/lot/<id>/) or
+  // a resultSetId query (CarGurus /details/<id>) — the generic
+  // product-link rules must not purge them on read.
+  if (/cargurus\.[^/]+\/details\/\d+|autobidmaster\.[^/]+(?:\/[a-z]{2})?\/search\/lot\/\d+|copart\.[^/]+\/lot\/\d+|cars\.com\/vehicledetail\//i.test(raw)) return true;
   return !isCategoryOrSearchUrl(raw);
 }
 
@@ -5501,7 +5506,8 @@ const CAR_LISTING_PATTERNS: { host: RegExp; path: RegExp }[] = [
   { host: /autotrader\.co\.uk/i, path: /\/car-details\//i },
   { host: /autotrader\.com/i, path: /vehicledetails/i },
   { host: /cars\.com/i, path: /\/vehicledetail\//i },
-  { host: /cargurus\./i, path: /#listing=\d+|\/Cars\/link\//i },
+  { host: /cargurus\./i, path: /\/details\/\d+|#listing=\d+|\/Cars\/link\//i },
+  { host: /autobidmaster\./i, path: /\/search\/lot\/\d+/i },
   { host: /leboncoin\./i, path: /\/ad\//i },
   { host: /subito\./i, path: /\.htm(\?|$)/i },
   { host: /olx\./i, path: /\/d\/oferta\/|\/item\/|\.html/i },
@@ -5517,12 +5523,12 @@ function isCarListingUrl(raw: string): boolean {
   if (!/^https:\/\//i.test(raw) || /\s/.test(raw)) return false;
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
-  if (CAR_NON_LISTING_URL.test(raw)) return false;
-  if (NON_PRODUCT_URL.test(raw) && !/\/itm\//.test(u.pathname)) return false;
   const host = u.hostname.toLowerCase();
   for (const p of CAR_LISTING_PATTERNS) {
     if (p.host.test(host)) return p.path.test(raw);
   }
+  if (CAR_NON_LISTING_URL.test(raw)) return false;
+  if (NON_PRODUCT_URL.test(raw) && !/\/itm\//.test(u.pathname)) return false;
   // Unknown host: a listing page carries a long numeric id in its
   // path; a search/category shell does not.
   return /\d{5,}/.test(u.pathname);
@@ -5578,6 +5584,13 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
     if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`${currency}:${n}`, { amount: n, currency });
   };
   for (const c of parseEuroPrices(text)) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
+  // Car-scale euro prices: the generic product parser caps at
+  // €20,000, which erased most German car listings (24.900 €).
+  // German thousands format + plain amounts, parsed here directly.
+  for (const re of [/(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)\s*(?:€|EUR\b)/g, /(?:€|EUR)\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{4,7}(?:,\d{2})?)/g]) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1], "EUR");
+  }
   // English-formatted euro prices ("€15,790", "15,790 €") use the
   // comma as the THOUSANDS separator — the German-oriented parser
   // above reads them as €15.79, so car pages (mobile.de's English
@@ -5661,6 +5674,75 @@ const carExtractionSchema = z.object({
   verdict: z.string(),
 });
 
+// Direct marketplace search-page fetch: when Tavily is quota-dead or
+// thin, the marketplaces' own search pages still carry concrete
+// listing links with price/spec snippets. Each anchor that points at
+// a real listing URL becomes evidence (title + the text chunk that
+// follows it on the page); the deterministic pass below then only
+// shows prices/specs printed in that chunk. Bot-blocked pages simply
+// yield nothing — honest empty, never invented.
+function carSearchPageUrl(domain: string, q: string): string | null {
+  const e = encodeURIComponent(q);
+  if (domain === "mobile.de") return `https://suchen.mobile.de/fahrzeuge/search.html?q=${e}`;
+  if (domain.startsWith("autoscout24.")) return `https://www.${domain}/lst?atype=C&q=${e}`;
+  if (domain === "cars.com") return `https://www.cars.com/shopping/results/?keyword=${e}`;
+  if (domain.startsWith("cargurus.")) return `https://www.${domain}/Cars/inventorylisting/viewDetailsFilterViewInventoryListing.action?sourceContext=carGurusHomePageModel&search=${e}`;
+  if (domain.startsWith("copart.")) return `https://www.${domain}/lotSearchResults/?free=true&query=${e}`;
+  if (domain === "autobidmaster.com") return `https://www.autobidmaster.com/en/search/?query=${e}`;
+  if (domain.startsWith("ebay.")) return `https://www.${domain}/sch/i.html?_nkw=${e}`;
+  if (domain === "kleinanzeigen.de") return `https://www.kleinanzeigen.de/s-autos/${e}/k0c216`;
+  return null;
+}
+function stripHtmlText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/&euro;/g, "€")
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/\s+/g, " ").trim();
+}
+async function fetchCarSearchEvidence(domain: string, q: string): Promise<EvidenceItem[]> {
+  const url = carSearchPageUrl(domain, q);
+  if (!url) return [];
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    let html = "";
+    try {
+      const res = await fetch(url, { signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", Accept: "text/html" } });
+      if (!res.ok) return [];
+      html = (await res.text()).slice(0, 900000);
+    } finally { clearTimeout(timer); }
+    const out: EvidenceItem[] = [];
+    const anchorRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    const anchors: { href: string; title: string; end: number; start: number }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = anchorRe.exec(html)) !== null) anchors.push({ href: m[1]!, title: stripHtmlText(m[2]!), start: m.index, end: anchorRe.lastIndex });
+    for (let i = 0; i < anchors.length && out.length < 8; i++) {
+      const a = anchors[i]!;
+      let abs = "";
+      try { abs = new URL(a.href, url).toString(); } catch { continue; }
+      if (!isCarListingUrl(abs) || a.title.length < 8) continue;
+      const chunkEnd = Math.min(anchors[i + 1]?.start ?? html.length, a.end + 1600);
+      const chunk = stripHtmlText(html.slice(a.end, chunkEnd));
+      const text = `${a.title} ${chunk}`.slice(0, 2000);
+      if (!/\d/.test(text)) continue;
+      out.push({ title: a.title.slice(0, 200), source: retailerFromUrl(abs), url: abs, text, imageUrl: null });
+    }
+    return out;
+  } catch { return []; }
+}
+// A labelled auction price ("Current Bid: $23,200", "Buy It Now
+// $9,900") is the lot's price — never the estimated retail value or
+// MSRP printed beside it.
+function labelledCarPrice(text: string): { amount: number; currency: string } | null {
+  const m = /(current bid|buy it now|sofortkauf(?:spreis)?|startgebot|highest bid)\b[^0-9€$£]{0,24}/i.exec(text);
+  if (!m) return null;
+  const prices = parseCarPrices(text.slice(m.index, m.index + 120));
+  return prices[0] ?? null;
+}
+
 async function searchCars(
   ctx: Ctx,
   spec: CarSpec,
@@ -5686,6 +5768,13 @@ async function searchCars(
     }
   };
   const domains = [...market.domains, ...(spec.includeAuctions ? market.auctions : [])];
+  // Direct marketplace search pages first (free, no quota): listing
+  // links + printed price/spec snippets straight from the source.
+  {
+    const directDomains = [...domains, ...(spec.includeAuctions && !domains.includes("autobidmaster.com") ? ["autobidmaster.com"] : [])];
+    const pages = await Promise.all(directDomains.slice(0, 8).map((d) => fetchCarSearchEvidence(d, queryBits)));
+    for (const items of pages) add(items);
+  }
   try {
     add(await tavilySearchOnce(ctx, callKey, `${queryBits} kaufen Preis`, 10, domains));
   } catch { /* web search fallback below */ }
@@ -5790,6 +5879,8 @@ async function searchCars(
     const pagePrices = parseCarPrices(`${ev.title}\n${ev.text}`).filter((p) => p.currency === currency);
     const printed = pagePrices.find((p) => Math.abs(p.amount - l.price) <= Math.max(150, l.price * 0.02));
     if (!printed) continue;
+    const labelled = labelledCarPrice(`${ev.title}\n${ev.text}`);
+    if (labelled && Math.abs(labelled.amount - printed.amount) > Math.max(150, printed.amount * 0.02)) continue;
     // Auction/marketplace pages print many prices (bids, deposits,
     // financing examples, other cars): a tiny "price" on a page whose
     // headline car costs far more is a stray figure, not the car's
@@ -5879,7 +5970,9 @@ async function searchCars(
     const headPrices = parseCarPrices(text.slice(0, 2000))
       .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
       .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
+    const labelled = labelledCarPrice(text);
     const pick =
+      (labelled ? converted.find((p) => p.currency === labelled.currency && Math.abs(p.amount - labelled.amount) <= Math.max(150, labelled.amount * 0.02)) : undefined) ??
       converted.find((p) => titlePrices.includes(`${p.currency}:${p.amount}`)) ??
       (headPrices.length > 0 ? headPrices.sort((a, b) => b.cents - a.cents)[0]! : undefined) ??
       converted.sort((a, b) => a.cents - b.cents)[Math.floor(converted.length / 2)]!;
