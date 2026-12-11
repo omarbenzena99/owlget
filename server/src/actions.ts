@@ -312,7 +312,11 @@ function isRefurbOffer(o: Offer): boolean {
 }
 function headlineEligible(o: Offer, allowRefurb: boolean): boolean {
   if (o.stock === "out") return false;
-  if (!allowRefurb && isRefurbOffer(o)) return false;
+  // Used cars are the normal market, not refurbished electronics:
+  // a "Gebrauchtwagen" title must not strip the cheapest car of its
+  // best-price headline (summary/card mismatch).
+  const isCar = o.carYear != null || o.carKm != null || o.carFuel != null || o.carSellerKind != null || o.carAuction;
+  if (!allowRefurb && !isCar && isRefurbOffer(o)) return false;
   return true;
 }
 // The ONE best offer of a report: the cheapest headline-eligible
@@ -5728,6 +5732,47 @@ function labelledCarFuel(text: string): string | null {
   const m = /(?:kraftstoff|fuel|antrieb|kraftstoffart)\W{0,24}(diesel|benzin|petrol|gasoline|elektro|electric|hybrid|lpg|erdgas|cng)/i.exec(text);
   return canonCarFuel(m?.[1]);
 }
+// Registration year as listings actually print it: labelled
+// (Erstzulassung/EZ/Baujahr/Bj.), MM/YYYY, or the spec line
+// ("2019 · 120.000 km · Benzin"). Never a bare year elsewhere
+// (©/TÜV/warranty years are not the car's year).
+function parseCarYear(text: string, title: string): number | null {
+  const ok = (y: number) => (y >= 1960 && y <= new Date().getFullYear() ? y : null);
+  const labelled = /(?:erstzulassung|first registration|baujahr|model year|\bEZ\b|\bBj\.?\b)[^0-9]{0,40}?(?:\d{1,2}\s*\/\s*)?((?:19|20)\d{2})\b/i.exec(text);
+  if (labelled?.[1]) { const y = ok(Number(labelled[1])); if (y) return y; }
+  const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
+  if (ty) { const y = ok(Number(ty)); if (y) return y; }
+  const head = text.slice(0, 1600);
+  const spec = /\b((?:19|20)\d{2})\b[^.]{0,40}?\d[\d.,\s]*\s?(?:km|miles|mi)\b/i.exec(head)
+    ?? /\d[\d.,\s]*\s?(?:km|miles|mi)\b[^.]{0,40}?\b((?:19|20)\d{2})\b/i.exec(head)
+    ?? /\b((?:19|20)\d{2})\b\s*[·|•,-]\s*[^.]{0,30}?(?:benzin|petrol|diesel|elektro|electric|hybrid|schaltgetriebe|automatik|manual|automatic)/i.exec(head);
+  if (spec?.[1]) { const y = ok(Number(spec[1])); if (y) return y; }
+  for (const m of head.matchAll(/\b\d{1,2}\s*\/\s*((?:19|20)\d{2})\b/g)) {
+    const before = head.slice(Math.max(0, m.index - 24), m.index);
+    if (/tüv|tuv|\bhu\b|\bau\b|inspection|gültig|valid/i.test(before)) continue;
+    const y = ok(Number(m[1])); if (y) return y;
+  }
+  return null;
+}
+// Seller as the page names it: labelled seller, a dealer company
+// (Autohaus … GmbH), or an honest private/dealer kind when the page
+// states the kind but no name. Never invented.
+function parseCarSeller(text: string): { name: string | null; kind: "dealer" | "private" | "auction" | null } {
+  const clean = (v: string) => v.replace(/\s+/g, " ").replace(/[·|]+$/, "").trim().slice(0, 120);
+  const labelled = /(?:verkäufer|anbieter|seller|dealer|händler)\s*[:\-]\s*([^·|€$£\n]{2,80})/i.exec(text);
+  if (labelled?.[1]) {
+    const name = clean(labelled[1].split(/\s{2,}|\b(?:in|aus)\s+\d{5}\b/)[0]!);
+    if (name.length >= 2 && !/^(privat|private|gewerblich|dealer)$/i.test(name)) {
+      return { name, kind: /gmbh|autohaus|händler|dealer|e\.k\.|kg\b|ohg/i.test(name) ? "dealer" : null };
+    }
+  }
+  const company = /\b((?:Autohaus|Autoforum|Autozentrum|Automobile|Auto)\s+[A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}(?:\s+(?:GmbH|e\.K\.|KG|OHG))?)/.exec(text)
+    ?? /\b([A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}\s+(?:GmbH|e\.K\.))\b/.exec(text);
+  if (company?.[1]) return { name: clean(company[1]), kind: "dealer" };
+  if (/privater anbieter|privatverkäufer|private seller|privat\b/i.test(text)) return { name: null, kind: "private" };
+  if (/gewerblicher anbieter|händler|dealer/i.test(text)) return { name: null, kind: "dealer" };
+  return { name: null, kind: null };
+}
 function carSpecLabel(s: CarSpec): string {
   const parts = [`${s.make} ${s.model}`.trim()];
   if (s.yearFrom || s.yearTo) parts.push(`${s.yearFrom ?? "…"}–${s.yearTo ?? "…"}`);
@@ -5810,11 +5855,38 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
       const chunk = stripHtmlText(html.slice(a.end, chunkEnd));
       const text = `${a.title} ${chunk}`.slice(0, 2000);
       if (!/\d/.test(text)) continue;
-      // The listing's own photo sits in/near its anchor on the search
-      // page — capture it instead of hardcoding null (photos missing).
-      const imgM = /<img[^>]+(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i.exec(html.slice(Math.max(0, a.start - 400), chunkEnd));
+      // The listing's own photo sits in/near its anchor — capture
+      // srcset/data-srcset (largest candidate) as well as lazy src,
+      // choosing the image tag closest to this anchor so a neighbour
+      // listing's photo is not filed under this car. Placeholder /
+      // data-URI lazy stubs are skipped, never shown as the photo.
+      const winStart = Math.max(0, a.start - 1600);
+      const win = html.slice(winStart, chunkEnd);
       let imageUrl: string | null = null;
-      try { imageUrl = imgM ? new URL(imgM[1]!, url).toString() : null; } catch { imageUrl = null; }
+      let bestDist = Infinity;
+      for (const tag of win.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
+        const attrs = tag[0];
+        const pick = (re: RegExp) => re.exec(attrs)?.[1]?.replace(/&amp;/g, "&") ?? null;
+        let cand = pick(/\b(?:data-srcset|srcset)=["']([^"']+)["']/i);
+        if (cand) {
+          cand = cand.split(",").map((part) => {
+            const bits = part.trim().split(/\s+/);
+            const w = Number((bits[1] ?? "").replace(/[^\d.]/g, "")) || 0;
+            return { u: bits[0] ?? "", w };
+          }).filter((c) => c.u).sort((x, y) => y.w - x.w)[0]?.u ?? null;
+        }
+        cand ??= pick(/\b(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["']/i);
+        if (!cand || /^data:/i.test(cand) || /placeholder|blank|spacer|1x1|loading/i.test(cand)) continue;
+        let absImg: string | null = null;
+        try { absImg = new URL(cand, url).toString(); } catch { continue; }
+        if (isJunkProductImage(absImg)) continue;
+        const dist = Math.abs(winStart + (tag.index ?? 0) - a.start);
+        if (dist < bestDist) { bestDist = dist; imageUrl = absImg; }
+      }
+      if (!imageUrl) {
+        const bg = /background-image\s*:\s*url\(["']?([^"')]+)["']?\)/i.exec(win)?.[1]?.replace(/&amp;/g, "&");
+        if (bg && !/^data:/i.test(bg)) { try { const u = new URL(bg, url).toString(); if (!isJunkProductImage(u)) imageUrl = u; } catch { /* no photo */ } }
+      }
       out.push({ title: a.title.slice(0, 200), source: retailerFromUrl(abs), url: abs, text, imageUrl: !isJunkProductImage(imageUrl) ? imageUrl : null });
     }
     return out;
@@ -6007,18 +6079,16 @@ async function searchCars(
     // No future years (2027 in Dec 2026) and no bare digit matches:
     // ©/TÜV/warranty years on the page are not the registration year.
     let year = l.year != null && l.year >= 1960 && l.year <= new Date().getFullYear() ? l.year : null;
-    if (year != null && !new RegExp(`(?:erstzulassung|first registration|baujahr|model year|\\bEZ\\b)[^0-9]{0,40}?(?:\\d{1,2}/)?${year}\\b`, "i").test(textDigits) && !title.includes(String(year))) year = null;
-    if (year == null) {
-      const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
-      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
-    }
+    if (year != null && parseCarYear(textDigits, title) !== year) year = null;
+    if (year == null) year = parseCarYear(textDigits, title);
     let fuel = canonCarFuel(l.fuel);
     if (fuel && !CAR_FUEL_RE.find(([k]) => k === fuel)![1].test(textDigits)) fuel = null;
     if (!fuel) fuel = labelledCarFuel(textDigits);
     let gearbox = canonCarGear(l.gearbox);
     if (gearbox && !CAR_GEAR_RE.find(([k]) => k === gearbox)![1].test(textDigits)) gearbox = null;
     const location = l.location && textDigits.toLowerCase().includes(l.location.toLowerCase().split(/[\s,]/)[0]!) ? l.location.slice(0, 80) : null;
-    const sellerName = l.sellerName && textDigits.toLowerCase().includes(l.sellerName.toLowerCase().split(/\s/)[0]!) ? l.sellerName.slice(0, 120) : null;
+    const parsedSeller = parseCarSeller(textDigits);
+    const sellerName = (l.sellerName && textDigits.toLowerCase().includes(l.sellerName.toLowerCase().split(/\s/)[0]!) ? l.sellerName.slice(0, 120) : null) ?? parsedSeller.name;
     let host = "";
     try { host = new URL(l.url).hostname.toLowerCase(); } catch { host = ""; }
     const isAuction = CAR_AUCTION_HOSTS.test(host);
@@ -6047,7 +6117,7 @@ async function searchCars(
       carYear: year,
       carFuel: fuel,
       carGearbox: gearbox,
-      carSellerKind: isAuction ? "auction" : l.sellerKind ?? null,
+      carSellerKind: isAuction ? "auction" : l.sellerKind ?? parsedSeller.kind,
       carTitleStatus: titleStatus,
       carAuction: isAuction || undefined,
       carPriceNote,
@@ -6101,13 +6171,7 @@ async function searchCars(
       const asKm = /km\b/i.test(kmM[0]) ? rawKm : Math.round(rawKm * 1.609);
       if (asKm > 0 && asKm < 2_000_000) km = asKm;
     }
-    let year: number | null = null;
-    const yrM = /(?:first registration|erstzulassung|baujahr|model year)[^0-9]{0,40}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(text);
-    if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
-    if (year == null) {
-      const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
-      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear()) year = y; }
-    }
+    const year = parseCarYear(text, title);
     // Labelled fuel only, else title/head — never the first fuel word
     // anywhere (filter menus / similar cars print other fuels).
     const fuelHit = labelledCarFuel(text) ?? canonCarFuel(/(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text.slice(0, 1200))?.[1]);
@@ -6116,7 +6180,8 @@ async function searchCars(
     let host = "";
     try { host = new URL(ev.url!).hostname.toLowerCase(); } catch { host = ""; }
     const isAuction = CAR_AUCTION_HOSTS.test(host);
-    const sellerKind: "dealer" | "private" | "auction" | null = isAuction ? "auction" : /GmbH|Autohaus|Händler|dealer|e\.K\./i.test(text) ? "dealer" : null;
+    const parsedSeller = parseCarSeller(text);
+    const sellerKind: "dealer" | "private" | "auction" | null = isAuction ? "auction" : parsedSeller.kind;
     const carPriceNote = pick.currency !== "EUR"
       ? `Listed at ${pick.currency} ${pick.amount.toLocaleString("en-US")} · ≈ converted at ${pick.currency} 1 = €${rates[pick.currency]!.toFixed(3)}${fxLive ? " (ECB reference rate)" : " (approximate rate — check the live rate)"}`
       : null;
@@ -6133,7 +6198,7 @@ async function searchCars(
       sellerType: isAuction ? "auction" : sellerKind === "dealer" ? "dealer" : "private",
       title,
       imageUrl: !isJunkProductImage(ev.imageUrl) ? ev.imageUrl ?? null : null,
-      sellerName: null,
+      sellerName: parsedSeller.name,
       sellerLocation: locHit,
       carKm: km,
       carYear: year,
@@ -6171,16 +6236,32 @@ async function searchCars(
     }
   }
   offers.sort((a, b) => a.priceCents - b.priceCents);
+  // Search snippets often carry no photo/year/seller — the listing's
+  // own page does (og:image + spec/seller lines). Enrich only the
+  // missing fields, in parallel, from that page; a bot-blocked page
+  // simply leaves the honest placeholder/"Not stated".
+  await Promise.all(offers.slice(0, 8).filter((o) => o.url && (!o.imageUrl || o.carYear == null || !o.sellerName)).map(async (o) => {
+    const page = await fetchRetailerPage(o.url!, 4000);
+    if (!page) return;
+    if (!o.imageUrl && page.imageUrl) o.imageUrl = page.imageUrl;
+    if (o.carYear == null) o.carYear = parseCarYear(page.text, o.title ?? page.title);
+    if (!o.sellerName) {
+      const ps = parseCarSeller(page.text);
+      o.sellerName = ps.name;
+      if (!o.carSellerKind && ps.kind) o.carSellerKind = ps.kind;
+    }
+  }));
+  const shown = offers.slice(0, 12);
   // The model's verdict narrates every listing it extracted — when
   // validation dropped some of them, that narration would describe
   // cars the report does not contain, so fall back to the factual
   // found-line built from the surviving offers only.
-  const nothingDropped = (extracted?.listings?.length ?? 0) === offers.length;
+  const nothingDropped = (extracted?.listings?.length ?? 0) === shown.length;
   const modelVerdict = (extracted?.verdict ?? "").trim();
-  const verdict = offers.length > 0
-    ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, offers.length, fmtEur(offers[0]!.priceCents, lang), offers[0]!.retailer))
+  const verdict = shown.length > 0
+    ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, shown.length, fmtEur(shown[0]!.priceCents, lang), shown[0]!.retailer))
     : CAR_NONE_T[lang](specLabel, checkedNames || domains.join(", "));
-  return { offers: offers.slice(0, 12), verdict, checkedNames };
+  return { offers: shown, verdict, checkedNames };
 }
 
 // The deal-search pipeline as a callable unit: the Find deals form
@@ -6489,9 +6570,14 @@ export const Actions = {
         (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
         (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));
+      // Summary must describe the cards actually shown: when the
+      // post-filter drops listings, the pre-filter verdict ("5
+      // offers, cheapest €1,350") above 1 surviving €3,999 card is
+      // a mismatch — regenerate the found-line from survivors.
+      offers = [...offers].sort((a, b) => a.priceCents - b.priceCents);
       let verdict = offers.length === searched.offers.length ? searched.verdict
         : offers.length === 0 ? `No verified live listing matched your filters (${searched.offers.length} found outside them). Widen the year, mileage or budget and search again.`
-        : searched.verdict;
+        : VERDICT_T[lang].found(carSpecLabel(spec), offers.length, fmtEur(offers[0]!.priceCents, lang), offers[0]!.retailer);
       if (spec.purpose === "value" && offers.length === 0 && searched.offers.length > 0) {
         // Valuation comparables: nearest years instead of empty.
         const mid = spec.yearFrom != null && spec.yearTo != null ? (spec.yearFrom + spec.yearTo) / 2 : null;
