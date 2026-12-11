@@ -90,6 +90,7 @@ export const ownedItems = pgTable("owned_items", {
   documentsJson: text("documents_json").notNull().default("[]"),
   notes: text("notes"),
   dealRequestId: integer("deal_request_id"),
+  negotiationId: integer("negotiation_id"),
   // Price protection: watching / drop_found / claimed / refund_received
   // / expired / none. Window end is a YYYY-MM-DD calendar date.
   protectionStatus: text("protection_status").notNull().default("none"),
