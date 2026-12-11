@@ -35,6 +35,70 @@ import {
   type VapidKeys,
 } from "./push.js";
 
+// ---- SSRF guard for user/store-supplied URLs ----
+// Scanned links, search-evidence offer URLs, a store's UCP profile and
+// its MCP endpoint are all attacker-influencable and were fetched
+// server-side unchecked: https://169.254.169.254/… (cloud metadata),
+// https://127.0.0.1:… or a public URL redirecting to either would be
+// fetched by Owlget itself. Only public https URLs are fetched now,
+// and redirects are followed manually so every hop is re-validated.
+// Residual: a public hostname whose DNS resolves to a private address
+// (rebinding) is not resolved here — no DNS API in the artifact runtime.
+function isPrivateIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 0 || b === 88 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+    (a === 203 && b === 0)
+  );
+}
+export function isPublicHttpsUrl(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
+  if (!host || host === "localhost" || /\.(local|internal|home\.arpa|lan|intranet|corp)$/.test(host)) return false;
+  if (isPrivateIpv4(host)) return false;
+  if (host.includes(":")) {
+    // IPv6 literal (URL parser normalises forms, incl. ::ffff:7f00:1).
+    if (host === "::" || host === "::1") return false;
+    if (/^f[cd]/.test(host) || /^fe[89ab]/.test(host) || host.startsWith("ff")) return false;
+    if (host.startsWith("2001:db8")) return false;
+    const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (mapped) {
+      const hi = parseInt(mapped[1]!, 16), lo = parseInt(mapped[2]!, 16);
+      if (isPrivateIpv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)) return false;
+    }
+    return true;
+  }
+  // Bare hostnames / intranet names are never a public retailer.
+  return host.includes(".");
+}
+// fetch() that refuses non-public https URLs and re-validates every
+// redirect hop (max 5). Throws on a blocked URL/hop; callers already
+// treat fetch failure as "no evidence", never as a fake success.
+async function safeFetch(rawUrl: string, init: RequestInit = {}): Promise<Response> {
+  let url = rawUrl;
+  for (let hop = 0; hop <= 5; hop++) {
+    if (!isPublicHttpsUrl(url)) throw new Error("Blocked non-public URL");
+    const res = await fetch(url, { ...init, redirect: "manual" });
+    if (res.status < 300 || res.status >= 400) return res;
+    const loc = res.headers.get("location");
+    if (!loc) return res;
+    try { await res.body?.cancel(); } catch { /* ignore */ }
+    url = new URL(loc, url).toString();
+  }
+  throw new Error("Too many redirects");
+}
+
+
 const offerSchema = z.object({
   retailer: z.string(),
   priceCents: z.number().int(),
@@ -980,6 +1044,7 @@ function sanitizeOfferLink(o: Offer, product: string): Offer {
 const BOT_WALL_URL = /splash|captcha|challenge|botwall|robot|consent|cookie|sign[-_]?in|login|verify|authwall|blocked/i;
 const linkCheckCache = new Map<string, { at: number; dead: boolean }>();
 async function checkOfferLinkLive(url: string, product?: string | null): Promise<boolean> {
+  if (!isPublicHttpsUrl(url)) return false;
   const hit = linkCheckCache.get(url);
   if (hit && Date.now() - hit.at < 10 * 60 * 1000) return !hit.dead;
   let dead = false;
@@ -987,9 +1052,8 @@ async function checkOfferLinkLive(url: string, product?: string | null): Promise
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3500);
     try {
-      const res = await fetch(url, {
+      const res = await safeFetch(url, {
         method: "GET",
-        redirect: "follow",
         signal: ctrl.signal,
         headers: {
           "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
@@ -2566,12 +2630,12 @@ function decodeHtmlEntities(s: string): string {
 }
 
 async function fetchRetailerPage(url: string, timeoutMs = 10000, product?: string | null): Promise<{ title: string; text: string; imageUrl: string | null } | null> {
+  if (!isPublicHttpsUrl(url)) return null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
-        redirect: "follow",
+      const res = await safeFetch(url, {
         signal: ctrl.signal,
         headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "de-DE,de;q=0.9,en;q=0.8" },
       });
@@ -2642,7 +2706,7 @@ async function fetchRetailerPage(url: string, timeoutMs = 10000, product?: strin
       const imageRaw = ld.image ?? meta("og:image") ?? meta("twitter:image") ?? (twitterName ? decodeHtmlEntities(twitterName) : null) ?? embeddedImage();
       let imageUrl: string | null = null;
       if (imageRaw) { try { imageUrl = new URL(imageRaw, url).toString(); } catch { imageUrl = null; } }
-      if (imageUrl && !/^https:\/\//i.test(imageUrl)) imageUrl = null;
+      if (imageUrl && !isPublicHttpsUrl(imageUrl)) imageUrl = null;
       // The shop's generic og-default / logo / placeholder picture
       // is not the product's photo — never hand it out as one.
       if (imageUrl && isJunkProductImage(imageUrl)) imageUrl = null;
@@ -2824,7 +2888,7 @@ async function gatherEvidence(
   // og:price parsing) so that retailer's own offer — exact title,
   // price and delivery from its own page — leads the evidence, and
   // comparison offers are gathered around it below.
-  if (scannedUrl) {
+  if (scannedUrl && isPublicHttpsUrl(scannedUrl)) {
     let scanned: EvidenceItem | null = null;
     const ext = await tavilyExtract(ctx, callKey, [scannedUrl]);
     if (ext[0]) scanned = { ...ext[0], source: retailerFromUrl(scannedUrl) };
@@ -3542,11 +3606,12 @@ function asNum(v: unknown): number | null {
 // Returns the tool's UCP document, or null on ANY failure — callers
 // always have an honest fallback, never a fake success.
 async function mcpToolCall(endpoint: string, tool: string, args: JsonRec, timeoutMs = 20000): Promise<JsonRec | null> {
+  if (!isPublicHttpsUrl(endpoint)) return null;
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(endpoint, {
+      const res = await safeFetch(endpoint, {
         method: "POST",
         signal: ctrl.signal,
         headers: {
@@ -3847,7 +3912,7 @@ async function shopCreateCheckout(endpoint: string, shop: string | null, variant
   const doc = await mcpToolCall(endpoint, "create_checkout", args, 25000);
   if (!doc) return null;
   const continueUrl = asStr(doc.continue_url);
-  if (!continueUrl) return null;
+  if (!continueUrl || !isPublicHttpsUrl(continueUrl)) return null;
   let totalCents: number | null = null;
   const totals = Array.isArray(doc.totals) ? doc.totals : [];
   for (const rawT of totals) {
@@ -3881,13 +3946,13 @@ async function discoverUcp(rawHost: string): Promise<UcpProfile> {
   const cached = ucpProfileCache.get(host);
   if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.profile;
   const profile: UcpProfile = { host, supported: false, version: null, capabilities: [], paymentHandlers: [], mcpEndpoint: null };
+  if (!isPublicHttpsUrl(`https://${host}/`)) { ucpProfileCache.set(host, { at: Date.now(), profile }); return profile; }
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 6000);
     try {
-      const res = await fetch(`https://${host}/.well-known/ucp`, {
+      const res = await safeFetch(`https://${host}/.well-known/ucp`, {
         signal: ctrl.signal,
-        redirect: "manual",
         headers: { Accept: "application/json", "User-Agent": "Owlget/1.0 (UCP discovery)" },
       });
       if (res.ok) {
@@ -3905,7 +3970,7 @@ async function discoverUcp(rawHost: string): Promise<UcpProfile> {
           for (const rawS of shopping) {
             const s = asRec(rawS);
             if (s && s.transport === "mcp") {
-              profile.mcpEndpoint = asStr(s.endpoint);
+              profile.mcpEndpoint = isPublicHttpsUrl(asStr(s.endpoint)) ? asStr(s.endpoint) : null;
               if (profile.mcpEndpoint) break;
             }
           }
