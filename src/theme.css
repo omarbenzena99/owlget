@@ -196,6 +196,9 @@
    Reveal component itself when reduced motion is preferred. */
 html {
   scroll-behavior: smooth;
+  /* Fixed mobile bottom nav must never cover focused/anchored
+     primary actions when the page scrolls them into view. */
+  scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
   /* Reserve the scrollbar track on every page so swapping between a
      long page and a short one never shifts the layout sideways — part
      of the "fixed and stable" feel. */
@@ -412,7 +415,7 @@ body {
   --shadow-card: 0 24px 60px rgba(4, 2, 10, 0.55);
   color: var(--text);
   background:
-    radial-gradient(560px 300px at 8% -6%, rgba(205, 244, 99, 0.16), transparent 62%),
+    radial-gradient(420px 220px at 8% -10%, rgba(205, 244, 99, 0.07), transparent 62%),
     radial-gradient(520px 320px at 97% -2%, rgba(255, 122, 89, 0.24), transparent 60%),
     radial-gradient(720px 520px at 55% 118%, rgba(90, 52, 46, 0.55), transparent 65%),
     linear-gradient(165deg, #2b1e35 0%, #1d1220 55%, #150e18 100%);
@@ -462,7 +465,7 @@ body {
   --border: rgba(36, 16, 22, 0.13);
   --shadow-card: 0 16px 40px rgba(23, 18, 33, 0.10);
   background:
-    radial-gradient(560px 300px at 8% -6%, rgba(184, 230, 46, 0.32), transparent 62%),
+    radial-gradient(420px 220px at 8% -10%, rgba(184, 230, 46, 0.12), transparent 62%),
     radial-gradient(520px 320px at 97% -2%, rgba(255, 122, 89, 0.26), transparent 60%),
     radial-gradient(720px 520px at 55% 118%, rgba(236, 211, 189, 0.85), transparent 65%),
     linear-gradient(165deg, #fdf3e3 0%, #f6e8da 55%, #f0e2ef 100%);

@@ -2380,10 +2380,16 @@ function DealsView() {
     queryKey: ["deals"],
     queryFn: () => api.listDealRequests({ limit: 30 }),
   });
-  // Products | Cars: the homepage Cars band sets the stored mode
-  // before navigating here; the toggle itself remembers the choice.
+  // Products is ALWAYS the Find deals default. Cars opens only from
+  // the homepage Cars band's one-shot intent (consumed on mount);
+  // a remembered Cars choice must never hijack later visits.
   const [mode, setMode] = useState<"products" | "cars">(() => {
-    try { return window.localStorage.getItem("owlget-deals-mode") === "cars" ? "cars" : "products"; } catch { return "products"; }
+    try {
+      const once = window.sessionStorage.getItem("owlget-deals-mode-once");
+      window.sessionStorage.removeItem("owlget-deals-mode-once");
+      window.localStorage.removeItem("owlget-deals-mode");
+      return once === "cars" ? "cars" : "products";
+    } catch { return "products"; }
   });
   // Saved reports are HISTORY, not the default view (Omar,
   // 2026-12-11): Find deals opens clean on the search forms, only
@@ -2397,7 +2403,7 @@ function DealsView() {
     setShowHistory(false);
     setFreshId(null);
     setConfirmClear(false);
-    try { window.localStorage.setItem("owlget-deals-mode", m); } catch { /* private mode */ }
+    try { window.localStorage.removeItem("owlget-deals-mode"); } catch { /* private mode */ }
   };
   const onFresh = (d: Deal) => {
     setFreshId(d.id > 0 ? d.id : null);
@@ -6518,7 +6524,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               <button
                 type="button"
                 className={btnPrimary}
-                onClick={() => { try { window.localStorage.setItem("owlget-deals-mode", "cars"); } catch { /* private mode */ } go("deals"); }}
+                onClick={() => { try { window.sessionStorage.setItem("owlget-deals-mode-once", "cars"); } catch { /* private mode */ } go("deals"); }}
               >
                 <Search className="h-4 w-4" aria-hidden /> {t("car.home.find")}
               </button>
@@ -8183,21 +8189,21 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   return (
     <section aria-label={t("chat.title")} className="flex h-full flex-col bg-[var(--bg)]">
       <div className="border-b border-[var(--border)] bg-[var(--surface)]">
-        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 px-4 py-3">
-          <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)]" aria-label={t("info.back")}>
-            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("chat.back")}
+        <div className="mx-auto flex w-full max-w-3xl flex-nowrap items-center gap-1.5 px-3 py-3 sm:gap-2 sm:px-4">
+          <button type="button" onClick={() => go("home")} className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-2)] text-sm font-bold text-[var(--text)] sm:w-auto sm:px-4" aria-label={t("info.back")}>
+            <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> <span className="hidden sm:inline">{t("chat.back")}</span>
           </button>
-          <div className="flex min-w-40 flex-1 items-center gap-2.5 px-1">
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-0.5 sm:gap-2.5 sm:px-1">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><OwlMark size={21} beak="#3d2320" /></span>
             <div className="min-w-0">
-              <p className="font-display truncate text-base font-extrabold leading-tight text-[var(--text)]"><span className="owlget-logo">OWLGET<span className="text-[#ff7a59]">.</span></span> · {t("chat.title")}</p>
-              <p className="truncate text-xs text-[var(--dim)]">{t("chat.sub")}</p>
+              <p className="font-display text-[15px] font-extrabold leading-tight text-[var(--text)] sm:text-base"><span className="owlget-logo">OWLGET<span className="text-[#ff7a59]">.</span></span> · {t("chat.title")}</p>
+              <p className="text-[11px] leading-snug text-[var(--dim)] sm:text-xs">{t("chat.sub")}</p>
             </div>
           </div>
-          <button type="button" onClick={newChat} className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)]">
-            <Plus className="h-4 w-4" aria-hidden /> {t("chat.new")}
+          <button type="button" onClick={newChat} aria-label={t("chat.new")} className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-2)] text-sm font-bold text-[var(--text)] sm:w-auto sm:px-4">
+            <Plus className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">{t("chat.new")}</span>
           </button>
-          <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 items-center justify-center rounded-full ${voiceOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+          <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${voiceOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             {voiceOn ? <Volume2 className="h-5 w-5" aria-hidden /> : <VolumeX className="h-5 w-5" aria-hidden />}
           </button>
           {speaking && (
@@ -8205,7 +8211,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
               <Square className="h-4 w-4 fill-black" aria-hidden />
             </button>
           )}
-          <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-label={t("chat.settings")} className={`flex h-11 w-11 items-center justify-center rounded-full ${settingsOpen ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+          <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-label={t("chat.settings")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${settingsOpen ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             <Settings className="h-5 w-5" aria-hidden />
           </button>
         </div>
@@ -12266,7 +12272,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   // gone — the worlds are plain labelled pills above the list, so
   // the hub reads as a normal, calm inbox.
   const railPill = (id: typeof rail, label: string, badge = 0) => (
-    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black shadow-[0_8px_20px_rgba(205,244,99,0.3)]" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
+    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 max-w-full shrink items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black ring-1 ring-black/10" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
       {label}
       {badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff7a59] px-1 text-[10px] font-black text-black">{badge}</span>}
     </button>
@@ -14139,7 +14145,7 @@ export function App() {
           <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] lg:scroll-mt-[129px]" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
+      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
@@ -14218,7 +14224,7 @@ export function App() {
               { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
             ]).map((b) => (
               <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
-                {b.id === "chat" ? <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-lg ring-4 ring-[var(--surface)]">{b.icon}</span> : b.icon}
+                {b.id === "chat" ? <span className="flex h-9 w-12 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : b.icon}
                 <span className="max-w-full truncate px-0.5">{b.label}</span>
               </button>
             ))}
