@@ -420,7 +420,7 @@ export function catLabel(c: string): string {
 }
 
 const inputCls =
-  "w-full rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:italic placeholder:text-[var(--dim)] placeholder:opacity-55 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
+  "w-full rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:italic placeholder:text-[var(--dim)] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
 const labelCls = "block text-sm font-medium text-[var(--text)] mb-1";
 const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_10px_25px_rgba(23,18,33,0.18)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12";
@@ -1196,7 +1196,7 @@ function DealCard({ deal }: { deal: Deal }) {
                     <span className="mt-1.5 flex flex-wrap gap-1.5">
                       {o.trustLabel && (
                         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${trustChipCls(o.trustLabel)}`} title={(o.trustReasons ?? []).join(" · ")}>
-                          <ShieldCheck className="h-3 w-3" aria-hidden /> {t(`trust.${o.trustLabel}`)}{o.trustScore != null ? ` · ${o.trustScore}` : ""}
+                          <ShieldCheck className="h-3 w-3" aria-hidden /> {t(`trust.${o.trustLabel}`)}
                         </span>
                       )}
                       {o.verifiedFromSource && (
@@ -1865,6 +1865,7 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
   const [showLanded, setShowLanded] = useState(false);
   const [tracked, setTracked] = useState(false);
   const [negMsg, setNegMsg] = useState<string | null>(null);
+  const [imgBroken, setImgBroken] = useState(false);
   const negotiateOffer = useMutation({
     mutationFn: () =>
       api.createNegotiation({
@@ -1902,8 +1903,8 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
   ];
   return (
     <article className={`overflow-hidden rounded-[22px] bg-[var(--surface-2)] ${offer.isRisky ? "ring-2 ring-[var(--danger)]" : ""}`}>
-      {offer.imageUrl ? (
-        <img src={offer.imageUrl} alt={offer.title ?? offer.retailer} loading="lazy" className="h-44 w-full object-cover" />
+      {offer.imageUrl && !imgBroken ? (
+        <img src={offer.imageUrl} alt={offer.title ?? offer.retailer} loading="lazy" referrerPolicy="no-referrer" onError={() => setImgBroken(true)} className="h-44 w-full object-cover" />
       ) : (
         <div className="flex h-24 items-center justify-center bg-[var(--surface)]" aria-hidden>
           <Car className="h-10 w-10 text-[var(--dim)]" />
@@ -1928,7 +1929,7 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
           )}
           {offer.trustLabel && (
             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${trustChipCls(offer.trustLabel)}`} title={(offer.trustReasons ?? []).join(" · ")}>
-              <ShieldCheck className="h-3 w-3" aria-hidden /> {t(`trust.${offer.trustLabel}`)}{offer.trustScore != null ? ` · ${offer.trustScore}` : ""}
+              <ShieldCheck className="h-3 w-3" aria-hidden /> {t(`trust.${offer.trustLabel}`)}
             </span>
           )}
         </div>
@@ -5063,6 +5064,7 @@ export async function speakSmart(
         }
         return entry;
       } catch {
+        onNote?.(t("chat.vn.failedRetry"));
         return null;
       }
     };
@@ -7260,6 +7262,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   const startRecorderTurn = () => {
     const stream = streamRef.current;
     if (!stream || closedRef.current || mutedRef.current || typeof MediaRecorder === "undefined") return;
+    if (recRef.current && recRef.current.state !== "inactive") return;
     try {
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
@@ -7279,6 +7282,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           const { dataBase64, mimeType } = await fileToBase64(file);
           const res = await api.transcribeAudio({ dataBase64, mimeType, durationSeconds });
           if (res.text) { sttFailsRef.current = 0; submitUtterance(res.text); return; }
+          if (res.note) setNote(res.note);
           // Heard something but nothing came back: count it, and
           // after repeated misses say so instead of looping mutely.
           if (!closedRef.current && !mutedRef.current) { setStateBoth("listening"); if (!sttFailed()) startRecorderTurn(); }
@@ -7289,6 +7293,14 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
       recRef.current = rec;
       recStartRef.current = performance.now();
       rec.start();
+      // Backstop: submit even if VAD never sees silence (suspended
+      // analyser / constant noise) instead of recording forever.
+      window.setTimeout(() => {
+        if (recRef.current === rec && rec.state !== "inactive" && speechSeenRef.current) {
+          discardRecRef.current = false;
+          try { rec.stop(); } catch { /* ignore */ }
+        }
+      }, 30000);
     } catch { /* recorder unavailable — SR path or nothing */ }
   };
 
@@ -7363,16 +7375,24 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         if (cancelled) { stream.getTracks().forEach((tr) => tr.stop()); return; }
         streamRef.current = stream;
-        // Mic granted (again): leave the blocked state and listen.
+        // Mic granted: ALWAYS (re)start listening now the stream
+        // exists. Mount called startListening before getUserMedia
+        // resolved; on no-SpeechRecognition browsers (iOS) the
+        // recorder saw no stream, returned silently, and the orb
+        // showed "Listening" forever while hearing nothing.
         if (stateRef.current === "blocked") {
           sttBlockedRef.current = false;
           setNote(null);
           setStateBoth("listening");
+        }
+        if (!mutedRef.current && !speakingRef.current && !busyRef.current && !sttBlockedRef.current) {
+          if (stateRef.current !== "listening") setStateBoth("listening");
           startListeningRef.current();
         }
         const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AC) return;
         ctxAudio = new AC();
+        if (ctxAudio.state === "suspended") void ctxAudio.resume().catch(() => { /* VAD backstop below */ });
         const analyser = ctxAudio.createAnalyser();
         analyser.fftSize = 512;
         ctxAudio.createMediaStreamSource(stream).connect(analyser);
@@ -12927,7 +12947,7 @@ function SellCarSection() {
       api.runCarSearch({
         make: make.trim(),
         model: model.trim(),
-        ...(year.trim().length === 4 ? { yearFrom: Number(year) - 1, yearTo: Number(year) + 1 } : {}),
+        ...(year.trim().length === 4 ? { yearFrom: Number(year) - 2, yearTo: Number(year) + 2 } : {}),
         purpose: "value",
         language: localeOf(getLang()),
       }),
@@ -12999,7 +13019,10 @@ function SellCarSection() {
         </div>
       </form>
       {value.isSuccess && prices.length === 0 && (
-        <p role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text)]">{t("car.sell.noData")}</p>
+        <p role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text)]">{value.data?.deal.verdict || t("car.sell.noData")}</p>
+      )}
+      {value.isSuccess && prices.length > 0 && value.data?.deal.verdict && (
+        <p role="status" className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{value.data.deal.verdict}</p>
       )}
       {value.isSuccess && prices.length > 0 && median != null && estC != null && (
         <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3.5">
@@ -13118,7 +13141,8 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         badge={t("sec.sell")}
         title={t("sell.title")}
         sub={t("sell.sub")}
-        gradient="bg-gradient-to-br from-[#ff7a59] via-[#e5484d] to-[#7c2d4e]"
+        gradient="bg-gradient-to-br from-[#ffb59d] via-[#ff9d87] to-[#fdeeda]"
+        darkText
         icon={<Tag className="h-6 w-6" aria-hidden />}
         panel="resell"
         ask={ask}
@@ -13230,7 +13254,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
     mutationFn: async () => api.deleteListing({ listingId: listing.id }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["listings"] }),
   });
-  const statusChip = listing.status === "sold" ? "bg-[#cdf463] text-black" : listing.status === "live" ? "bg-[#7cb518] text-white" : listing.status === "ended" ? "bg-[var(--surface-2)] text-[var(--dim)]" : "bg-[#fdeeda] text-black";
+  const statusChip = listing.status === "sold" ? "bg-[#cdf463] text-black" : listing.status === "live" ? "bg-[#7cb518] text-black" : listing.status === "ended" ? "bg-[var(--surface-2)] text-[var(--dim)]" : "bg-[#fdeeda] text-black";
   return (
     <article className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start gap-3">
@@ -13309,7 +13333,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
     <div className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-display inline-flex items-center text-sm font-extrabold text-[var(--text)]"><RetailerLogo name={platformName(channel.platform)} />{platformName(channel.platform)}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status === "listed" ? "bg-[#cdf463] text-black" : status === "sold" ? "bg-[#7cb518] text-white" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{t(`sell.chanStatus.${status}`)}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status === "listed" ? "bg-[#cdf463] text-black" : status === "sold" ? "bg-[#7cb518] text-black" : "bg-[var(--surface)] text-[var(--dim)]"}`}>{t(`sell.chanStatus.${status}`)}</span>
         <span className="ms-auto flex items-center gap-2">
           {home && <a href={home} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-xs font-bold text-[var(--text)] ring-1 ring-[var(--border)]">{t("sell.openPlatform")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden /></a>}
           {url.trim() && <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center rounded-full bg-[var(--text)] px-3 text-xs font-bold text-[var(--bg)]">{t("sell.viewListing")}</a>}
@@ -13604,13 +13628,13 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
   // and days left), so the bell reads as information, not noise.
   const items: { icon: ReactNode; tint: string; text: string; sub: string; tab: Tab }[] = [];
   for (const o of ownedQ.data?.items ?? []) {
-    if (o.protectionStatus === "drop_found" && o.protectionBestCents != null) items.push({ icon: <TrendingDown className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#cdf463] text-black", text: t("notif.drop", { name: o.name, amount: fmt(o.pricePaidCents - o.protectionBestCents) }), sub: `${fmt(o.pricePaidCents)} → ${fmt(o.protectionBestCents)}${o.protectionRetailer ? ` · ${o.protectionRetailer}` : ""}`, tab: "library" });
+    if (o.protectionStatus === "drop_found" && o.protectionBestCents != null && o.protectionBestCents < o.pricePaidCents) items.push({ icon: <TrendingDown className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#cdf463] text-black", text: t("notif.drop", { name: o.name, amount: fmt(o.protectionBestCents) }), sub: `${fmt(o.pricePaidCents)} → ${fmt(o.protectionBestCents)} · −${fmt(o.pricePaidCents - o.protectionBestCents)}${o.protectionRetailer ? ` · ${o.protectionRetailer}` : ""}`, tab: "library" });
     if (o.warrantyEndDate && o.warrantyEndDate >= todayStr() && o.warrantyEndDate <= soon60) items.push({ icon: <ShieldCheck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#fde8cf] text-[#9a6206]", text: t("notif.warranty", { name: o.name, date: fmtDate(o.warrantyEndDate) }), sub: dueLabel(o.warrantyEndDate), tab: "library" });
     if (o.returnBy && o.orderStatus !== "returned" && o.returnBy >= todayStr() && o.returnBy <= soon7) items.push({ icon: <RotateCcw className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffb59d] text-[#171321]", text: t("notif.return", { name: o.name, date: fmtDate(o.returnBy) }), sub: dueLabel(o.returnBy), tab: "library" });
     if (o.deliveryEta && o.orderStatus !== "delivered" && o.orderStatus !== "returned" && o.deliveryEta >= todayStr() && o.deliveryEta <= soon2) items.push({ icon: <Truck className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#e3d7ff] text-[#171321]", text: t("notif.eta", { name: o.name, date: fmtDate(o.deliveryEta) }), sub: dueLabel(o.deliveryEta), tab: "library" });
   }
   const wishHits = (wishQ.data?.items ?? []).filter((w) => w.targetPriceCents != null && w.currentPriceCents != null && w.currentPriceCents <= w.targetPriceCents);
-  for (const w of wishHits) items.push({ icon: <Heart className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ff9d87] text-[#171321]", text: t("notif.wishTarget", { name: w.name, amount: fmt(w.currentPriceCents) }), sub: w.retailer ?? catLabel(w.category), tab: "deals" });
+  for (const w of wishHits) items.push({ icon: <Heart className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ff9d87] text-[#171321]", text: t("notif.wishTarget", { name: w.name, amount: fmt(w.targetPriceCents) }), sub: `${fmt(w.currentPriceCents)}${w.retailer ? ` · ${w.retailer}` : ""}`, tab: "deals" });
   for (const g of loyalty.data?.giftCards ?? []) if (g.expiryDate && g.expiryDate >= todayStr() && g.expiryDate <= soon60) items.push({ icon: <Ticket className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ffe9a8] text-[#171321]", text: t("notif.expiry", { name: g.store, date: fmtDate(g.expiryDate) }), sub: `${fmt(g.balanceCents)} · ${dueLabel(g.expiryDate)}`, tab: "library" });
   // Autopilot files a reminder row for the same target hit the wishlist
   // alert above already reports ("{name} hit your target price"), so
