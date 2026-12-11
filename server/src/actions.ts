@@ -407,7 +407,7 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // image saved before the junk-image gate existed is not a product
   // photo — drop it so the row renders its honest imageless state
   // instead of the shop's logo dressed up as the product.
-  offers = offers.map((o) => (o.imageUrl && isJunkProductImage(o.imageUrl) ? { ...o, imageUrl: null } : o));
+  offers = offers.map((o) => (o.imageUrl ? { ...o, imageUrl: isJunkProductImage(o.imageUrl) ? null : decodeHtmlEntities(o.imageUrl) } : o));
   offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
@@ -2537,6 +2537,8 @@ function parseIdentifiers(text: string): { modelNumber: string | null; ean: stri
 
 function decodeHtmlEntities(s: string): string {
   return s
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCharCode(parseInt(n, 16)))
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#0?39;|&apos;/g, "'")
@@ -5788,14 +5790,28 @@ function parseCarSeller(text: string): { name: string | null; kind: "dealer" | "
   const company = /\b((?:Autohaus|Autoforum|Autozentrum|Automobile|Auto)\s+[A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}(?:\s+(?:GmbH|e\.K\.|KG|OHG))?)/.exec(text)
     ?? /\b([A-ZÄÖÜ][\wäöüß&.-]+(?:\s+[A-ZÄÖÜ][\wäöüß&.-]+){0,3}\s+(?:GmbH|e\.K\.))\b/.exec(text);
   if (company?.[1]) return { name: clean(company[1]), kind: "dealer" };
-  if (/privatanbieter|privater anbieter|privatverkäufer|private seller|privat\b/i.test(text)) return { name: null, kind: "private" };
-  if (/gewerblicher anbieter|gewerblicher verkäufer|händler|dealer/i.test(text)) return { name: null, kind: "dealer" };
+  // kleinanzeigen listing page seller box prints initials + name +
+  // "Privater Nutzer" / "Gewerblicher Nutzer" — no label colon and
+  // never the word Privatanbieter (that is the search-results shape).
+  const vip = /([A-ZÄÖÜ][\wäöüß'.-]*(?:\s+[A-ZÄÖÜ][\wäöüß'.-]*){0,3})\s+(Privater|Gewerblicher)\s+Nutzer\b/.exec(text);
+  if (vip?.[1]) {
+    const parts = vip[1].split(/\s+/);
+    if (/^(anbieter|verkäufer)$/i.test(parts[0]!)) parts.shift(); // "Anbieter OI <Name> Privater Nutzer"
+    if (parts.length > 2 && /^[A-ZÄÖÜ]{2}$/.test(parts[0]!)) parts.shift(); // initials badge
+    const name = clean(parts.join(" "));
+    return { name: name.length >= 2 ? name : null, kind: vip[2] === "Privater" ? "private" : "dealer" };
+  }
+  if (/privatanbieter|privater anbieter|privater nutzer|privatverkäufer|private seller|privat\b/i.test(text)) return { name: null, kind: "private" };
+  if (/gewerblicher anbieter|gewerblicher verkäufer|gewerblicher nutzer|händler|dealer/i.test(text)) return { name: null, kind: "dealer" };
   return { name: null, kind: null };
 }
 // Seller location as printed: "06628 Naumburg Deutschland" (kleinanzeigen)
 // or a labelled Standort/Location line. Never guessed from the title.
 function parseCarLocation(text: string): string | null {
-  const plz = /\b(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]+(?:[\s-][A-ZÄÖÜ][\wäöüß-]+)?)\s+(?:Deutschland|Germany)\b/.exec(text);
+  const plz = /\b(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]+(?:[\s-][A-ZÄÖÜ][\wäöüß-]+)?)\s+(?:Deutschland|Germany)\b/.exec(text)
+    // Listing/search pages print bare "92366 Hohenfels" (date/specs
+    // follow, no country) — that is the seller location as printed.
+    ?? /\b(\d{5})\s+([A-ZÄÖÜ][\wäöüß-]{2,})(?=\s+(?:\d{2}\.\d{2}\.\d{4}|Deutschland|Germany|·|$))/.exec(text);
   if (plz) return `${plz[1]} ${plz[2]}`;
   const labelled = /(?:standort|location|ort)\s*[:\-]\s*([^·|€$£\n]{2,60})/i.exec(text);
   return labelled?.[1]?.replace(/\s+/g, " ").trim().slice(0, 80) || null;
@@ -5906,7 +5922,7 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
       let bestDist = Infinity;
       for (const tag of win.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
         const attrs = tag[0];
-        const pick = (re: RegExp) => re.exec(attrs)?.[1]?.replace(/&amp;/g, "&") ?? null;
+        const pick = (re: RegExp) => { const v = re.exec(attrs)?.[1]; return v ? decodeHtmlEntities(v) : null; };
         let cand = pick(/\b(?:data-srcset|srcset)=["']([^"']+)["']/i);
         if (cand) {
           cand = cand.split(",").map((part) => {
@@ -5924,7 +5940,7 @@ async function fetchCarSearchEvidence(domain: string, q: string): Promise<Eviden
         if (dist < bestDist) { bestDist = dist; imageUrl = absImg; }
       }
       if (!imageUrl) {
-        const bg = /background-image\s*:\s*url\(["']?([^"')]+)["']?\)/i.exec(win)?.[1]?.replace(/&amp;/g, "&");
+        const bgRaw = /background-image\s*:\s*url\(["']?([^"')]+)["']?\)/i.exec(win)?.[1]; const bg = bgRaw ? decodeHtmlEntities(bgRaw) : undefined;
         if (bg && !/^data:/i.test(bg)) { try { const u = new URL(bg, url).toString(); if (!isJunkProductImage(u)) imageUrl = u; } catch { /* no photo */ } }
       }
       out.push({ title: a.title.slice(0, 200), source: retailerFromUrl(abs), url: abs, text, imageUrl: !isJunkProductImage(imageUrl) ? imageUrl : null });
@@ -6283,7 +6299,8 @@ async function searchCars(
   await Promise.all(offers.slice(0, 8).filter((o) => o.url && (!o.imageUrl || o.carYear == null || !o.sellerName || !o.carSellerKind || !o.sellerLocation)).map(async (o) => {
     const page = await fetchRetailerPage(o.url!, 7000);
     if (!page) return;
-    if (!o.imageUrl && page.imageUrl) o.imageUrl = page.imageUrl;
+    if (o.imageUrl) o.imageUrl = decodeHtmlEntities(o.imageUrl);
+    if ((!o.imageUrl || /&#/.test(o.imageUrl)) && page.imageUrl) o.imageUrl = page.imageUrl;
     if (o.carYear == null) o.carYear = parseCarYear(page.text, o.title ?? page.title);
     if (!o.sellerName || !o.carSellerKind) {
       const ps = parseCarSeller(page.text);
