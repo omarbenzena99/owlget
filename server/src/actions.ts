@@ -55,6 +55,16 @@ const offerSchema = z.object({
   // (eBay Browse / Amazon Product Advertising) instead of web search:
   // the display name of that API, e.g. "eBay API". Null otherwise.
   apiSource: z.string().nullable().optional(),
+  // --- Free agent checkout rails (Shop MCP / UCP) ---
+  // Set only for offers that came from Shopify's free Shop catalog
+  // (mcp.shop.com) or were resolved to a catalog variant through it:
+  // the Shopify variant id + the store domain are what the agent
+  // checkout (prepareAgentCheckout) needs to open a real checkout
+  // at that store, and shopCheckoutUrl is the variant's own buy-now
+  // link from the catalog. Null for every web-search offer.
+  shopVariantId: z.string().nullable().optional(),
+  shopDomain: z.string().nullable().optional(),
+  shopCheckoutUrl: z.string().nullable().optional(),
   // The exact product title as the source page / retailer API named
   // it (model name included) — the buy flow shows and files THIS,
   // never the bare search query. Optional: older reports parse.
@@ -353,7 +363,7 @@ function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): nu
   offers = offers.map((o) => (o.title ? { ...o, title: cleanOfferTitle(o.title, o.url) } : o));
   // Stored category/search/filter shells + junk scrape titles are
   // dropped on read, never re-shown as offers (live AirPods failure).
-  offers = offers.filter((o) => o.urlKind === "product" && o.url && isValidOfferUrlForRead(o) && !isJunkScrapeTitle(o.title));
+  offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   offers = sanitizePriceOffers(row.query, offers).offers;
   // The headline figure is the flagged best offer's item price — the
   // same offer that wears the cheapest badge. Offers exist but none
@@ -386,7 +396,7 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // photo — drop it so the row renders its honest imageless state
   // instead of the shop's logo dressed up as the product.
   offers = offers.map((o) => (o.imageUrl && isJunkProductImage(o.imageUrl) ? { ...o, imageUrl: null } : o));
-  offers = offers.filter((o) => o.urlKind === "product" && o.url && isValidOfferUrlForRead(o) && !isJunkScrapeTitle(o.title));
+  offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
   // at €2,808). Those offers are purged here so they never render —
@@ -694,9 +704,6 @@ const RETAILER_DOMAINS: [string, string][] = [
   ["otomoto.", "Otomoto"], ["coches.net", "Coches.net"], ["lacentrale.", "La Centrale"],
   ["carsales.", "carsales"], ["tutti.", "tutti.ch"], ["dubicars.", "DubiCars"],
   ["milanuncios.", "Milanuncios"], ["gaspedaal.", "Gaspedaal"],
-  ["autobidmaster.", "Copart via AutoBidMaster"], ["carmax.", "CarMax"],
-  ["kleinanzeigen.", "Kleinanzeigen"], ["marktplaats.", "Marktplaats"],
-  ["willhaben.", "willhaben"], ["coches.", "Coches.net"],
 ];
 // Marketplaces whose sellers can actually chat and haggle — the
 // only places a negotiation pack or draft may target. Removed:
@@ -908,19 +915,6 @@ function downgradeOfferLink(o: Offer, product: string): Offer {
 // Structural link hygiene (no network): a stored/fresh offer keeps a
 // "product" link only when the URL is a clean https product page;
 // anything else becomes the labelled search fallback or no link.
-// Car offers carry marketplace/auction URLs the product-link rules
-// reject wholesale (CarGurus /details/<id>, AutoBidMaster
-// /en/search/lot/<id> for a Copart lot, tracking query params).
-// A car offer (it carries car specs or an auction flag) is validated
-// by the car listing rules instead — title/price/url, photo optional.
-function isCarOffer(o: Offer): boolean {
-  return o.carAuction === true || o.carYear != null || o.carKm != null || o.carFuel != null || o.carSellerKind != null;
-}
-function isValidOfferUrlForRead(o: Offer): boolean {
-  if (!o.url) return false;
-  if (isCarOffer(o)) return isCarListingUrl(o.url);
-  return isStructurallyValidOfferUrl(o.url);
-}
 function sanitizeOfferLink(o: Offer, product: string): Offer {
   if (o.urlKind === "search") {
     // Search fallbacks are only trusted when they are the retailer's
@@ -929,7 +923,6 @@ function sanitizeOfferLink(o: Offer, product: string): Offer {
     return expected ? { ...o, url: expected } : { ...o, url: null, urlKind: "product" as const };
   }
   if (o.url == null) return o;
-  if (isCarOffer(o)) return isCarListingUrl(o.url) ? o : { ...o, url: null };
   return isStructurallyValidOfferUrl(o.url) ? o : downgradeOfferLink(o, product);
 }
 
@@ -3156,6 +3149,520 @@ async function amazonPaapiOffers(ctx: Ctx, product: string): Promise<ApiOffer[]>
     }));
 }
 
+// =====================================================================
+// Free one-prompt agent rails — Shop MCP, UCP discovery, browser-agent
+// handoff. Everything here is free and keyless by design (Omar's rule:
+// no paid checkout APIs — no Zinc, no Rye, no CartAI):
+//
+//  1. Shop MCP (https://mcp.shop.com/) — Shopify's hosted, free MCP
+//     server. Anonymous tool calls over plain HTTP POST search the
+//     Shopify catalog (search_catalog / lookup_catalog), build carts
+//     and create REAL checkouts (create_checkout) at Shopify stores.
+//     Paying still happens on the store's own checkout page (Shop
+//     Pay / card / wallet as the store offers); complete_checkout
+//     needs the shopper's own Shop sign-in, which a web app cannot
+//     hold for them, so Owlget prepares the checkout and hands over
+//     its continue_url. Verified live at build time (search → cart →
+//     checkout, anonymous, no key, no cost).
+//  2. UCP discovery — stores that publish a Universal Commerce
+//     Protocol profile at /.well-known/ucp declare their agent
+//     checkout themselves. Owlget reads that profile and, when the
+//     store's own UCP/MCP endpoint answers, can open the checkout
+//     there too. Most non-Shopify retailers do not publish one yet
+//     (checked live: MediaMarkt 404s) — those fall to route 3.
+//  3. Browser-agent handoff — for every other retailer, Owlget
+//     prepares a ready-to-run task package for the free open-source
+//     browser agents (Stagehand / browser-use) powered by the user's
+//     own free Gemini/Groq key, running on the USER's machine. The
+//     package's stop rules are absolute: the agent never enters
+//     payment details, passwords or codes, and stops at sign-in,
+//     CAPTCHA or the payment step — the user confirms those, and
+//     only those, themselves.
+// =====================================================================
+const SHOP_MCP_ENDPOINT = "https://mcp.shop.com/";
+const MCP_PROTOCOL_VERSION = "2026-07-28";
+// getAgentStatus probe cache (10 min): opening the agent panel
+// must not hammer the catalog with a live call every time.
+let shopProbeCache: { at: number; live: boolean } | null = null;
+
+type JsonRec = Record<string, unknown>;
+function asRec(v: unknown): JsonRec | null {
+  return v != null && typeof v === "object" && !Array.isArray(v) ? (v as JsonRec) : null;
+}
+function asStr(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v : null;
+}
+function asNum(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+// One MCP tool call as a single HTTP POST (the 2026-07-28 MCP
+// revision Shop MCP speaks: protocol metadata travels in headers +
+// the params _meta block; there is no session to open first).
+// Returns the tool's UCP document, or null on ANY failure — callers
+// always have an honest fallback, never a fake success.
+async function mcpToolCall(endpoint: string, tool: string, args: JsonRec, timeoutMs = 20000): Promise<JsonRec | null> {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        signal: ctrl.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": tool,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: {
+            name: tool,
+            arguments: args,
+            _meta: {
+              "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
+              "io.modelcontextprotocol/clientCapabilities": {},
+              "io.modelcontextprotocol/clientInfo": { name: "owlget", version: "1.0" },
+            },
+          },
+        }),
+      });
+      if (!res.ok) return null;
+      const raw = await res.text();
+      // Streamable HTTP answers either plain JSON or an SSE stream.
+      let payload: unknown = null;
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        for (const line of raw.split("\n")) {
+          const t = line.trim();
+          if (t.startsWith("data:")) {
+            try { payload = JSON.parse(t.slice(5)); } catch { /* keep scanning */ }
+          }
+        }
+      }
+      const root = asRec(payload);
+      if (!root || root.error) return null;
+      const result = asRec(root.result);
+      if (!result || result.isError === true) return null;
+      const structured = asRec(result.structuredContent);
+      if (structured) return structured;
+      const content = Array.isArray(result.content) ? result.content : [];
+      for (const part of content) {
+        const p = asRec(part);
+        const text = p ? asStr(p.text) : null;
+        if (text) {
+          try {
+            const doc = asRec(JSON.parse(text));
+            if (doc) return doc;
+          } catch { /* not a JSON document part */ }
+        }
+      }
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+// The profile stores a country NAME ("Germany"); Shop's context
+// wants an ISO code. Unknown names fall back to DE (the user's home
+// market) rather than guessing a delivery country silently — the
+// catalog search only ranks/filters by it; prices stay the stores'.
+const COUNTRY_ISO: Record<string, string> = {
+  germany: "DE", deutschland: "DE", austria: "AT", österreich: "AT", oesterreich: "AT",
+  switzerland: "CH", schweiz: "CH", france: "FR", spain: "ES", españa: "ES", espana: "ES",
+  italy: "IT", italia: "IT", netherlands: "NL", nederland: "NL", poland: "PL", polska: "PL",
+  turkey: "TR", türkiye: "TR", turkiye: "TR", "united kingdom": "GB", uk: "GB",
+  "united states": "US", usa: "US", belgium: "BE", belgië: "BE", denmark: "DK", sweden: "SE",
+  norway: "NO", finland: "FI", portugal: "PT", greece: "GR", ireland: "IE",
+  "czech republic": "CZ", hungary: "HU", romania: "RO", croatia: "HR", slovakia: "SK", slovenia: "SI",
+};
+function countryIso(country: string): string {
+  const c = country.trim();
+  if (/^[A-Za-z]{2}$/.test(c)) return c.toUpperCase();
+  return COUNTRY_ISO[c.toLowerCase()] ?? "DE";
+}
+
+// One catalog product, reduced to the variant Owlget would buy: the
+// cheapest in-currency variant, with everything the offer + the
+// agent checkout need. Prices in the catalog are minor units of the
+// variant's own currency; Owlget only ever quotes EUR, so non-EUR
+// variants are skipped, never converted at an invented rate.
+type ShopHit = {
+  title: string;
+  imageUrl: string | null;
+  variantId: string;
+  shopDomain: string;
+  sellerName: string;
+  priceCents: number;
+  deliveryCents: number | null;
+  available: boolean;
+  condition: string | null;
+  productUrl: string;
+  checkoutUrl: string | null;
+};
+function parseShopHits(doc: JsonRec): ShopHit[] {
+  const hits: ShopHit[] = [];
+  const products = Array.isArray(doc.products) ? doc.products : [];
+  for (const rawP of products) {
+    const p = asRec(rawP);
+    if (!p) continue;
+    const pTitle = asStr(p.title) ?? "";
+    const pMedia = Array.isArray(p.media) ? p.media : [];
+    const pImage = pMedia.length > 0 ? asStr(asRec(pMedia[0])?.url) : null;
+    const variants = Array.isArray(p.variants) ? p.variants : [];
+    // One hit per condition class (new / refurbished): a store
+    // selling the same product new AND used contributes both rows,
+    // each gated by its own class — never just the cheaper one.
+    const byClass = new Map<string, ShopHit>();
+    for (const rawV of variants) {
+      const v = asRec(rawV);
+      if (!v) continue;
+      const price = asRec(v.price);
+      const amount = price ? asNum(price.amount) : null;
+      const currency = price ? asStr(price.currency) : null;
+      if (amount == null || currency !== "EUR") continue;
+      const variantId = asStr(v.id);
+      const productUrl = asStr(v.url);
+      if (!variantId || !productUrl) continue;
+      const seller = asRec(v.seller);
+      const sellerName = seller ? (asStr(seller.name) ?? "Shopify store") : "Shopify store";
+      let shopDomain = seller ? asStr(seller.domain) : null;
+      if (!shopDomain && seller) {
+        try { shopDomain = new URL(asStr(seller.url) ?? "").hostname; } catch { shopDomain = null; }
+      }
+      if (!shopDomain) continue;
+      const avail = asRec(v.availability);
+      const available = avail ? avail.available === true : false;
+      // Delivery: the cheapest shipping option the catalog itself
+      // states for this variant (EUR only) — null when it states
+      // none, so the total stays honestly "price + delivery at
+      // checkout" instead of inventing a shipping figure.
+      let deliveryCents: number | null = null;
+      const fulfillment = asRec(v.fulfillment);
+      const methods = fulfillment && Array.isArray(fulfillment.methods) ? fulfillment.methods : [];
+      for (const rawM of methods) {
+        const m = asRec(rawM);
+        if (!m || m.type !== "shipping") continue;
+        const options = Array.isArray(m.options) ? m.options : [];
+        for (const rawO of options) {
+          const o = asRec(rawO);
+          const total = o ? asRec(o.total) : null;
+          const tAmount = total ? asNum(total.amount) : null;
+          const tCurrency = total ? asStr(total.currency) : null;
+          if (tAmount != null && tCurrency === "EUR" && (deliveryCents == null || tAmount < deliveryCents)) deliveryCents = tAmount;
+        }
+      }
+      const vMedia = Array.isArray(v.media) ? v.media : [];
+      const imageUrl = (vMedia.length > 0 ? asStr(asRec(vMedia[0])?.url) : null) ?? pImage;
+      const condArr = Array.isArray(v.condition) ? v.condition.map((c) => String(c).toLowerCase()) : [];
+      // Owlget's condition vocabulary is exactly "new" | "refurbished"
+      // (the headline rule keys on it): every used-family catalog
+      // value (secondhand, used, pre-owned, renewed, open-box…)
+      // normalizes to "refurbished", so used stock can never
+      // headline as if it were new — the AirPods rule, applied to
+      // the catalog too.
+      let condition: string | null = condArr.includes("new")
+        ? "new"
+        : condArr.some((c) => /second|used|pre.?owned|renewed|refurb|open.?box|like.?new|gebraucht/.test(c))
+          ? "refurbished"
+          : (condArr[0] ?? null);
+      if (condition == null) {
+        // Some used-goods stores grade stock through an option
+        // (Zustand/Condition) instead of the condition field.
+        const opts = Array.isArray(v.options) ? v.options : [];
+        for (const rawO of opts) {
+          const o = asRec(rawO);
+          if (o && /zustand|condition|grade|état|estado/i.test(asStr(o.name) ?? "")) {
+            const label = asStr(o.label) ?? "";
+            if (/exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|refurb|erneuert|gebraucht/i.test(label)) condition = "refurbished";
+          }
+        }
+      }
+      const hit: ShopHit = {
+        title: asStr(v.title) ?? pTitle,
+        imageUrl,
+        variantId,
+        shopDomain,
+        sellerName,
+        priceCents: amount,
+        deliveryCents,
+        available,
+        condition,
+        productUrl,
+        checkoutUrl: asStr(v.checkout_url),
+      };
+      // Within one class, prefer an available variant; among
+      // equals, the cheapest.
+      const cls = hit.condition ?? "new";
+      const prev = byClass.get(cls);
+      if (!prev || (hit.available && !prev.available) || (hit.available === prev.available && hit.priceCents < prev.priceCents)) byClass.set(cls, hit);
+    }
+    for (const h of byClass.values()) hits.push(h);
+  }
+  return hits;
+}
+
+// Does a catalog hit actually name the product that was asked for?
+// Same exactness bar as the web pipeline: a stated model code must
+// appear in the title; otherwise at least half the distinctive
+// tokens must.
+function shopHitMatches(hit: ShopHit, product: string): boolean {
+  const codes = modelCodes(product);
+  if (codes.length > 0) {
+    const hay = hit.title.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (codes.some((c) => c.length >= 3 && hay.includes(c.toUpperCase().replace(/[^A-Z0-9]/g, "")))) return true;
+    // A catalog title silent on the model code can still be the
+    // product (merchants title loosely) — fall through to tokens.
+  }
+  return titleMatchesProduct(hit.title, product);
+}
+
+function shopHitToOffer(h: ShopHit): Offer {
+  return {
+    retailer: h.sellerName,
+    priceCents: h.priceCents,
+    url: h.productUrl,
+    urlKind: "product",
+    note: "Shop catalog (Shopify) · price, stock and photo from the store's own catalog entry",
+    totalCents: h.priceCents + (h.deliveryCents ?? 0),
+    deliveryCents: h.deliveryCents,
+    score: 0,
+    sellerType: "retailer",
+    verifiedFromSource: true,
+    stock: h.available ? "in" : "out",
+    condition: h.condition ?? undefined,
+    title: h.title,
+    imageUrl: h.imageUrl,
+    apiSource: "Shop catalog",
+    shopVariantId: h.variantId,
+    shopDomain: h.shopDomain,
+    shopCheckoutUrl: h.checkoutUrl,
+  };
+}
+
+// Live catalog search on the free Shop MCP. Never throws: any
+// failure (network, protocol change, no results) returns [] and the
+// web pipeline carries on alone — the merge simply does not happen.
+async function shopSearchOffers(product: string, country: string): Promise<Offer[]> {
+  try {
+    const doc = await mcpToolCall(SHOP_MCP_ENDPOINT, "search_catalog", {
+      catalog: {
+        query: product,
+        context: { address_country: countryIso(country), currency: "EUR" },
+        pagination: { limit: 10 },
+      },
+    });
+    if (!doc) return [];
+    const seen = new Set<string>();
+    return parseShopHits(doc)
+      .filter((h) => shopHitMatches(h, product) && !isJunkScrapeTitle(h.title) && !isJunkProductImage(h.imageUrl))
+      .filter((h) => (seen.has(h.variantId) ? false : (seen.add(h.variantId), true)))
+      .map(shopHitToOffer)
+      .sort((a, b) => a.totalCents - b.totalCents)
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+// Resolve a product page found on the open web to its catalog
+// variant — the bridge that lets a web offer from a Shopify store
+// still get a real agent checkout.
+async function shopLookupHits(productUrl: string, country: string): Promise<ShopHit[]> {
+  try {
+    const doc = await mcpToolCall(SHOP_MCP_ENDPOINT, "lookup_catalog", {
+      catalog: { ids: [productUrl], context: { address_country: countryIso(country), currency: "EUR" } },
+    });
+    if (!doc) return [];
+    return parseShopHits(doc);
+  } catch {
+    return [];
+  }
+}
+
+type ShopCheckout = {
+  continueUrl: string;
+  totalCents: number | null;
+  currency: string | null;
+  status: string | null;
+  ucpVersion: string | null;
+  paymentHandlers: string[];
+};
+// Create a REAL checkout for one variant. With `shop` null the call
+// goes to a store's own UCP endpoint (which serves its own store);
+// otherwise it goes through the hosted Shop MCP. The checkout is
+// only PREPARED — paying happens on the store's checkout page the
+// continue_url opens (or, for a Shop-signed-in shopper, in Shop).
+async function shopCreateCheckout(endpoint: string, shop: string | null, variantId: string, quantity = 1): Promise<ShopCheckout | null> {
+  const args: JsonRec = { checkout: { line_items: [{ item: { id: variantId }, quantity }] } };
+  if (shop) args.shop = shop;
+  const doc = await mcpToolCall(endpoint, "create_checkout", args, 25000);
+  if (!doc) return null;
+  const continueUrl = asStr(doc.continue_url);
+  if (!continueUrl) return null;
+  let totalCents: number | null = null;
+  const totals = Array.isArray(doc.totals) ? doc.totals : [];
+  for (const rawT of totals) {
+    const t = asRec(rawT);
+    if (t && t.type === "total") totalCents = asNum(t.amount);
+  }
+  const ucp = asRec(doc.ucp);
+  const handlers = ucp ? asRec(ucp.payment_handlers) : null;
+  return {
+    continueUrl,
+    totalCents,
+    currency: asStr(doc.currency),
+    status: asStr(doc.status),
+    ucpVersion: ucp ? asStr(ucp.version) : null,
+    paymentHandlers: handlers ? Object.keys(handlers) : [],
+  };
+}
+
+// ---- UCP discovery: the store's own agent-commerce profile ----
+type UcpProfile = {
+  host: string;
+  supported: boolean;
+  version: string | null;
+  capabilities: string[];
+  paymentHandlers: string[];
+  mcpEndpoint: string | null;
+};
+const ucpProfileCache = new Map<string, { at: number; profile: UcpProfile }>();
+async function discoverUcp(rawHost: string): Promise<UcpProfile> {
+  const host = rawHost.replace(/^https?:\/\//i, "").split("/")[0]!.toLowerCase();
+  const cached = ucpProfileCache.get(host);
+  if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.profile;
+  const profile: UcpProfile = { host, supported: false, version: null, capabilities: [], paymentHandlers: [], mcpEndpoint: null };
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try {
+      const res = await fetch(`https://${host}/.well-known/ucp`, {
+        signal: ctrl.signal,
+        redirect: "manual",
+        headers: { Accept: "application/json", "User-Agent": "Owlget/1.0 (UCP discovery)" },
+      });
+      if (res.ok) {
+        const doc = asRec(await res.json().catch(() => null));
+        const ucp = doc ? asRec(doc.ucp) : null;
+        if (ucp) {
+          profile.supported = true;
+          profile.version = asStr(ucp.version);
+          const caps = asRec(ucp.capabilities);
+          if (caps) profile.capabilities = Object.keys(caps);
+          const handlers = asRec(ucp.payment_handlers);
+          if (handlers) profile.paymentHandlers = Object.keys(handlers);
+          const services = asRec(ucp.services);
+          const shopping = services && Array.isArray(services["dev.ucp.shopping"]) ? (services["dev.ucp.shopping"] as unknown[]) : [];
+          for (const rawS of shopping) {
+            const s = asRec(rawS);
+            if (s && s.transport === "mcp") {
+              profile.mcpEndpoint = asStr(s.endpoint);
+              if (profile.mcpEndpoint) break;
+            }
+          }
+        }
+      }
+      try { await res.body?.cancel(); } catch { /* ignore */ }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch { /* no profile — the store simply does not publish one */ }
+  ucpProfileCache.set(host, { at: Date.now(), profile });
+  return profile;
+}
+
+// When a store publishes UCP but the product is not in the hosted
+// Shop catalog, try the store's OWN UCP/MCP endpoint directly: same
+// tools, served by the store itself. Best-effort — any failure just
+// means the handoff stays the product page.
+async function ucpStoreCheckout(profile: UcpProfile, productTitle: string): Promise<ShopCheckout | null> {
+  if (!profile.mcpEndpoint) return null;
+  try {
+    const doc = await mcpToolCall(profile.mcpEndpoint, "search_catalog", {
+      catalog: { query: productTitle, pagination: { limit: 5 } },
+    }, 15000);
+    if (!doc) return null;
+    const hits = parseShopHits(doc);
+    const hit = hits.find((h) => h.available && shopHitMatches(h, productTitle)) ?? hits.find((h) => h.available) ?? null;
+    if (!hit) return null;
+    return await shopCreateCheckout(profile.mcpEndpoint, null, hit.variantId);
+  } catch {
+    return null;
+  }
+}
+
+// ---- Browser-agent handoff package (Stagehand / browser-use) ----
+// For retailers with no agent checkout at all, this is the honest
+// free route: a ready-to-run task for the open-source browser agents
+// on the USER's own machine, driven by their own free Gemini/Groq
+// key. The stop rules are the product: the agent fills the basket
+// and walks to the checkout door — sign-in, CAPTCHA and payment are
+// the user's, always.
+function browserAgentHandoff(offer: Offer, totalCents: number, deliveryAtCheckout: boolean) {
+  const startUrl = checkoutDeepLink(offer);
+  const title = offer.title?.trim() ? offer.title.trim() : offer.retailer;
+  const totalText = deliveryAtCheckout
+    ? `The item price is €${(offer.priceCents / 100).toFixed(2)}; delivery is added at checkout.`
+    : `The expected total is €${(totalCents / 100).toFixed(2)} including delivery.`;
+  const task = [
+    `Open ${startUrl} — the exact product page for "${title}" at ${offer.retailer}.`,
+    "Add exactly this item to the basket (quantity 1), open the basket and proceed to the checkout.",
+    totalText,
+    "If the basket total for this item differs from that figure, stop and report the difference instead of continuing.",
+    "STOP and hand control back to the user as soon as the site asks for any of: sign-in or account creation, a CAPTCHA or bot check, a delivery-address form, or payment details.",
+    "Never type payment details, passwords, card numbers or one-time codes. The user finishes sign-in and payment themselves.",
+  ].join(" ");
+  const stopRules = [
+    "Stop at sign-in or account creation — the user signs in themselves.",
+    "Stop at any CAPTCHA or bot check — never solve one for the user.",
+    "Stop before payment details — never type a card number, password or one-time code.",
+    "Stop if the item or total differs from this package — report it instead of improvising.",
+  ];
+  const stagehandTs = [
+    "// Owlget browser-agent handoff — free & open source, runs on YOUR computer.",
+    "// Stagehand (github.com/browserbasehq/stagehand):  npm install @browserbasehq/stagehand",
+    "// One free key in your shell first:  export GEMINI_API_KEY=...   (or GROQ_API_KEY with a Groq model)",
+    'import { Stagehand } from "@browserbasehq/stagehand";',
+    "",
+    "const stagehand = new Stagehand({",
+    '  env: "LOCAL",',
+    '  model: { modelName: "google/gemini-2.5-flash", apiKey: process.env.GEMINI_API_KEY },',
+    "});",
+    "await stagehand.init();",
+    "const page = stagehand.context.pages()[0];",
+    `await page.goto(${JSON.stringify(startUrl)});`,
+    `await stagehand.act(${JSON.stringify(task)});`,
+    "// STOP RULE: the agent never enters payment details, passwords or codes.",
+    "// Finish sign-in / CAPTCHA / payment yourself in this browser window.",
+  ].join("\n");
+  const browserUsePy = [
+    "# Owlget browser-agent handoff — free & open source, runs on YOUR computer.",
+    "# browser-use (github.com/browser-use/browser-use):  pip install browser-use",
+    "# One free key in your shell first:  export GEMINI_API_KEY=...   (or GROQ_API_KEY with ChatGroq)",
+    "import asyncio",
+    "from browser_use import Agent",
+    "from langchain_google_genai import ChatGoogleGenerativeAI",
+    "",
+    "async def main():",
+    `    agent = Agent(task=${JSON.stringify(task)}, llm=ChatGoogleGenerativeAI(model="gemini-2.5-flash"))`,
+    "    await agent.run()",
+    "",
+    "asyncio.run(main())",
+    "# STOP RULE: the agent never enters payment details, passwords or codes.",
+    "# Finish sign-in / CAPTCHA / payment yourself in the browser window it opens.",
+  ].join("\n");
+  return { startUrl, task, stopRules, stagehandTs, browserUsePy };
+}
+
 async function searchOffers(
   ctx: Ctx,
   product: string,
@@ -3168,6 +3675,10 @@ async function searchOffers(
   const prof = await profileLocale(ctx);
   const lang = langOpt ?? prof.lang;
   const T = VERDICT_T[lang];
+  // The free Shop catalog search runs in parallel with the web
+  // evidence pipeline and merges at the end (see below) — it never
+  // blocks or breaks the web search: any failure resolves to [].
+  const shopPromise = shopSearchOffers(product, prof.country);
   // Refurbished stock may headline ONLY when the user's own words
   // asked for it — the one headline rule (headlineEligible).
   const allowRefurb = wantsRefurbished(product);
@@ -3619,6 +4130,60 @@ async function searchOffers(
       parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
       verdict = parts.join(" ");
     }
+  }
+  // ---- Shop catalog merge (free Shop MCP, mcp.shop.com) ----
+  // Shopify's catalog is a second, independent source: merchant-
+  // published prices with a real agent checkout behind them. Its
+  // offers arrive source-verified by the catalog itself (exact
+  // title, photo, stock and price from the store's own entry), so
+  // they join here — after the web gates — and then pass through
+  // the same dedupe, headline rule and verdict as every other
+  // offer. A web offer for the SAME product page is replaced by
+  // the catalog row (the catalog row carries the variant and the
+  // checkout), never shown twice.
+  const shopOffers = await shopPromise;
+  if (shopOffers.length > 0) {
+    const pageKey = (u: string | null) => {
+      try {
+        const x = new URL(u ?? "");
+        return `${x.hostname.toLowerCase()}${x.pathname}`;
+      } catch {
+        return "";
+      }
+    };
+    const shopKeys = new Set(shopOffers.map((o) => pageKey(o.url)).filter(Boolean));
+    offers = offers.filter((o) => !shopKeys.has(pageKey(o.url)));
+    const seenVariants = new Set(offers.map((o) => o.shopVariantId).filter(Boolean));
+    for (const so of shopOffers) {
+      if (so.shopVariantId && seenVariants.has(so.shopVariantId)) continue;
+      // Insert in headline-then-price order, keeping the web
+      // offers' relative order untouched.
+      const keyOf = (o: Offer) => `${headlineEligible(o, allowRefurb) ? 0 : 1}:${String(o.totalCents || o.priceCents).padStart(12, "0")}`;
+      let idx = offers.findIndex((o) => keyOf(o) > keyOf(so));
+      if (idx === -1) idx = offers.length;
+      offers.splice(idx, 0, so);
+    }
+    // A scanned/pasted link still leads its merged report.
+    if (scannedUrl) {
+      const idx = offers.findIndex((o) => o.url === scannedUrl);
+      if (idx > 0) {
+        const [lead] = offers.splice(idx, 1);
+        if (lead) offers.unshift(lead);
+      }
+    }
+    // The verdict is rebuilt from the merged list with the same
+    // template, so its "cheapest" can be a catalog offer too.
+    if (offers.length > 0) {
+      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
+      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      if (budgetCents != null) {
+        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+      } else parts.push(T.noBudget);
+      parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+      verdict = parts.join(" ");
+    }
+    if (!allSources.includes("Shop catalog (Shopify)")) allSources.push("Shop catalog (Shopify)");
   }
   if (offers.length === 0 && !verdict.includes("No concrete") && !/kein konkreter|ningún precio|aucun prix|nessun prezzo|geen concrete|nie znaleziono|somut bir/.test(verdict)) {
     const checkedList = allSources.length > 0 ? allSources.slice(0, 8).join(", ") : "Tavily, idealo, Geizhals, MediaMarkt, Saturn, Amazon.de";
@@ -4615,11 +5180,11 @@ function checkMinSeries(rows: { createdAt: Date; priceCents: number }[]): PriceC
 // the original price + rate ride along in carPriceNote.
 // =====================================================================
 const CAR_MARKETS: Record<string, { domains: string[]; auctions: string[] }> = {
-  DE: { domains: ["suchen.mobile.de", "mobile.de", "autoscout24.de", "kleinanzeigen.de", "ebay.de"], auctions: ["copart.de", "copart.com", "autobidmaster.com"] },
+  DE: { domains: ["mobile.de", "autoscout24.de", "kleinanzeigen.de", "ebay.de"], auctions: ["copart.de"] },
   AT: { domains: ["autoscout24.at", "willhaben.at", "ebay.at"], auctions: ["copart.com"] },
   CH: { domains: ["autoscout24.ch", "tutti.ch"], auctions: ["copart.com"] },
   GB: { domains: ["autotrader.co.uk", "gumtree.com", "ebay.co.uk", "cargurus.co.uk"], auctions: ["copart.co.uk"] },
-  US: { domains: ["cars.com", "cargurus.com", "autotrader.com", "carmax.com", "ebay.com"], auctions: ["copart.com", "iaai.com", "manheim.com", "autobidmaster.com"] },
+  US: { domains: ["cars.com", "cargurus.com", "autotrader.com", "ebay.com"], auctions: ["copart.com", "iaai.com", "manheim.com"] },
   FR: { domains: ["leboncoin.fr", "autoscout24.fr", "lacentrale.fr"], auctions: ["copart.fr"] },
   IT: { domains: ["subito.it", "autoscout24.it", "ebay.it"], auctions: ["copart.it"] },
   ES: { domains: ["coches.net", "autoscout24.es", "milanuncios.com"], auctions: ["copart.es"] },
@@ -4629,7 +5194,7 @@ const CAR_MARKETS: Record<string, { domains: string[]; auctions: string[] }> = {
   IN: { domains: ["cars24.com", "olx.in"], auctions: [] },
   AU: { domains: ["carsales.com.au", "gumtree.com.au", "ebay.com.au"], auctions: ["manheim.com.au", "copart.com.au"] },
 };
-const CAR_AUCTION_HOSTS = /copart\.|iaai\.|manheim\.|autobidmaster\./i;
+const CAR_AUCTION_HOSTS = /copart\.|iaai\.|manheim\./i;
 // Per-host listing-page shapes. A URL that matches none of these (and
 // fails the generic digit rule) is a search/category shell, never a
 // listing — the car version of the category-page ban.
@@ -4643,16 +5208,7 @@ const CAR_LISTING_PATTERNS: { host: RegExp; path: RegExp }[] = [
   { host: /autotrader\.co\.uk/i, path: /\/car-details\//i },
   { host: /autotrader\.com/i, path: /vehicledetails/i },
   { host: /cars\.com/i, path: /\/vehicledetail\//i },
-  { host: /cargurus\./i, path: /#listing=\d+|\/Cars\/link\/|\/details\/\d+/i },
-  { host: /carmax\./i, path: /\/car\/\d+/i },
-  { host: /autobidmaster\./i, path: /\/search\/lot\/\d+\//i },
-  { host: /copart\./i, path: /\/lot\/\d+|\/vehicle\//i },
-  { host: /manheim\./i, path: /\/listing\/|\/vehicle\//i },
-  { host: /dubizzle\./i, path: /\/motors\/used-cars\//i },
-  { host: /cars24\./i, path: /\/buy-used-car\//i },
-  { host: /marktplaats\./i, path: /\/v\/auto/i },
-  { host: /coches\.net/i, path: /\/.*-\d{6,}\/?($|\?)/i },
-  { host: /kbb\.com/i, path: /\/cars-for-sale\/vehicle\/\d+/i },
+  { host: /cargurus\./i, path: /#listing=\d+|\/Cars\/link\//i },
   { host: /leboncoin\./i, path: /\/ad\//i },
   { host: /subito\./i, path: /\.htm(\?|$)/i },
   { host: /olx\./i, path: /\/d\/oferta\/|\/item\/|\.html/i },
@@ -4668,17 +5224,12 @@ function isCarListingUrl(raw: string): boolean {
   if (!/^https:\/\//i.test(raw) || /\s/.test(raw)) return false;
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
+  if (CAR_NON_LISTING_URL.test(raw)) return false;
+  if (NON_PRODUCT_URL.test(raw) && !/\/itm\//.test(u.pathname)) return false;
   const host = u.hostname.toLowerCase();
-  // A known marketplace listing shape wins outright — tracking /
-  // result-set query params (?resultSetId=…, ?utm_…) and words like
-  // "refurbished" in a slug must not kill a real listing the way the
-  // product-link NON_PRODUCT_URL ban did (that ban zeroed car search:
-  // CarGurus /details/<id> matched no pattern, AutoBidMaster Copart
-  // lots live under /en/search/lot/<id>).
   for (const p of CAR_LISTING_PATTERNS) {
-    if (p.host.test(host)) return p.path.test(u.pathname + u.hash);
+    if (p.host.test(host)) return p.path.test(raw);
   }
-  if (CAR_NON_LISTING_URL.test(u.pathname)) return false;
   // Unknown host: a listing page carries a long numeric id in its
   // path; a search/category shell does not.
   return /\d{5,}/.test(u.pathname);
@@ -4734,13 +5285,6 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
     if (Number.isFinite(n) && n >= 300 && n <= 2_000_000) out.set(`${currency}:${n}`, { amount: n, currency });
   };
   for (const c of parseEuroPrices(text)) out.set(`EUR:${c / 100}`, { amount: c / 100, currency: "EUR" });
-  // German car prices ("24.900 €", "€ 24.900,-") — parseEuroPrices
-  // caps at €20,000 for product sanity, which silently erased most
-  // car listings; parse them here at car scale.
-  for (const re of [/(\d{1,3}(?:[.\s]\d{3})+(?:,\d{2}|,-)?|\d{4,7}(?:,\d{2})?)\s?(?:€|EUR\b)/g, /(?:€|EUR)\s?(\d{1,3}(?:[.\s]\d{3})+(?:,\d{2}|,-)?|\d{4,7}(?:,\d{2})?)/g]) {
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) if (m[1]) add(m[1].replace(",-", ""), "EUR");
-  }
   // English-formatted euro prices ("€15,790", "15,790 €") use the
   // comma as the THOUSANDS separator — the German-oriented parser
   // above reads them as €15.79, so car pages (mobile.de's English
@@ -4824,152 +5368,6 @@ const carExtractionSchema = z.object({
   verdict: z.string(),
 });
 
-
-// ---- Snippet-first car parsing -------------------------------------
-// Live failure: 0 verified listings on every car search. The old
-// gate effectively required a fetched listing page whose extracted
-// price matched the model pass; marketplace pages bot-block direct
-// fetches, Tavily extract returns shells, and the quota/keyless tier
-// thins snippets — so nothing survived. Cars now use the relaxed,
-// honest gate Omar approved: title + price + listing URL from the
-// search snippet / search-page card itself is enough (photo
-// optional, shown only when a real one was seen). Specs are parsed
-// only from explicit snippet patterns, never guessed.
-function carMoneyAmount(raw: string): number | null {
-  let t = raw.replace(/\s/g, "");
-  if (t.includes(".") && t.includes(",")) {
-    if (t.lastIndexOf(".") > t.lastIndexOf(",")) t = t.replace(/,/g, "");
-    else t = t.replace(/\./g, "").replace(",", ".");
-  } else if (t.includes(",")) t = /,\d{2}$/.test(t) ? t.replace(",", ".") : t.replace(/,/g, "");
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
-  const n = Number(t);
-  return Number.isFinite(n) && n >= 300 && n <= 2_000_000 ? n : null;
-}
-// The car's own price, labelled as such in the snippet. Labelled
-// beats stray: "Price: 24900 EUR", "Buy now $28,900", "Current Bid:
-// $23,200", title prices ("2020 Toyota Camry SE FWD - $13,966").
-// Explicitly NOT the price: netto (ex-VAT), estimated retail / ACV,
-// repair cost, MSRP/UPE, shipping, monthly finance.
-function labelledCarPrice(title: string, text: string): { amount: number; currency: string } | null {
-  const bad = /(netto|estimated retail|est\.? retail|retail value|repair cost|msrp|upe|shipping|delivery|per month|\/mo\b|monthly|deposit|acv|pre-accident|clean wholesale)/i;
-  const pats: { re: RegExp; currency: string }[] = [
-    { re: /(?:buy(?: it)? now|sofortkauf(?:preis)?|current bid|aktuelle[rs]? gebot|highest bid|max\.? bid|last bid)\D{0,16}?\$?\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,7})/gi, currency: "USD" },
-    { re: /(?:buy(?: it)? now|sofortkauf(?:preis)?|current bid|aktuelle[rs]? gebot)\D{0,16}?(?:€|EUR)\s?(\d{1,3}(?:[.,\s]\d{3})+|\d{3,7})/gi, currency: "EUR" },
-    { re: /\bprice\D{0,8}?(\d{1,3}(?:[.,]\d{3})+|\d{3,7})(?:\.\d{2})?\s?(EUR|USD|GBP)\b/gi, currency: "" },
-    { re: /\b(?:preis|verkaufspreis|asking price|listing price|vehicle price|cash price)\D{0,16}?(?:€|EUR)?\s?(\d{1,3}(?:[.,\s]\d{3})+|\d{3,7})/gi, currency: "EUR" },
-  ];
-  for (const { re, currency } of pats) {
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      const around = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 20);
-      if (bad.test(around.replace(m[0], ""))) continue;
-      const amount = m[1] ? carMoneyAmount(m[1]) : null;
-      if (amount != null) return { amount, currency: currency || (m[2] ?? "EUR").toUpperCase() };
-    }
-  }
-  // Title price: "… für 24.900 €", "… - $13,966", "£12,995 …".
-  const tp = parseCarPrices(title).sort((a, b) => b.amount - a.amount)[0];
-  if (tp && tp.amount >= 500) return tp;
-  return null;
-}
-function parseCarSpecs(title: string, text: string): { km: number | null; year: number | null; fuel: string | null; gearbox: string | null } {
-  const t = `${title}\n${text}`;
-  let km: number | null = null;
-  const kmM =
-    /(?:kilometerstand|laufleistung|mileage|odometer|km-stand)\D{0,24}?(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})\s?(km|miles|mi)?\b/i.exec(t) ??
-    /(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})\s?km\b/i.exec(t) ??
-    /(\d{1,3}(?:,\d{3})+|\d{4,7})\s?(?:miles|mi)\b/i.exec(t) ??
-    /(\d{2,3})k\s+miles\b/i.exec(t);
-  if (kmM?.[1]) {
-    const raw = Number(kmM[1].replace(/[.,\s]/g, ""));
-    const isMiles = /miles|\bmi\b/i.test(kmM[0]) && !/km/i.test(kmM[0]);
-    const asKm = /k\s+miles/i.test(kmM[0]) ? Math.round(raw * 1000 * 1.609) : isMiles ? Math.round(raw * 1.609) : raw;
-    if (asKm > 0 && asKm < 2_000_000) km = asKm;
-  }
-  let year: number | null = null;
-  const yrM = /(?:first registration|erstzulassung|registration|baujahr|model year|year)\D{0,24}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(t);
-  if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
-  if (year == null) {
-    const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
-    if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
-  }
-  const fuelM = /(?:kraftstoffart|kraftstoff|fuel(?: type)?)\D{0,16}?(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG|Gas)\b/i.exec(t) ??
-    /\b(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)\b/i.exec(t);
-  const gearM = /(?:getriebe|gearbox|transmission)\D{0,16}?(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik|eCVT)\b/i.exec(t) ??
-    /\b(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)\b/i.exec(t);
-  return { km, year, fuel: fuelM?.[1] ?? null, gearbox: gearM?.[1] ?? null };
-}
-// Direct marketplace search-page fetch — needs no search provider,
-// so a burned Tavily quota can never zero car search again. Fetches
-// the market's own search pages and keeps only anchors that are
-// concrete listing URLs with a price printed in the card around
-// them. Bot-blocked pages simply yield nothing (honest empty).
-function carSearchPageUrls(spec: CarSpec): string[] {
-  const make = spec.make.trim(), model = spec.model.trim();
-  const q = encodeURIComponent(`${make} ${model}`.trim());
-  const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const urls: string[] = [];
-  if (spec.market === "DE" || spec.market === "AT" || spec.market === "CH") {
-    urls.push(`https://www.autoscout24.de/lst/${slug(make)}/${slug(model)}?atype=C&desc=0&sort=price&ustate=N%2CU`);
-    urls.push(`https://suchen.mobile.de/fahrzeuge/search.html?s=Car&vc=Car&ms=${encodeURIComponent(make)}&q=${q}`);
-    urls.push(`https://www.kleinanzeigen.de/s-autos/${slug(make)}-${slug(model)}/k0c216`);
-  } else if (spec.market === "US") {
-    urls.push(`https://www.cars.com/shopping/results/?keyword=${q}&list_price_max=&makes[]=${slug(make)}&maximum_distance=all&stock_type=used`);
-    urls.push(`https://www.cargurus.com/Cars/inventorylisting/viewDetailsFilterViewInventoryListing.action?zip=10001&distance=50000&searchId=&selectedEntity=&showNegotiable=true&sortDir=ASC&sortType=PRICE&entitySelectingHelper.selectedEntity2=&searchText=${q}`);
-    urls.push(`https://www.autotrader.com/cars-for-sale/all-cars?searchRadius=0&keyword=${q}`);
-  } else if (spec.market === "GB") {
-    urls.push(`https://www.autotrader.co.uk/car-search?make=${encodeURIComponent(make)}&model=${encodeURIComponent(model)}&sort=price-asc`);
-  }
-  if (spec.includeAuctions) {
-    urls.push(`https://www.copart.com/lotSearchResults?free=true&query=${q}`);
-    urls.push(`https://www.autobidmaster.com/en/search/?query=${q}`);
-  }
-  return urls;
-}
-async function fetchCarSearchPages(spec: CarSpec): Promise<EvidenceItem[]> {
-  const out: EvidenceItem[] = [];
-  for (const pageUrl of carSearchPageUrls(spec)) {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
-      let html = "";
-      try {
-        const res = await fetch(pageUrl, { redirect: "follow", signal: ctrl.signal, headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "de-DE,de;q=0.9,en;q=0.8" } });
-        if (!res.ok) continue;
-        html = (await res.text()).slice(0, 1_200_000);
-      } finally { clearTimeout(timer); }
-      // JSON blobs first: search pages embed listing objects with
-      // url + price + mileage; anchor cards are the fallback.
-      const anchorRe = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]{0,300}?)<\/a>/gi;
-      let m: RegExpExecArray | null;
-      let perPage = 0;
-      const seenHere = new Set<string>();
-      while ((m = anchorRe.exec(html)) !== null && perPage < 8) {
-        if (!m[1]) continue;
-        let abs: string;
-        try { abs = new URL(decodeHtmlEntities(m[1]), pageUrl).toString(); } catch { continue; }
-        abs = abs.split("#")[0]!;
-        if (seenHere.has(abs) || !isCarListingUrl(abs)) continue;
-        const card = decodeHtmlEntities(html.slice(Math.max(0, m.index - 400), m.index + 2200).replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
-        if (parseCarPrices(card).length === 0) continue;
-        const anchorText = decodeHtmlEntities((m[2] ?? "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-        const imgM = /<img[^>]+(?:src|data-src)=["'](https:\/\/[^"']+)["']/i.exec(html.slice(Math.max(0, m.index - 1200), m.index + 1200));
-        seenHere.add(abs);
-        out.push({
-          title: anchorText.slice(0, 180) || `${spec.make} ${spec.model}`.trim(),
-          source: retailerFromUrl(abs),
-          url: abs,
-          text: card.slice(0, 1600),
-          imageUrl: imgM?.[1] && !isJunkProductImage(imgM[1]) ? imgM[1] : null,
-        });
-        perPage++;
-      }
-    } catch { /* next marketplace */ }
-    if (out.length >= 14) break;
-  }
-  return out;
-}
-
 async function searchCars(
   ctx: Ctx,
   spec: CarSpec,
@@ -4988,37 +5386,16 @@ async function searchCars(
     for (const it of items) {
       if (!it.url || !isCarListingUrl(it.url)) continue;
       const prev = byUrl.get(it.url);
-      if (!prev) { byUrl.set(it.url, it); continue; }
-      // Merge, never replace: a search snippet carrying the price
-      // must survive a longer extract shell that lost it (and vice
-      // versa) — replacement was another zero-listings cause.
-      const placeholder = /^(product page|result)$/i.test(it.title.trim());
-      const mergedText = prev.text.includes(it.text.slice(0, 80)) ? prev.text : `${prev.text}\n${it.text}`.slice(0, 7000);
-      byUrl.set(it.url, {
-        title: placeholder || it.title.length < 8 ? prev.title : (prev.title.length >= it.title.length ? prev.title : it.title),
-        source: prev.source,
-        url: it.url,
-        text: mergedText,
-        imageUrl: !isJunkProductImage(prev.imageUrl) ? prev.imageUrl : (!isJunkProductImage(it.imageUrl) ? it.imageUrl : null),
-      });
+      if (!prev || it.text.length > prev.text.length) {
+        const placeholder = /^(product page|result)$/i.test(it.title.trim());
+        byUrl.set(it.url, { ...(placeholder && prev ? { ...it, title: prev.title } : it), imageUrl: !isJunkProductImage(it.imageUrl) ? it.imageUrl : prev?.imageUrl ?? null });
+      }
     }
   };
   const domains = [...market.domains, ...(spec.includeAuctions ? market.auctions : [])];
-  // Direct marketplace search pages first — no provider, no quota.
-  try { add(await fetchCarSearchPages(spec)); } catch { /* Tavily below */ }
-  const localQuery = spec.market === "US" || spec.market === "GB"
-    ? `${queryBits} for sale price mileage`
-    : `${queryBits} kaufen Preis Kilometerstand`;
-  if (byUrl.size < 8) {
-    try {
-      add(await tavilySearchOnce(ctx, callKey, localQuery, 10, domains));
-    } catch { /* web search fallback below */ }
-  }
-  if (spec.includeAuctions && ![...byUrl.keys()].some((u) => CAR_AUCTION_HOSTS.test(u))) {
-    try {
-      add(await tavilySearchOnce(ctx, callKey, `${queryBits} Copart lot current bid buy it now salvage`, 8, market.auctions));
-    } catch { /* auctions stay honestly empty */ }
-  }
+  try {
+    add(await tavilySearchOnce(ctx, callKey, `${queryBits} kaufen Preis`, 10, domains));
+  } catch { /* web search fallback below */ }
   if (byUrl.size < 4) {
     try {
       add(await tavilySearchOnce(ctx, callKey, `${queryBits} buy price`, 8, domains));
@@ -5114,8 +5491,7 @@ async function searchCars(
     if (/ebay\./i.test(l.url) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
     const title = (l.title ?? "").replace(/\s+/g, " ").trim();
     if (isJunkScrapeTitle(title)) continue;
-    const modelWord = spec.model.trim().toLowerCase().split(/\s+/)[0] ?? "";
-    if (!makeAliases.some((a) => title.toLowerCase().includes(a)) && !(modelWord.length >= 3 && title.toLowerCase().includes(modelWord))) continue;
+    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
     // The price must be printed on that very page, in that currency.
     const currency = (l.currency || "EUR").toUpperCase();
     const pagePrices = parseCarPrices(`${ev.title}\n${ev.text}`).filter((p) => p.currency === currency);
@@ -5191,48 +5567,47 @@ async function searchCars(
     if (seen.has(ev.url!)) continue;
     if (/this listing (has|was )?ended|listing (has )?ended|ended by the seller|has ended|outofstock|no longer available|bereits verkauft/i.test(ev.text)) continue;
     if (/ebay\./i.test(ev.url!) && /\bended\b/i.test(ev.text.slice(0, 2000))) continue;
-    let title = ev.title.replace(/\s+/g, " ").replace(/\s*\|\s*[^|]{2,40}$/, "").replace(/\s*-\s*\$[\d,]+.*$/, "").trim();
+    const title = ev.title.replace(/\s+/g, " ").replace(/\s*\|\s*[^|]{2,40}$/, "").trim();
     if (isJunkScrapeTitle(title)) continue;
+    if (!makeAliases.some((a) => title.toLowerCase().includes(a))) continue;
     const text = `${ev.title}\n${ev.text}`;
-    const modelWord = spec.model.trim().toLowerCase().split(/\s+/)[0] ?? "";
-    const titleHasCar = makeAliases.some((a) => title.toLowerCase().includes(a)) ||
-      (modelWord.length >= 3 && title.toLowerCase().includes(modelWord));
-    if (!titleHasCar) {
-      // Slug titles ("volkswagen-golf-1-5-etsi-…-hamm") and card
-      // anchors ("Golf 1.5 TSI") are real listings whose title omits
-      // the make — rebuild an honest title from the URL slug when
-      // the slug itself names make+model, else drop.
-      let slug = "";
-      try { slug = decodeURIComponent(new URL(ev.url!).pathname).toLowerCase(); } catch { slug = ""; }
-      const slugHasCar = makeAliases.some((a) => slug.includes(a.replace(/\s/g, "-"))) &&
-        (modelWord.length < 3 || slug.includes(modelWord));
-      if (!slugHasCar && !(modelWord.length >= 3 && text.toLowerCase().slice(0, 600).includes(modelWord) && makeAliases.some((a) => text.toLowerCase().slice(0, 600).includes(a)))) continue;
-      if (title.length < 8 || !/[a-z]/i.test(title)) {
-        title = slug.split("/").filter(Boolean).pop()?.replace(/[-_]+/g, " ").replace(/\b\d{6,}\b/g, "").trim().slice(0, 120) || `${spec.make} ${spec.model}`.trim();
-      }
-    }
-    // Relaxed honest gate: title + price + listing URL. Labelled /
-    // title price first, then head price, then median — photo is
-    // optional and never required for cars.
-    const labelled = labelledCarPrice(ev.title, text);
     const rawPrices = parseCarPrices(text);
-    if (!labelled && rawPrices.length === 0) continue;
-    const toPick = (amt: number, cur: string) => ({ amount: amt, currency: cur, cents: rates[cur] != null ? Math.round(amt * rates[cur]! * 100) : -1 });
-    const converted = rawPrices.map((p) => toPick(p.amount, p.currency)).filter((p) => p.cents >= 30000 && p.cents <= 50000000);
-    const labelledPick = labelled ? toPick(labelled.amount, labelled.currency) : null;
-    if ((!labelledPick || labelledPick.cents < 30000) && converted.length === 0) continue;
-    const headPrices = parseCarPrices(text.slice(0, 2000)).map((p) => toPick(p.amount, p.currency)).filter((p) => p.cents >= 30000 && p.cents <= 50000000);
+    if (rawPrices.length === 0) continue;
+    const converted = rawPrices
+      .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
+      .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
+    if (converted.length === 0) continue;
+    const titlePrices = parseCarPrices(ev.title).map((p) => `${p.currency}:${p.amount}`);
+    // The listing's own price sits at the TOP of its page; part,
+    // finance and similar-item prices sit deep inside. Prefer a price
+    // printed in the title, then the largest price in the page head,
+    // then the median — and never a tiny price on a page that also
+    // prints a real car price (the same guard as the model pass).
+    const headPrices = parseCarPrices(text.slice(0, 2000))
+      .map((p) => ({ ...p, cents: rates[p.currency] != null ? Math.round(p.amount * rates[p.currency]! * 100) : -1 }))
+      .filter((p) => p.cents >= 30000 && p.cents <= 50000000);
     const pick =
-      (labelledPick && labelledPick.cents >= 30000 && labelledPick.cents <= 50000000 ? labelledPick : undefined) ??
+      converted.find((p) => titlePrices.includes(`${p.currency}:${p.amount}`)) ??
       (headPrices.length > 0 ? headPrices.sort((a, b) => b.cents - a.cents)[0]! : undefined) ??
       converted.sort((a, b) => a.cents - b.cents)[Math.floor(converted.length / 2)]!;
-    if (pick.amount < 2000 && converted.some((p) => p.currency === pick.currency && p.amount >= 15000) && !labelled) continue;
-    const specs = parseCarSpecs(title, text);
-    const km = specs.km;
-    const year = specs.year;
-    const fuelHit = specs.fuel;
-    const gearHit = specs.gearbox;
-    const locHit = /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+(?:for|für)\s/i.exec(ev.title)?.[1] ?? null;
+    if (pick.amount < 2000 && converted.some((p) => p.currency === pick.currency && p.amount >= 15000)) continue;
+    let km: number | null = null;
+    const kmM = /(\d{1,3}(?:[.,\s]\d{3})+|\d{4,7})\s?km\b/i.exec(text) ?? /(\d{1,3}(?:,\d{3})+|\d{4,7})\s?(?:miles|mi)\b/i.exec(text);
+    if (kmM?.[1]) {
+      const rawKm = Number(kmM[1].replace(/[.,\s]/g, ""));
+      const asKm = /km\b/i.test(kmM[0]) ? rawKm : Math.round(rawKm * 1.609);
+      if (asKm > 0 && asKm < 2_000_000) km = asKm;
+    }
+    let year: number | null = null;
+    const yrM = /(?:first registration|erstzulassung|registration|baujahr|model year)[^0-9]{0,40}?(?:\d{1,2}\/)?((?:19|20)\d{2})/i.exec(text);
+    if (yrM?.[1]) { const y = Number(yrM[1]); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    if (year == null) {
+      const ty = /\b((?:19|20)\d{2})\b/.exec(title)?.[1];
+      if (ty) { const y = Number(ty); if (y >= 1960 && y <= new Date().getFullYear() + 1) year = y; }
+    }
+    const fuelHit = /(Diesel|Benzin|Petrol|Gasoline|Elektro|Electric|Hybrid|LPG|Erdgas|CNG)/i.exec(text)?.[1] ?? null;
+    const gearHit = /(Automatik|Automatic|DSG|Schaltgetriebe|Handschaltung|Manual|Tiptronic|CVT|Halbautomatik)/i.exec(text)?.[1] ?? null;
+    const locHit = /\bin\s+([A-ZÄÖÜ][\wäöüß-]+(?:-[\wäöüß-]+)?)\s+for\s/i.exec(title)?.[1] ?? null;
     let host = "";
     try { host = new URL(ev.url!).hostname.toLowerCase(); } catch { host = ""; }
     const isAuction = CAR_AUCTION_HOSTS.test(host);
@@ -5301,6 +5676,119 @@ async function searchCars(
     ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, offers.length, fmtEur(offers[0]!.priceCents, lang), offers[0]!.retailer))
     : CAR_NONE_T[lang](specLabel, checkedNames || domains.join(", "));
   return { offers: offers.slice(0, 12), verdict, checkedNames };
+}
+
+// The deal-search pipeline as a callable unit: the Find deals form
+// (runDealSearch) and the one-prompt agent (runOnePromptAgent) run
+// the identical search → compare → draft → save flow, so a report
+// the agent produces is a normal deal report the Buy flow, the chat
+// and the library already understand.
+async function executeDealSearch(
+  ctx: Ctx,
+  sessionToken: string | undefined,
+  args: { query: string; inputUrl?: string; budgetCents?: number; language?: string; paymentMode?: "cash" | "installments"; termMonths?: number; forceFresh?: boolean },
+): Promise<{ deal: z.infer<typeof dealRow> }> {
+  const scope = await resolveScope(ctx, sessionToken);
+  rateLimit("dealSearch", 12, 60_000);
+  const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+  const payMode = args.paymentMode ?? ((await profilePayMode(ctx)).mode);
+  const { offers, verdict } = await searchOffers(
+    ctx,
+    args.query,
+    args.budgetCents ?? null,
+    lang,
+    payMode,
+    args.termMonths ?? (await profilePayMode(ctx)).term,
+    { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null },
+  );
+  const db = ctx.db<typeof schema>();
+  // Price history: every verified check is recorded so Shop can
+  // chart how this product's best price moves over time.
+  if (offers.length > 0) {
+    try {
+      const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
+      for (const o of offers.slice(0, 8)) {
+        await db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: args.query, retailer: o.retailer, priceCents: o.totalCents || o.priceCents });
+      }
+    } catch { /* history is best-effort */ }
+  }
+  // Dedupe: an identical recent prompt reuses its report instead of
+  // piling up duplicate (often empty) rows.
+  const normQ = args.query.trim().toLowerCase().replace(/\s+/g, " ");
+  const existing = (await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)).orderBy(desc(schema.dealRequests.id)).limit(40))
+    .find((d) => d.query.trim().toLowerCase().replace(/\s+/g, " ") === normQ && (d.budgetCents ?? null) === (args.budgetCents ?? null) && d.status !== "bought");
+  // Auto-draft a negotiation for the best offer so the report is
+  // complete in one tap (editable, never sent automatically).
+  let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
+  if (offers.length > 0 && existing && existing.bestPriceCents !== Math.min(...offers.map((o) => o.priceCents))) negotiationDraft = null;
+  if (offers.length > 0 && !negotiationDraft) {
+    const best = offers[0]!;
+    const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
+    const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
+    try {
+      negotiationDraft = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
+    } catch { negotiationDraft = null; }
+  }
+  if (existing) {
+    const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
+    // A fresh retry that found nothing new must not overwrite a
+    // good report's verdict with the "no price found" text while
+    // its offers are still on the card.
+    const finalVerdict = offers.length > 0 ? verdict : keepOffers.length > 0 ? existing.verdict : verdict;
+    await db.update(schema.dealRequests).set({
+      offersJson: JSON.stringify(keepOffers),
+      verdict: finalVerdict,
+      // A scan/paste on a re-run records the link it came from —
+      // the row must show the exact page the user pointed at.
+      inputUrl: args.inputUrl ?? existing.inputUrl,
+      bestPriceCents: bestPriceOfOffers(keepOffers, args.query),
+      negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
+      status: existing.status === "dismissed" ? "report" : existing.status,
+    }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+    const rows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
+    const row = rows[0];
+    if (!row) throw new Error("Deal search could not be saved.");
+    if (offers.length > 0) await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
+    ctx.invalidateQueries();
+    return { deal: toDeal(row) };
+  }
+  if (offers.length === 0) {
+    // Never save a fresh empty report: return a transient report so
+    // the UI can show what was checked + retry / track actions
+    // without polluting the saved list with duplicates.
+    ctx.invalidateQueries();
+    return {
+      deal: {
+        id: -1,
+        query: args.query,
+        inputUrl: args.inputUrl ?? null,
+        budgetCents: args.budgetCents ?? null,
+        status: "report",
+        offers: [],
+        verdict,
+        negotiationDraft: null,
+        bestPriceCents: null,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
+  const inserted = await db
+    .insert(schema.dealRequests).values({ userId: scope.writeId,
+      query: args.query,
+      inputUrl: args.inputUrl ?? null,
+      budgetCents: args.budgetCents ?? null,
+      status: "report",
+      offersJson: JSON.stringify(offers),
+      verdict,
+      negotiationDraft,
+      bestPriceCents: bestPriceOfOffers(offers, args.query),
+    })
+    .returning();
+  const row = inserted[0];
+  if (!row) throw new Error("Deal search could not be saved.");
+  await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
+  ctx.invalidateQueries();
+  return { deal: toDeal(row) };
 }
 
 export const Actions = {
@@ -5440,107 +5928,7 @@ export const Actions = {
     }),
     response: z.object({ deal: dealRow }),
     async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("dealSearch", 12, 60_000);
-      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
-      const payMode = args.paymentMode ?? ((await profilePayMode(ctx)).mode);
-      const { offers, verdict } = await searchOffers(
-        ctx,
-        args.query,
-        args.budgetCents ?? null,
-        lang,
-        payMode,
-        args.termMonths ?? (await profilePayMode(ctx)).term,
-        { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null },
-      );
-      const db = ctx.db<typeof schema>();
-      // Price history: every verified check is recorded so Shop can
-      // chart how this product's best price moves over time.
-      if (offers.length > 0) {
-        try {
-          const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
-          for (const o of offers.slice(0, 8)) {
-            await db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: args.query, retailer: o.retailer, priceCents: o.totalCents || o.priceCents });
-          }
-        } catch { /* history is best-effort */ }
-      }
-      // Dedupe: an identical recent prompt reuses its report instead of
-      // piling up duplicate (often empty) rows.
-      const normQ = args.query.trim().toLowerCase().replace(/\s+/g, " ");
-      const existing = (await db.select().from(schema.dealRequests).where(inArray(schema.dealRequests.userId, scope.visible)).orderBy(desc(schema.dealRequests.id)).limit(40))
-        .find((d) => d.query.trim().toLowerCase().replace(/\s+/g, " ") === normQ && (d.budgetCents ?? null) === (args.budgetCents ?? null) && d.status !== "bought");
-      // Auto-draft a negotiation for the best offer so the report is
-      // complete in one tap (editable, never sent automatically).
-      let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
-      if (offers.length > 0 && existing && existing.bestPriceCents !== Math.min(...offers.map((o) => o.priceCents))) negotiationDraft = null;
-      if (offers.length > 0 && !negotiationDraft) {
-        const best = offers[0]!;
-        const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
-        const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
-        try {
-          negotiationDraft = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
-        } catch { negotiationDraft = null; }
-      }
-      if (existing) {
-        const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
-        // A fresh retry that found nothing new must not overwrite a
-        // good report's verdict with the "no price found" text while
-        // its offers are still on the card.
-        const finalVerdict = offers.length > 0 ? verdict : keepOffers.length > 0 ? existing.verdict : verdict;
-        await db.update(schema.dealRequests).set({
-          offersJson: JSON.stringify(keepOffers),
-          verdict: finalVerdict,
-          // A scan/paste on a re-run records the link it came from —
-          // the row must show the exact page the user pointed at.
-          inputUrl: args.inputUrl ?? existing.inputUrl,
-          bestPriceCents: bestPriceOfOffers(keepOffers, args.query),
-          negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
-          status: existing.status === "dismissed" ? "report" : existing.status,
-        }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
-        const rows = await db.select().from(schema.dealRequests).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
-        const row = rows[0];
-        if (!row) throw new Error("Deal search could not be saved.");
-        if (offers.length > 0) await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
-        ctx.invalidateQueries();
-        return { deal: toDeal(row) };
-      }
-      if (offers.length === 0) {
-        // Never save a fresh empty report: return a transient report so
-        // the UI can show what was checked + retry / track actions
-        // without polluting the saved list with duplicates.
-        ctx.invalidateQueries();
-        return {
-          deal: {
-            id: -1,
-            query: args.query,
-            inputUrl: args.inputUrl ?? null,
-            budgetCents: args.budgetCents ?? null,
-            status: "report",
-            offers: [],
-            verdict,
-            negotiationDraft: null,
-            bestPriceCents: null,
-            createdAt: new Date().toISOString(),
-          },
-        };
-      }
-      const inserted = await db
-        .insert(schema.dealRequests).values({ userId: scope.writeId,
-          query: args.query,
-          inputUrl: args.inputUrl ?? null,
-          budgetCents: args.budgetCents ?? null,
-          status: "report",
-          offersJson: JSON.stringify(offers),
-          verdict,
-          negotiationDraft,
-          bestPriceCents: bestPriceOfOffers(offers, args.query),
-        })
-        .returning();
-      const row = inserted[0];
-      if (!row) throw new Error("Deal search could not be saved.");
-      await autoPrepareNegotiationPacks(ctx, row.id, args.query, offers, args.budgetCents ?? null, scope.writeId, scope.profileKey);
-      ctx.invalidateQueries();
-      return { deal: toDeal(row) };
+      return executeDealSearch(ctx, (args as { sessionToken?: string }).sessionToken, args);
     },
   }),
 
@@ -9344,6 +9732,337 @@ export const Actions = {
       await db.update(schema.dealRequests).set({ status: "bought" }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       return { ownedId: ins[0]!.id, retailer: o.retailer, totalCents: pick.totalCents, protectionUntil };
+    },
+  }),
+
+  // ---------------------------------------------------------- One-prompt agent
+  // The free agent rails: one prompt runs the whole pipeline
+  // (understand → search web + Shop catalog → compare → negotiation
+  // draft → buy prepared), the user approves ONCE, and
+  // prepareAgentCheckout opens the deepest free checkout that
+  // exists for the picked offer — a real Shop MCP checkout, the
+  // store's own UCP checkout, or a browser-agent handoff package.
+  // Payment itself is always the user's, on the store's page.
+  getAgentStatus: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Reports the live status of Owlget's free agent rails: whether Shopify's free Shop MCP answers right now, and whether the user's free Gemini/Groq brains are connected (booleans only, never keys).",
+    request: z.object({ sessionToken: optSessionToken }),
+    response: z.object({
+      shopMcpLive: z.boolean(),
+      geminiConnected: z.boolean(),
+      groqConnected: z.boolean(),
+    }),
+    async handler(ctx) {
+      // The Shop MCP probe is a real (tiny) catalog call, cached
+      // for 10 minutes so opening the panel never hammers it.
+      let live = false;
+      const cached = shopProbeCache;
+      if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+        live = cached.live;
+      } else {
+        const doc = await mcpToolCall(SHOP_MCP_ENDPOINT, "search_catalog", {
+          catalog: { query: "headphones", context: { address_country: "DE", currency: "EUR" }, pagination: { limit: 1 } },
+        }, 12000);
+        live = doc != null;
+        shopProbeCache = { at: Date.now(), live };
+      }
+      const gemini = (await getAiKey(ctx, "gemini")) != null;
+      const groq = (await getAiKey(ctx, "groq")) != null;
+      return { shopMcpLive: live, geminiConnected: gemini, groqConnected: groq };
+    },
+  }),
+
+  checkUcpSupport: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Checks whether a store publishes a Universal Commerce Protocol (UCP) profile at /.well-known/ucp — the open standard that lets agents check out — and returns its version, capabilities, payment handlers and agent endpoint when it does.",
+    request: z.object({ sessionToken: optSessionToken, url: z.string().trim().min(4).max(1000) }),
+    response: z.object({
+      host: z.string(),
+      supported: z.boolean(),
+      version: z.string().nullable(),
+      capabilities: z.array(z.string()),
+      paymentHandlers: z.array(z.string()),
+      mcpEndpoint: z.string().nullable(),
+    }),
+    async handler(_ctx, args) {
+      let host = "";
+      try {
+        host = new URL(args.url.includes("://") ? args.url : `https://${args.url}`).hostname;
+      } catch {
+        throw new Error("That doesn't look like a store address — paste the store's homepage or a product link.");
+      }
+      if (!host.includes(".")) throw new Error("That doesn't look like a store address — paste the store's homepage or a product link.");
+      const p = await discoverUcp(host);
+      return { host: p.host, supported: p.supported, version: p.version, capabilities: p.capabilities, paymentHandlers: p.paymentHandlers, mcpEndpoint: p.mcpEndpoint };
+    },
+  }),
+
+  runOnePromptAgent: defineAction({
+    privileged: [privileged.readEnv],
+    description: "The one-prompt agent: takes a single plain-language buying request and runs the full pipeline — understand the request, live-search the web AND Shopify's free Shop catalog, compare every offer, draft a negotiation for the best one, and prepare the single buy (cheapest eligible offer + its checkout route: Shop checkout, UCP store, or browser-agent handoff). Nothing is bought: the user approves once afterwards via prepareAgentCheckout.",
+    request: z.object({ sessionToken: optSessionToken,
+      prompt: z.string().trim().min(3).max(600),
+      language: z.string().trim().max(10).optional(),
+    }),
+    response: z.object({
+      parsed: z.object({ product: z.string(), budgetCents: z.number().nullable(), quantity: z.number() }),
+      deal: dealRow,
+      steps: z.array(z.object({ key: z.string(), state: z.enum(["done", "skipped"]), detail: z.string() })),
+      quote: z.object({
+        eligible: z.boolean(),
+        productTitle: z.string(),
+        retailer: z.string().nullable(),
+        priceCents: z.number().nullable(),
+        deliveryCents: z.number().nullable(),
+        totalCents: z.number().nullable(),
+        deliveryAtCheckout: z.boolean(),
+        checkoutUrl: z.string().nullable(),
+        offerUrl: z.string().nullable(),
+        isRisky: z.boolean(),
+      }),
+      route: z.object({
+        kind: z.enum(["shop_mcp", "ucp", "browser_agent", "none"]),
+        detail: z.string(),
+        ucpVersion: z.string().nullable(),
+        paymentHandlers: z.array(z.string()),
+      }),
+      limits: z.array(z.string()),
+    }),
+    async handler(ctx, args) {
+      rateLimit("onePromptAgent", 6, 60_000);
+      const lang = args.language ? normLang(args.language) : (await profileLocale(ctx)).lang;
+      // ---- Understand: connected brain (Gemini → Groq) first,
+      // built-in inference next, deterministic extraction last —
+      // the same chain the chat uses, so the agent works with or
+      // without the user's free keys.
+      const parseSchema = z.object({
+        product: z.string().nullable(),
+        budgetEur: z.number().nullable(),
+        quantity: z.number().int().min(1).max(10).nullable(),
+      });
+      const parsePrompt = `Extract the shopping intent from this buying request. Return the product EXACTLY as specified — brand + full model + product type (e.g. "Sony WH-1000XM5 headphones") — never shortened to a generic category. budgetEur is the max budget in euros when one is stated (e.g. "under €250" -> 250), else null. quantity is how many they want (default 1). Request: "${args.prompt}"`;
+      let parsed: z.infer<typeof parseSchema> | null = null;
+      try {
+        const fromProvider = await providerJson(ctx, `${parsePrompt}\n\nRespond with JSON only, in exactly this shape: {"product":"..." or null,"budgetEur":123 or null,"quantity":1 or null}`);
+        const checked = parseSchema.safeParse(fromProvider);
+        if (checked.success) parsed = checked.data;
+      } catch { parsed = null; }
+      if (!parsed) {
+        try {
+          parsed = await ctx.inference.complete(parsePrompt, { schema: parseSchema, timeout_secs: 30 });
+        } catch { parsed = null; }
+      }
+      let product = parsed?.product?.trim() ? parsed.product.trim() : (productFromMessage(args.prompt) ?? cleanDealTitle(args.prompt));
+      let budgetCents = parsed?.budgetEur != null && parsed.budgetEur > 0 ? Math.round(parsed.budgetEur * 100) : extractBudgetCents(args.prompt);
+      const quantity = parsed?.quantity ?? 1;
+      if (!product || product.length < 2 || isGenericProductAsk(args.prompt, product)) {
+        throw new Error("Tell me what to buy — name the product (brand + model works best), e.g. “Buy me Sony WH-1000XM5 headphones under €250”.");
+      }
+      if (budgetCents != null && (budgetCents <= 0 || budgetCents > 100_000_000)) budgetCents = null;
+      // ---- Search + compare + draft + save: the identical
+      // pipeline Find deals runs (web evidence + Shop catalog
+      // merged inside searchOffers).
+      const { deal } = await executeDealSearch(ctx, (args as { sessionToken?: string }).sessionToken, {
+        query: product,
+        ...(budgetCents != null ? { budgetCents } : {}),
+        language: LANG_LOCALE[lang],
+        forceFresh: true,
+      });
+      const webCount = deal.offers.filter((o) => !o.shopVariantId).length;
+      const shopCount = deal.offers.length - webCount;
+      // ---- Buy preparation: the server's one pick + its route.
+      let quote: { eligible: boolean; productTitle: string; retailer: string | null; priceCents: number | null; deliveryCents: number | null; totalCents: number | null; deliveryAtCheckout: boolean; checkoutUrl: string | null; offerUrl: string | null; isRisky: boolean } = {
+        eligible: false, productTitle: cleanDealTitle(deal.query), retailer: null, priceCents: null,
+        deliveryCents: null, totalCents: null, deliveryAtCheckout: false, checkoutUrl: null, offerUrl: null, isRisky: false,
+      };
+      let route: { kind: "shop_mcp" | "ucp" | "browser_agent" | "none"; detail: string; ucpVersion: string | null; paymentHandlers: string[] } = { kind: "none", detail: "No buyable offer was found, so there is nothing to approve yet — track it on the wishlist and Owlget keeps watching.", ucpVersion: null, paymentHandlers: [] };
+      if (deal.id > 0 && deal.offers.length > 0) {
+        try {
+          const { offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, deal.id);
+          const pick = pickBuyOffer(offers, deal.query);
+          if (pick) {
+            const o = pick.offer;
+            const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
+            quote = {
+              eligible: true,
+              productTitle: title,
+              retailer: o.retailer,
+              priceCents: o.priceCents,
+              deliveryCents: o.deliveryCents,
+              totalCents: pick.totalCents,
+              deliveryAtCheckout: pick.deliveryAtCheckout,
+              checkoutUrl: checkoutDeepLink(o),
+              offerUrl: o.url ?? null,
+              isRisky: o.isRisky ?? false,
+            };
+            if (o.shopVariantId && o.shopDomain) {
+              route = { kind: "shop_mcp", detail: `${o.retailer} sells through Shopify — approving creates a real checkout for this exact item through Shopify's free Shop connection. You pay on the store's own checkout page (Shop Pay, card or wallet); Shop Pay sign-in happens on that page, in your own Shop account — Owlget never signs in as you.`, ucpVersion: "2026-08-25", paymentHandlers: [] };
+            } else if (o.url) {
+              let host = "";
+              try { host = new URL(o.url).hostname; } catch { host = ""; }
+              const profile = host ? await discoverUcp(host) : null;
+              if (profile?.supported) {
+                route = { kind: "ucp", detail: `${o.retailer} publishes a UCP agent profile (version ${profile.version ?? "unknown"}) — approving tries the store's own agent checkout first, with the product page as the fallback. You pay on the store's page.`, ucpVersion: profile.version, paymentHandlers: profile.paymentHandlers };
+              } else {
+                route = { kind: "browser_agent", detail: `${o.retailer} has no agent checkout — approving prepares a free browser-agent package (Stagehand / browser-use, your own free AI key) that fills the basket and stops at sign-in, CAPTCHA and payment, plus the product page to finish by hand.`, ucpVersion: null, paymentHandlers: [] };
+              }
+            }
+          }
+        } catch { /* quote stays ineligible — the report itself still shows */ }
+      }
+      const steps = [
+        { key: "understand", state: "done" as const, detail: budgetCents != null ? `${product} · budget ${fmtEur(budgetCents, lang)}` : product },
+        { key: "search_web", state: webCount > 0 ? ("done" as const) : ("skipped" as const), detail: webCount > 0 ? `${webCount} offer${webCount === 1 ? "" : "s"} from retailer pages` : "No priced retailer offers this time" },
+        { key: "search_shop", state: shopCount > 0 ? ("done" as const) : ("skipped" as const), detail: shopCount > 0 ? `${shopCount} offer${shopCount === 1 ? "" : "s"} from Shopify stores (free Shop catalog)` : "No matching Shopify-store offers" },
+        { key: "compare", state: deal.offers.length > 0 ? ("done" as const) : ("skipped" as const), detail: deal.offers.length > 0 ? `${deal.offers.length} offers compared by true total (price + delivery)` : "Nothing to compare yet" },
+        { key: "negotiate", state: deal.negotiationDraft ? ("done" as const) : ("skipped" as const), detail: deal.negotiationDraft ? "Negotiation draft written for the best offer — editable, never sent without you" : "No draft (no priced offer to negotiate on)" },
+        { key: "prepare", state: quote.eligible ? ("done" as const) : ("skipped" as const), detail: quote.eligible ? `Buy prepared: ${quote.productTitle} at ${quote.retailer ?? ""}` : "No buyable offer to prepare" },
+      ];
+      return {
+        parsed: { product, budgetCents, quantity },
+        deal,
+        steps,
+        quote,
+        route,
+        limits: [
+          "Owlget never takes payment itself — you always confirm and pay on the store's own checkout page.",
+          "One-tap Shop Pay needs your own Shop sign-in inside the checkout; Owlget cannot sign in as you.",
+          "Stores without an agent checkout get the browser-agent package: it stops at sign-in, CAPTCHA and payment — you confirm only those.",
+          "Totals are the stores' live figures at search time; the checkout shows the store's final total before you pay.",
+        ],
+      };
+    },
+  }),
+
+  prepareAgentCheckout: defineAction({
+    privileged: [privileged.readEnv],
+    description: "The one approval of the one-prompt agent: re-picks the verified offer server-side, marks the deal Pending payment, and prepares the deepest FREE checkout that exists for it — a real checkout via Shopify's Shop MCP (or the store's own UCP endpoint), a UCP-profile handoff, or a Stagehand/browser-use handoff package for the user's own machine. Charges NOTHING and files NOTHING: confirmDealBought files the purchase only after the user confirms they paid on the store's page.",
+    request: z.object({ sessionToken: optSessionToken, dealId: z.number().int().positive(), offerUrl: z.string().max(2000).optional() }),
+    response: z.object({
+      route: z.enum(["shop_mcp", "ucp", "browser_agent"]),
+      retailer: z.string(),
+      productTitle: z.string(),
+      totalCents: z.number(),
+      deliveryAtCheckout: z.boolean(),
+      checkoutUrl: z.string(),
+      checkoutTotalCents: z.number().nullable(),
+      checkoutCurrency: z.string().nullable(),
+      status: z.literal("pending_payment"),
+      note: z.string(),
+      ucp: z.object({
+        supported: z.boolean(),
+        version: z.string().nullable(),
+        capabilities: z.array(z.string()),
+        paymentHandlers: z.array(z.string()),
+        mcpEndpoint: z.string().nullable(),
+      }).nullable(),
+      handoff: z.object({
+        startUrl: z.string(),
+        task: z.string(),
+        stopRules: z.array(z.string()),
+        stagehandTs: z.string(),
+        browserUsePy: z.string(),
+      }).nullable(),
+    }),
+    async handler(ctx, args) {
+      const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
+      if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
+      const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
+      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
+      const o = pick.offer;
+      const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
+      const prof = await profileLocale(ctx);
+      // 1) A real agent checkout: the pick's own catalog variant,
+      // or the same product page resolved through the catalog.
+      let variantId = o.shopVariantId ?? null;
+      let shopDomain = o.shopDomain ?? null;
+      if (!variantId && o.url) {
+        const hits = await shopLookupHits(o.url, prof.country);
+        const hit = hits.find((h) => h.available) ?? hits[0];
+        if (hit) {
+          variantId = hit.variantId;
+          shopDomain = hit.shopDomain;
+        }
+      }
+      let checkout: ShopCheckout | null = null;
+      let viaStoreUcp = false;
+      if (variantId && shopDomain) {
+        checkout = await shopCreateCheckout(SHOP_MCP_ENDPOINT, shopDomain, variantId);
+      }
+      // 2) The store's own UCP endpoint, when it publishes one.
+      let profile: UcpProfile | null = null;
+      if (!checkout && o.url) {
+        let host = "";
+        try { host = new URL(o.url).hostname; } catch { host = ""; }
+        if (host) {
+          profile = await discoverUcp(host);
+          if (profile.supported && profile.mcpEndpoint) {
+            checkout = await ucpStoreCheckout(profile, title);
+            viaStoreUcp = checkout != null;
+          }
+        }
+      }
+      // The approval lands exactly like buyDealForMe: Pending
+      // payment, nothing filed, nothing charged.
+      const db = ctx.db<typeof schema>();
+      await db.update(schema.dealRequests).set({ status: "approved" }).where(eq(schema.dealRequests.id, deal.id));
+      ctx.invalidateQueries();
+      const ucpOut = profile
+        ? { supported: profile.supported, version: profile.version, capabilities: profile.capabilities, paymentHandlers: profile.paymentHandlers, mcpEndpoint: profile.mcpEndpoint }
+        : checkout
+          ? { supported: true, version: checkout.ucpVersion, capabilities: ["dev.ucp.shopping.checkout"], paymentHandlers: checkout.paymentHandlers, mcpEndpoint: null }
+          : null;
+      if (checkout) {
+        return {
+          route: "shop_mcp" as const,
+          retailer: o.retailer,
+          productTitle: title,
+          totalCents: pick.totalCents,
+          deliveryAtCheckout: pick.deliveryAtCheckout,
+          checkoutUrl: checkout.continueUrl,
+          checkoutTotalCents: checkout.totalCents,
+          checkoutCurrency: checkout.currency,
+          status: "pending_payment" as const,
+          note: viaStoreUcp
+            ? "Checkout created on the store's own UCP agent endpoint — the open protocol this store publishes. You pay on the store's checkout page it opens; Owlget never sees your card details."
+            : "Checkout created through Shopify's free Shop connection (mcp.shop.com) — no key, no cost. You pay on the store's own checkout page it opens (Shop Pay, card or wallet as the store offers — Shop Pay sign-in happens on that page, in your own Shop account; Owlget cannot sign in as you and never sees your card details).",
+          ucp: ucpOut,
+          handoff: null,
+        };
+      }
+      if (profile?.supported) {
+        return {
+          route: "ucp" as const,
+          retailer: o.retailer,
+          productTitle: title,
+          totalCents: pick.totalCents,
+          deliveryAtCheckout: pick.deliveryAtCheckout,
+          checkoutUrl: checkoutDeepLink(o),
+          checkoutTotalCents: null,
+          checkoutCurrency: null,
+          status: "pending_payment" as const,
+          note: `${o.retailer} publishes a UCP agent profile, but Owlget couldn't open an agent checkout for this exact item automatically — so the handoff is the exact product page. You pay on the store's page; nothing is charged here.`,
+          ucp: ucpOut,
+          handoff: null,
+        };
+      }
+      // 3) No agent checkout exists for this store: the free
+      // browser-agent package for the user's own machine, plus the
+      // exact product page as the manual path.
+      return {
+        route: "browser_agent" as const,
+        retailer: o.retailer,
+        productTitle: title,
+        totalCents: pick.totalCents,
+        deliveryAtCheckout: pick.deliveryAtCheckout,
+        checkoutUrl: checkoutDeepLink(o),
+        checkoutTotalCents: null,
+        checkoutCurrency: null,
+        status: "pending_payment" as const,
+        note: `${o.retailer} offers no agent checkout, so Owlget prepared the free browser-agent package below: run it on your computer (Stagehand or browser-use + your own free Gemini/Groq key) and it fills the basket and stops at sign-in, CAPTCHA and payment — you confirm only those. Or simply open the product page and check out as usual.`,
+        ucp: ucpOut,
+        handoff: browserAgentHandoff(o, pick.totalCents, pick.deliveryAtCheckout),
+      };
     },
   }),
 
