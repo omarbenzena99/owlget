@@ -21,6 +21,7 @@ export const dealRequests = sqliteTable("deal_requests", {
   verdict: text("verdict").notNull().default(""),
   negotiationDraft: text("negotiation_draft"),
   bestPriceCents: integer("best_price_cents"),
+  approvedOfferUrl: text("approved_offer_url"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
