@@ -5486,6 +5486,11 @@ function pickBuyOffer(offers: Offer[], query?: string, offerUrl?: string): BuyPi
   // An explicit user selection (offerUrl, from the alternatives
   // list) wins over the default when it names an eligible offer.
   const selected = offerUrl ? directPool.find((o) => o.url === offerUrl) : undefined;
+  // STRICT selection: an explicit/approved offerUrl that no longer
+  // matches an eligible offer must never silently fall back to the
+  // cheapest — that would open (or, in confirmDealBought, file) a
+  // purchase at a retailer/total the user never approved.
+  if (offerUrl && !selected) return null;
   // Rank by the honest total (price + delivery when delivery is
   // known, price alone when it is not); on a tie an offer with KNOWN
   // delivery wins, because its total is the complete one.
@@ -10600,7 +10605,7 @@ export const Actions = {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
       const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
-      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
+      if (!pick) throw new Error(args.offerUrl ? "That offer is no longer available to buy — refresh the deal and approve a current offer. Owlget will not switch you to a different seller." : BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const db = ctx.db<typeof schema>();
       // Status only — bestPriceCents is the search's best price and
       // must never be rewritten with the picked offer's total (the
@@ -10633,7 +10638,7 @@ export const Actions = {
       if (deal.status !== "approved") throw new Error("Approve the buy first — Owlget files your passport only after you confirm payment on the retailer's page.");
       if (deal.approvedOfferUrl && args.offerUrl && deal.approvedOfferUrl !== args.offerUrl) throw new Error("That is not the offer you approved — approve the buy again for this offer.");
       const pick = pickBuyOffer(offers, deal.query, deal.approvedOfferUrl ?? args.offerUrl);
-      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
+      if (!pick) throw new Error("The offer you approved is no longer available, so nothing was filed — approve a current offer first. Owlget will not file a different seller or total.");
       const o = pick.offer;
       const today = new Date();
       const dayStr = (d: Date) => d.toISOString().slice(0, 10);
@@ -10894,7 +10899,7 @@ export const Actions = {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
       if (deal.status === "bought") throw new Error("This deal is already bought and filed in your products.");
       const pick = pickBuyOffer(offers, deal.query, args.offerUrl);
-      if (!pick) throw new Error(BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
+      if (!pick) throw new Error(args.offerUrl ? "That offer is no longer available to buy — refresh the deal and approve a current offer. Owlget will not switch you to a different seller." : BUY_BLOCK_MESSAGES[buyBlockReason(offers, deal.query)]);
       const o = pick.offer;
       const title = o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query));
       const prof = await profileLocale(ctx);
