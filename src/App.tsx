@@ -1604,6 +1604,15 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
 // page states), true-cost and landed-cost ESTIMATES with editable
 // assumptions, scam flags from the report's own numbers, history +
 // viewing checklists, and price tracking through the wishlist.
+function carFuelLabel(fuel: string | null | undefined): string {
+  const f = (fuel ?? "").toLowerCase();
+  if (/benzin|petrol|gasoline/.test(f)) return t("car.fuel.petrol");
+  if (/diesel/.test(f)) return t("car.fuel.diesel");
+  if (/elektr|electric/.test(f)) return t("car.fuel.electric");
+  if (/hybrid/.test(f)) return t("car.fuel.hybrid");
+  if (/lpg|erdgas|cng/.test(f)) return t("car.fuel.lpg");
+  return fuel ?? t("car.notStated");
+}
 function isCarDeal(deal: Deal): boolean {
   return deal.offers.some((o) => o.carYear != null || o.carKm != null || o.carFuel != null || o.carAuction);
 }
@@ -1668,11 +1677,11 @@ function CarSearchForm() {
       <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("car.sub")}</p>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit}>
         <Field label={t("car.make")}>
-          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes" autoComplete="off" />
+          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes" autoComplete="off" placeholder="Volkswagen" />
           <datalist id="car-makes">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
         </Field>
         <Field label={t("car.model")}>
-          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
         </Field>
         <Field label={t("car.yearFrom")}>
           <input aria-label={t("car.yearFrom")} className={inputCls} inputMode="numeric" placeholder="2018" value={yearFrom} onChange={(e) => setYearFrom(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
@@ -1887,7 +1896,7 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
   const specs: string[] = [
     offer.carYear != null ? String(offer.carYear) : t("car.notStated"),
     offer.carKm != null ? t("car.km", { n: offer.carKm.toLocaleString(localeOf(getLang())) }) : t("car.notStated"),
-    offer.carFuel ?? t("car.notStated"),
+    carFuelLabel(offer.carFuel),
     offer.carGearbox ?? t("car.notStated"),
   ];
   return (
@@ -5361,7 +5370,7 @@ function StoreBadges({ onClick, heightCls }: { onClick: () => void; heightCls: s
 // side buttons, Dynamic Island with camera, and a true status bar.
 function StatusBarIcons() {
   return (
-    <span className="flex items-center gap-[1.8cqw] text-black" aria-hidden>
+    <span className="flex items-center gap-[1.8cqw] text-[var(--text)]" aria-hidden>
       <svg viewBox="0 0 17 11" fill="currentColor" className="h-[3.8cqw] w-auto"><rect x="0" y="7" width="3" height="4" rx="1" /><rect x="4.7" y="5" width="3" height="6" rx="1" /><rect x="9.3" y="2.5" width="3" height="8.5" rx="1" /><rect x="14" y="0" width="3" height="11" rx="1" /></svg>
       <svg viewBox="0 0 15 11" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-[3.8cqw] w-auto"><path d="M1.6 3.6a10.5 10.5 0 0 1 11.8 0" /><path d="M4.2 6.4a6.6 6.6 0 0 1 6.6 0" /><circle cx="7.5" cy="9.1" r="1.15" fill="currentColor" stroke="none" /></svg>
       <svg viewBox="0 0 27 12" fill="none" className="h-[4.2cqw] w-auto"><rect x="0.7" y="0.7" width="21" height="10.6" rx="3.2" stroke="currentColor" opacity="0.4" /><rect x="2.3" y="2.3" width="14.5" height="7.4" rx="1.9" fill="currentColor" /><path d="M24.6 4v4a2.3 2.3 0 0 0 0-4Z" fill="currentColor" opacity="0.55" /></svg>
@@ -5480,6 +5489,17 @@ function PhoneMockup() {
 
               </div>
               <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
+            </div>
+            <div className="mt-[4cqw] grid gap-[2.6cqw]">
+              {[
+                { icon: <Truck className="h-[4.6cqw] w-[4.6cqw]" aria-hidden />, bg: "bg-[#cdf463]", text: t("home.notifDelivery") },
+                { icon: <ShieldCheck className="h-[4.6cqw] w-[4.6cqw]" aria-hidden />, bg: "bg-[#e3d7ff]", text: t("home.notifWarranty") },
+              ].map((n) => (
+                <div key={n.text} className="flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.4cqw]">
+                  <span className={`flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full text-[#171321] ${n.bg}`}>{n.icon}</span>
+                  <span className="min-w-0 flex-1 text-[3.9cqw] font-bold leading-snug">{n.text}</span>
+                </div>
+              ))}
             </div>
             <div className="flex-1" />
             <div aria-hidden className="mt-[4cqw] border-t border-[var(--border)] pt-[2.8cqw]">
@@ -7468,7 +7488,9 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
             <span aria-hidden className={`absolute inset-0 rounded-full ${liveState === "thinking" ? "live-orb-spin" : ""}`} style={{ background: "conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.35) 40deg, transparent 90deg, rgba(205,244,99,0.30) 200deg, transparent 260deg)" }} />
             <span aria-hidden className={`absolute inset-[13%] rounded-full bg-[#150e18]/25 backdrop-blur-[2px] ${liveState === "speaking" ? "live-orb-speak" : ""}`} />
             <span className="absolute inset-0 flex items-center justify-center">
-              <OwlMark size={64} beak="#cdf463" />
+              <span className="flex h-[62%] w-[62%] items-center justify-center rounded-full bg-[#24102e]/85 shadow-[inset_0_0_0_1px_rgba(255,255,255,0.25)]">
+                <OwlMark size={64} beak="#cdf463" />
+              </span>
             </span>
           </button>
         </div>
@@ -10242,7 +10264,7 @@ function saveConsentChoice(optional: boolean) {
 function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: boolean) => void; onPrivacy: () => void; status?: string }) {
   useLang();
   return (
-    <div className="fixed inset-x-0 bottom-safe-offset-20 z-50 px-3 sm:px-6 lg:bottom-4" role="region" aria-label={t("consent.title")}>
+    <div className="fixed inset-x-0 bottom-safe-offset-24 z-50 px-3 sm:px-6 lg:bottom-4" role="region" aria-label={t("consent.title")}>
       {/* One slim bar, ~52px tall on every viewport: the body copy is
           a single truncated line (full text lives on the Privacy page),
           so the notice can never balloon into a card that swallows the
@@ -12132,8 +12154,10 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   const negGroups = (() => {
     type NegRow = NonNullable<typeof negs.data>["negotiations"][number];
     const map = new Map<string, { rep: NegRow; count: number }>();
-    for (const n of (negs.data?.negotiations ?? []).filter((x) => match(`${x.retailer} ${x.productName}`))) {
-      const k = `${normKey(n.retailer)}|${normKey(dealTitle(n.productName))}`;
+    for (const n of (negs.data?.negotiations ?? []).filter((x) => (MARKETPLACE_RE.test(x.retailer) || MARKETPLACE_RE.test(x.productUrl ?? "")) && match(`${x.retailer} ${x.productName}`))) {
+      const retailerCore = normKey(n.retailer).replace(/\.(de|com|co\.uk|fr|es|it|nl|pl|at|ch)$/, "");
+      const productCore = normKey(dealTitle(n.productName)).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(Boolean).slice(0, 5).join(" ");
+      const k = `${retailerCore}|${productCore}`;
       const g = map.get(k);
       if (g) g.count += 1;
       else map.set(k, { rep: n, count: 1 });
@@ -12881,11 +12905,11 @@ function SellCarSection() {
       </h3>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submitValue}>
         <Field label={t("car.make")}>
-          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes-sell" autoComplete="off" />
+          <input aria-label={t("car.make")} {...FIELDS.runCarSearch.make} className={inputCls} value={make} onChange={(e) => setMake(e.target.value)} list="car-makes-sell" autoComplete="off" placeholder="Volkswagen" />
           <datalist id="car-makes-sell">{CAR_MAKES.map((m) => <option key={m} value={m} />)}</datalist>
         </Field>
         <Field label={t("car.model")}>
-          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+          <input aria-label={t("car.model")} {...FIELDS.runCarSearch.model} className={inputCls} placeholder="Golf" value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
         </Field>
         <Field label={t("car.sell.year")}>
           <input aria-label={t("car.sell.year")} className={inputCls} inputMode="numeric" placeholder="2019" value={year} onChange={(e) => setYear(e.target.value.replace(/[^\d]/g, "").slice(0, 4))} />
@@ -13068,7 +13092,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
               <select aria-label={t("sell.fromLibrary")} className={inputCls} value={ownedPick} onChange={(e) => {
                 setOwnedPick(e.target.value);
                 const item = (owned.data?.items ?? []).find((i) => i.id === Number(e.target.value));
-                if (item) { setTitle(item.name); if (!price) setPrice(dispMajor(item.pricePaidCents)); }
+                if (item) { setTitle(item.name); if (!price) setPrice(dispMajor(Math.round(item.pricePaidCents * 0.55))); }
               }}>
                 <option value="">{t("sell.manualItem")}</option>
                 {(owned.data?.items ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
@@ -13733,10 +13757,10 @@ export function App() {
   function changeCountry(code: string) {
     const c = countryOf(code);
     if (!c) { persistProfile({ ...profile, country: code }); return; }
-    // Country sets currency + suggests its language (the user can
-    // override both afterwards); deal search follows the country too.
-    persistProfile({ ...profile, country: code, currency: c.currency, language: localeOf(c.lang) });
-    setLang(c.lang);
+    // Country sets currency + deal-search market ONLY. It must never
+    // switch the UI language: picking Egypt/UAE/Saudi (or Germany)
+    // is not a language choice, and Arabic is not an Owlget language.
+    persistProfile({ ...profile, country: code, currency: c.currency });
   }
   function toggleTheme() {
     persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" });
@@ -14103,7 +14127,7 @@ export function App() {
             ]).map((b) => (
               <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
                 {b.id === "chat" ? <span className="-mt-5 flex h-12 w-12 items-center justify-center rounded-full bg-[#cdf463] text-black shadow-lg ring-4 ring-[var(--surface)]">{b.icon}</span> : b.icon}
-                <span>{b.label}</span>
+                <span className="max-w-full truncate px-0.5">{b.label}</span>
               </button>
             ))}
           </div>
