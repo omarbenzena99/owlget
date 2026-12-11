@@ -5829,7 +5829,10 @@ async function searchCars(
   const keyedBudgetLeft = usage.searches < AI_LIMITS.searches && usage.daySearches < AI_DAILY_CAPS.searches;
   const callKey = keyedBudgetLeft ? tavilyKey : null;
 
-  const queryBits = [spec.make, spec.model, spec.yearFrom ? `ab ${spec.yearFrom}` : "", spec.fuel ?? "", spec.gearbox ?? "", spec.location ?? ""].filter(Boolean).join(" ");
+  const deMarket = ["DE", "AT", "CH"].includes(spec.market);
+  const fuelQ = deMarket ? ({ Petrol: "Benzin", Electric: "Elektro", LPG: "LPG" } as Record<string, string>)[spec.fuel ?? ""] ?? spec.fuel ?? "" : spec.fuel ?? "";
+  const gearQ = deMarket ? ({ Manual: "Schaltgetriebe", Automatic: "Automatik" } as Record<string, string>)[spec.gearbox ?? ""] ?? spec.gearbox ?? "" : spec.gearbox ?? "";
+  const queryBits = [spec.make, spec.model, spec.yearFrom ? `ab ${spec.yearFrom}` : "", fuelQ, gearQ, spec.location ?? ""].filter(Boolean).join(" ");
   const byUrl = new Map<string, EvidenceItem>();
   const add = (items: EvidenceItem[]) => {
     for (const it of items) {
@@ -7744,13 +7747,16 @@ export const Actions = {
       if (!item) throw new Error("That product is no longer in your library.");
       const { lang } = await profileLocale(ctx);
       const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang);
-      const newBest = offers[0]?.totalCents ?? null;
+      const eligibleNew = offers.filter((o) => o.stock !== "out" && o.condition !== "refurbished" && (o.totalCents || o.priceCents) > 0);
+      const newBest = eligibleNew.length > 0 ? Math.min(...eligibleNew.map((o) => o.totalCents || o.priceCents)) : null;
       const basisCents = newBest ?? item.pricePaidCents;
       const ageMonths = Math.max(0, Math.round((Date.now() - new Date(`${item.purchaseDate}T00:00:00`).getTime()) / (30.44 * 24 * 3600 * 1000)));
       const ageFactor = Math.max(0.35, 1 - ageMonths * 0.012);
       const cond = args.condition === "like_new" ? { lo: 0.55, hi: 0.68 } : args.condition === "good" ? { lo: 0.42, hi: 0.55 } : { lo: 0.28, hi: 0.4 };
-      const lowCents = Math.round(basisCents * cond.lo * ageFactor);
-      const highCents = Math.round(basisCents * cond.hi * ageFactor);
+      // A used asking range must never reach the best NEW price.
+      const capCents = newBest != null ? Math.floor(newBest * 0.85) : Number.MAX_SAFE_INTEGER;
+      const highCents = Math.min(Math.round(basisCents * cond.hi * ageFactor), capCents);
+      const lowCents = Math.min(Math.round(basisCents * cond.lo * ageFactor), Math.floor(highCents * 0.85));
       const condLabel = args.condition === "like_new" ? "like new" : args.condition;
       const title = `${exactProductName(item.name)} — ${condLabel}`;
       const fallbackDesc = [
