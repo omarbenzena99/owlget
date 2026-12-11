@@ -6891,7 +6891,8 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
   });
   const q = quoteQ.data;
   const phase: "quote" | "pending" | "done" = localPhase ?? (q?.status === "bought" ? "done" : q?.status === "approved" ? "pending" : "quote");
-  const photo = q?.imageUrl ? { img: q.imageUrl, altKey: "prod.earbudsAlt" } : q ? deckPhoto(q.productTitle) : null;
+  // Real offer photo: decorative beside exact title, never guessed category alt.
+  const photo = q?.imageUrl ? { img: q.imageUrl, altKey: "" } : q ? deckPhoto(q.productTitle) : null;
 
   const onApprove = () => {
     setErr(null);
@@ -6957,7 +6958,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
 
       <div className="mt-3 flex items-center gap-3">
         {photo ? (
-          <img src={photo.img} alt={t(photo.altKey)} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+          <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
         ) : (
           <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
         )}
@@ -7305,6 +7306,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   useEffect(() => {
     let cancelled = false;
     let lastPaint = 0;
+    let ctxAudio: AudioContext | null = null;
     (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -7319,7 +7321,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
         }
         const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!AC) return;
-        const ctxAudio = new AC();
+        ctxAudio = new AC();
         const analyser = ctxAudio.createAnalyser();
         analyser.fftSize = 512;
         ctxAudio.createMediaStreamSource(stream).connect(analyser);
@@ -7363,6 +7365,11 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
       cancelAnimationFrame(rafRef.current);
       streamRef.current?.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
+      // Close the analyser context: Retry mic re-runs this effect, and
+      // browsers cap live AudioContexts — leaking one per retry/open
+      // eventually breaks the orb level meter (and voice unlock).
+      if (ctxAudio && ctxAudio.state !== "closed") void ctxAudio.close().catch(() => { /* already closed */ });
+      ctxAudio = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [micAttempt]);
@@ -7443,7 +7450,8 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
     const allowRefurb = clientWantsRefurbished(deal.query);
     return deal.offers.find((o) => o.urlKind === "product" && (o.title?.trim().length ?? 0) > 0 && !!o.imageUrl && clientHeadlineEligible(o, allowRefurb)) ?? null;
   })();
-  const photo = leadOffer?.imageUrl ? { img: leadOffer.imageUrl, altKey: "prod.earbudsAlt" } : leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
+  // Real offer photo: decorative beside exact title, never guessed category alt.
+  const photo = leadOffer?.imageUrl ? { img: leadOffer.imageUrl, altKey: "" } : leadOffer ? deckPhoto(leadOffer.title ?? deal!.query) ?? deckPhoto(deal!.query) : null;
   const stageSteps = steps;
 
   return (
@@ -7551,7 +7559,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           <button type="button" onClick={onOpenDeal} aria-label={t("live.openDeal")} className="msg-in mt-5 w-full max-w-md rounded-[24px] bg-[var(--surface-2)] p-3.5 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]">
             <span className="flex items-center gap-3">
               {photo ? (
-                <img src={photo.img} alt={t(photo.altKey)} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
               ) : (
                 <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
               )}
