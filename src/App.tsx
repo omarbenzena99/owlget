@@ -527,7 +527,7 @@ function CategorySelect({
 }
 
 // ---------------------------------------------------------------- Deal Agent
-function AskOwlget({ onDone }: { onDone: () => void }) {
+function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
   useLang();
   const queryClient = useQueryClient();
   const [lastDeal, setLastDeal] = useState<Deal | null>(null);
@@ -563,7 +563,7 @@ function AskOwlget({ onDone }: { onDone: () => void }) {
       setUrl("");
       setBudget("");
       queryClient.invalidateQueries();
-      onDone();
+      onDone(res.deal);
     },
     onError: (e) => setError(e instanceof Error ? e.message : t("deals.ask.errSearch")),
   });
@@ -1619,7 +1619,7 @@ function isCarDeal(deal: Deal): boolean {
 const CAR_MAKES = ["Volkswagen", "BMW", "Mercedes-Benz", "Audi", "Opel", "Ford", "Toyota", "Honda", "Nissan", "Renault", "Peugeot", "Citroën", "Fiat", "Skoda", "Seat", "Cupra", "Hyundai", "Kia", "Mazda", "Volvo", "Tesla", "Porsche", "Ferrari", "Lamborghini", "Land Rover", "Jaguar", "Mini", "Smart", "Dacia", "Suzuki", "Mitsubishi", "Subaru", "Lexus", "Alfa Romeo", "Jeep", "Chevrolet", "Dodge", "Cadillac", "Polestar", "MG", "BYD"];
 const CAR_MARKET_CODES = ["DE", "AT", "CH", "GB", "US", "FR", "IT", "ES", "NL", "PL", "AE", "IN", "AU"];
 
-function CarSearchForm() {
+function CarSearchForm({ onResult }: { onResult: (deal: Deal) => void }) {
   useLang();
   const queryClient = useQueryClient();
   const profQ = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
@@ -1658,6 +1658,7 @@ function CarSearchForm() {
       }),
     onSuccess: (r) => {
       setResult(r.deal);
+      onResult(r.deal);
       queryClient.invalidateQueries({ queryKey: ["deals"] });
     },
     onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
@@ -2373,6 +2374,7 @@ function OnePromptAgent() {
 
 function DealsView() {
   useLang();
+  const queryClient = useQueryClient();
   const deals = useQuery({
     queryKey: ["deals"],
     queryFn: () => api.listDealRequests({ limit: 30 }),
@@ -2382,10 +2384,39 @@ function DealsView() {
   const [mode, setMode] = useState<"products" | "cars">(() => {
     try { return window.localStorage.getItem("owlget-deals-mode") === "cars" ? "cars" : "products"; } catch { return "products"; }
   });
+  // Saved reports are HISTORY, not the default view (Omar,
+  // 2026-12-11): Find deals opens clean on the search forms, only
+  // the just-run search shows, and past reports stay preserved
+  // behind the History toggle until explicitly cleared.
+  const [showHistory, setShowHistory] = useState(false);
+  const [freshId, setFreshId] = useState<number | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const pickMode = (m: "products" | "cars") => {
     setMode(m);
+    setShowHistory(false);
+    setFreshId(null);
+    setConfirmClear(false);
     try { window.localStorage.setItem("owlget-deals-mode", m); } catch { /* private mode */ }
   };
+  const onFresh = (d: Deal) => {
+    setFreshId(d.id > 0 ? d.id : null);
+    setShowHistory(false);
+    setConfirmClear(false);
+  };
+  const all = deals.data?.deals ?? [];
+  const history = all.filter((d) => (mode === "cars" ? isCarDeal(d) : !isCarDeal(d)));
+  const fresh = freshId != null ? all.find((d) => d.id === freshId) : undefined;
+  const clearHistory = useMutation({
+    mutationFn: async () => {
+      for (const d of history) await api.deleteDealRequest({ dealId: d.id });
+    },
+    onSuccess: () => {
+      setConfirmClear(false);
+      setShowHistory(false);
+      if (fresh && history.some((d) => d.id === fresh.id)) setFreshId(null);
+      queryClient.invalidateQueries({ queryKey: ["deals"] });
+    },
+  });
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
       <div className="flex w-fit rounded-full bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)]" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
@@ -2396,20 +2427,32 @@ function DealsView() {
           <Car className="h-4 w-4" aria-hidden /> {t("car.mode.cars")}
         </button>
       </div>
-      {mode === "cars" ? <CarSearchForm /> : <><OnePromptAgent /><AskOwlget onDone={() => {}} /></>}
-      {deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
-      {deals.error && (
+      {mode === "cars" ? <CarSearchForm onResult={onFresh} /> : <><OnePromptAgent /><AskOwlget onDone={onFresh} /></>}
+      {fresh && !showHistory && (
+        <>
+          <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("deal.latestResult")}</p>
+          <DealCard deal={fresh} />
+        </>
+      )}
+      {history.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" aria-expanded={showHistory} onClick={() => { setShowHistory((v) => !v); setConfirmClear(false); }} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[0_8px_24px_rgba(23,18,33,0.06)] transition-transform active:scale-95">
+            <RotateCcw className="h-4 w-4" aria-hidden /> {showHistory ? t("deal.historyHide") : t("deal.history", { n: String(history.length) })}
+            <ChevronDown className={`h-4 w-4 transition-transform ${showHistory ? "rotate-180" : ""}`} aria-hidden />
+          </button>
+          {showHistory && (
+            <button type="button" disabled={clearHistory.isPending} onClick={() => (confirmClear ? clearHistory.mutate() : setConfirmClear(true))} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--danger)] shadow-[0_8px_24px_rgba(23,18,33,0.06)] transition-transform active:scale-95">
+              <Trash2 className="h-4 w-4" aria-hidden /> {clearHistory.isPending ? t("deal.clearing") : confirmClear ? t("deal.clearConfirm") : t("deal.clearHistory")}
+            </button>
+          )}
+        </div>
+      )}
+      {showHistory && deals.isPending && <p className="text-sm text-[var(--dim)]">{t("deal.loading")}</p>}
+      {showHistory && deals.error && (
         <p className="text-sm text-[var(--danger)]">{t("deal.loadErr")}</p>
       )}
-      {deals.data && deals.data.deals.length === 0 && (
-        <EmptyState
-          icon={<Sparkles className="h-5 w-5" aria-hidden />}
-          title={t("deal.noneTitle")}
-          body={t("deal.noneBody")}
-        />
-      )}
-      {deals.data?.deals.map((d) => <DealCard key={d.id} deal={d} />)}
-      <NegotiationsSection />
+      {showHistory && history.map((d) => <DealCard key={d.id} deal={d} />)}
+      {showHistory && <NegotiationsSection />}
     </div>
   );
 }
@@ -5520,7 +5563,7 @@ function PhoneMockup() {
                 </span>
                 <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
                   <Wallet className="h-[5.6cqw] w-[5.6cqw]" />
-                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.money")}</span>
+                  <span className="text-[2.7cqw] font-semibold leading-none">{t("shop.tab.hub")}</span>
                 </span>
                 <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
                   <Package className="h-[5.6cqw] w-[5.6cqw]" />
@@ -10483,7 +10526,7 @@ function LaunchChecklist() {
     // never ticked by hand. The native-store row stays Open by
     // construction: no store app exists yet (the installable web app
     // is tracked on the public status page, not here).
-    { label: t("launch.live.payments"), done: cfg ? cfg.payments.stripeSecretSet && cfg.payments.stripePublishableSet && cfg.payments.stripePriceSet : null },
+    { label: t("launch.live.payments"), done: false /* Stripe keys alone enable no checkout — Premium is waitlist-only until a real Checkout/webhook flow exists */ },
     { label: t("launch.live.alerts"), done: cfg ? (cfg.alerts.vapidPublicSet && cfg.alerts.vapidPrivateSet) || cfg.alerts.vapidSavedInApp : null },
     { label: t("launch.live.awin"), done: rapiQ.data ? rapiQ.data.awin.configured && rapiQ.data.awin.lastTestOk === true : null },
     { label: t("launch.live.app"), done: false },
@@ -13930,8 +13973,8 @@ export function App() {
       <header
         className="sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-text)] shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
       >
-        <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-1 px-4 py-3 min-[400px]:gap-1.5 sm:gap-3 sm:px-6 lg:px-10">
-          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1.5 text-[20px] leading-none min-[400px]:gap-2 min-[400px]:text-[22px] sm:text-[30px]">
+        <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-0.5 px-2.5 py-3 min-[400px]:gap-1.5 min-[400px]:px-4 sm:gap-3 sm:px-6 lg:px-10">
+          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1.5 text-[18px] leading-none min-[400px]:gap-2 min-[400px]:text-[22px] sm:text-[30px]">
             <OwlMark size={24} className="shrink-0 sm:hidden" />
             <OwlMark size={30} className="hidden shrink-0 sm:block" />
             <span>OWLGET<span className="text-[#ff7a59]">.</span></span>

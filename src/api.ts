@@ -2,7 +2,7 @@
 //
 // Every call POSTs `{ action, args }` to the real backend in
 // `api/actions.ts` (Vercel Functions + Postgres), which runs the same
-// 112 typed actions as the Muse app — live deal search, chat, voice,
+// 149 typed actions as the Muse app — live deal search, chat, voice,
 // receipt scanning, accounts with per-user isolation. There is no
 // local stub anymore: if the backend or its env keys are missing, the
 // server answers with a plain-language error and the UI shows it.
