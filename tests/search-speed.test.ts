@@ -7,6 +7,7 @@
 // Mocked providers each take 300ms; sequential would be >1.8s of
 // Tavily alone before LLM/link checks.
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -114,5 +115,29 @@ describe("search speed", () => {
     const before = tavilySearchCalls;
     await call("runDealSearch", { query: "Sony WH-1000XM5 headphones", language: "en", forceFresh: true });
     expect(tavilySearchCalls).toBeGreaterThan(before);
+  });
+
+  test("repeat on a cold instance (in-memory caches cleared) is instant from the saved report", async () => {
+    __clearSearchCachesForTests(); // new Vercel instance: no in-memory cache
+    const before = { tavilySearchCalls, tavilyExtractCalls, geminiCalls };
+    const t = Date.now();
+    const res = await call("runDealSearch", { query: "Sony WH-1000XM5 headphones", language: "en" });
+    const elapsed = Date.now() - t;
+    console.log(`cold repeat ${elapsed}ms offers=${res.deal.offers.length} id=${res.deal.id}`);
+    expect(elapsed).toBeLessThan(1000);
+    expect(tavilySearchCalls).toBe(before.tavilySearchCalls);
+    expect(tavilyExtractCalls).toBe(before.tavilyExtractCalls);
+    expect(geminiCalls).toBe(before.geminiCalls);
+    // Count integrity: verdict N == offers shown; one saved report, not duplicates.
+    const m = /Found (\d+) real offer/.exec(res.deal.verdict);
+    expect(Number(m?.[1])).toBe(res.deal.offers.length);
+    const list = await call("listDealRequests", { limit: 30 });
+    expect(list.deals.filter((d: any) => d.query === "Sony WH-1000XM5 headphones").length).toBe(1);
+  });
+
+  test("client only forceFresh on explicit retry, never by default", async () => {
+    const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
+    expect(app).not.toContain("forceFresh: vars.forceFresh ?? true");
+    expect(app.match(/forceFresh: true/g)?.length ?? 0).toBe(1); // Search-again retry only
   });
 });
