@@ -2270,6 +2270,8 @@ function OnePromptAgent() {
                         <li key={r} className="flex items-start gap-1.5 text-[13px] leading-snug"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> {r}</li>
                       ))}
                     </ul>
+                    <CopyBlock label="Worker job (save as job.json)" text={checkout.handoff.workerJob} copyKey="workerjob" copied={copied} onCopy={onCopy} />
+                    <CopyBlock label="Run the free worker" text={checkout.handoff.workerCommand} copyKey="workercmd" copied={copied} onCopy={onCopy} />
                     <CopyBlock label="Stagehand (TypeScript)" text={checkout.handoff.stagehandTs} copyKey="stagehand" copied={copied} onCopy={onCopy} />
                     <CopyBlock label="browser-use (Python)" text={checkout.handoff.browserUsePy} copyKey="browseruse" copied={copied} onCopy={onCopy} />
                   </div>
