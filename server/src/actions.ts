@@ -1506,6 +1506,7 @@ type Scope = {
   profileKey: string;
   budgetKey: string;
   householdKey: string;
+  referralKey: string;
 };
 
 async function firstUserId(ctx: Ctx): Promise<number | null> {
@@ -1545,6 +1546,7 @@ async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnony
     profileKey: own ? `u:${user.id}:profile_json` : "profile_json",
     budgetKey: own ? `u:${user.id}:monthly_budget_cents` : "monthly_budget_cents",
     householdKey: own ? `u:${user.id}:household_json` : "household_json",
+    referralKey: own ? `u:${user.id}:referral_code` : "referral_code",
   };
 }
 
@@ -3195,12 +3197,14 @@ async function ebayCreds(ctx: Ctx): Promise<EbayCreds | null> {
 // Application (client-credentials) token for the Buy APIs — the Browse
 // price search needs no user consent, just the developer app itself.
 // Cached in memory until shortly before expiry.
-let ebayAppTokenCache: { token: string; expiresAt: number } | null = null;
+// Cache is keyed by App ID: rotating/replacing the saved keyset must
+// never keep serving a token minted for the old (possibly revoked) app.
+let ebayAppTokenCache: { clientId: string; token: string; expiresAt: number } | null = null;
 type EbayTokenResult = { token: string } | { error: "no_creds" } | { error: "rejected"; status: number } | { error: "network" };
 async function ebayAppToken(ctx: Ctx, force = false): Promise<EbayTokenResult> {
   const creds = await ebayCreds(ctx);
   if (!creds) return { error: "no_creds" };
-  if (!force && ebayAppTokenCache && ebayAppTokenCache.expiresAt > Date.now() + 60_000) return { token: ebayAppTokenCache.token };
+  if (!force && ebayAppTokenCache && ebayAppTokenCache.clientId === creds.clientId && ebayAppTokenCache.expiresAt > Date.now() + 60_000) return { token: ebayAppTokenCache.token };
   const basic = Buffer.from(`${creds.clientId}:${creds.clientSecret}`).toString("base64");
   let lastStatus = 0;
   for (const scope of ["https://api.ebay.com/oauth/api_scope/buy.browse", "https://api.ebay.com/oauth/api_scope"]) {
@@ -3214,7 +3218,7 @@ async function ebayAppToken(ctx: Ctx, force = false): Promise<EbayTokenResult> {
       if (!res.ok) continue;
       const data = (await res.json()) as { access_token?: string; expires_in?: number };
       if (!data.access_token) continue;
-      ebayAppTokenCache = { token: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 7200) * 1000 };
+      ebayAppTokenCache = { clientId: creds.clientId, token: data.access_token, expiresAt: Date.now() + (data.expires_in ?? 7200) * 1000 };
       return { token: data.access_token };
     } catch {
       return { error: "network" };
@@ -3460,7 +3464,7 @@ async function amazonPaapiOffers(ctx: Ctx, product: string): Promise<ApiOffer[]>
 // price for the buyer), badged "Awin feed". Until the owner joins,
 // this whole section is inert and the card says exactly that — no
 // feed is ever faked.
-// Feed list:  https://productdata.awin.com/datafeed/list/apikey/{key}
+// Feed list:  https://ui.awin.com/productdata-darwin-download/publisher/{publisherId}/{key}/1/feedList
 // Feed file:  https://productdata.awin.com/datafeed/download/apikey/{key}/fid/{feedId}/columns/…/format/csv/delimiter/%2C/compression/gzip/
 // =====================================================================
 type AwinCreds = { publisherId: string; feedApiKey: string };
@@ -3515,7 +3519,10 @@ async function awinFeedList(ctx: Ctx, force = false): Promise<AwinListResult> {
   }
   let res: Response;
   try {
-    res = await fetch(`https://productdata.awin.com/datafeed/list/apikey/${encodeURIComponent(creds.feedApiKey)}`, {
+    // Current official feed-list endpoint (Awin help, updated Nov 2026):
+    // it carries the publisher ID, so a mismatched ID/key pair fails
+    // instead of silently passing on the key alone.
+    res = await fetch(`https://ui.awin.com/productdata-darwin-download/publisher/${encodeURIComponent(creds.publisherId)}/${encodeURIComponent(creds.feedApiKey)}/1/feedList`, {
       headers: { Accept: "text/csv" },
       signal: AbortSignal.timeout(20_000),
     });
@@ -3539,11 +3546,18 @@ async function awinFeedList(ctx: Ctx, force = false): Promise<AwinListResult> {
   const iAdvName = col(/advertiser.*name|merchant.*name|^advertiser$|^merchant$/, 1);
   const iFeedId = col(/feed.*id/, 5);
   const iProducts = col(/product.*count|no\.? of products|number of products/, -1);
+  // The list also contains advertisers the publisher has NOT joined
+  // (promotable-before-joining). Only joined/active programmes earn
+  // commission, so when the status column exists, unjoined feeds are
+  // excluded — readiness must not claim them as connected retailers.
+  const iMembership = header.findIndex((h) => /membership.*status/.test(h));
   const feeds: AwinFeed[] = [];
+  let sawUnjoined = false;
   for (const r of rows.slice(1)) {
     const feedId = (r[iFeedId] ?? "").trim();
     const advertiserName = (r[iAdvName] ?? "").trim();
     if (!feedId || !advertiserName) continue;
+    if (iMembership >= 0 && !/^(active|joined|approved)$/i.test((r[iMembership] ?? "").trim())) { sawUnjoined = true; continue; }
     const productsRaw = iProducts >= 0 ? Number((r[iProducts] ?? "").replace(/[^\d]/g, "")) : NaN;
     feeds.push({
       advertiserId: (r[iAdvId] ?? "").trim(),
@@ -3552,7 +3566,7 @@ async function awinFeedList(ctx: Ctx, force = false): Promise<AwinListResult> {
       products: Number.isFinite(productsRaw) && productsRaw > 0 ? productsRaw : null,
     });
   }
-  if (feeds.length === 0) return { error: "Awin's feed list could not be read — join a retailer programme with a product feed, then test again." };
+  if (feeds.length === 0) return { error: sawUnjoined ? "Awin lists feeds, but none from a programme you have joined yet — join at least one retailer programme in Awin (and wait for approval), then test again." : "Awin's feed list could not be read — join a retailer programme with a product feed, then test again." };
   awinFeedCache = { key: creds.publisherId, at: Date.now(), feeds };
   return { feeds };
 }
@@ -9259,6 +9273,7 @@ export const Actions = {
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.profileKey));
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.budgetKey));
         await db.delete(schema.settings).where(eq(schema.settings.key, scope.householdKey));
+        await db.delete(schema.settings).where(eq(schema.settings.key, scope.referralKey));
         await db.delete(schema.authSessions).where(eq(schema.authSessions.userId, uid));
         await db.delete(schema.users).where(eq(schema.users.id, uid));
         ctx.invalidateQueries();
@@ -9404,15 +9419,20 @@ export const Actions = {
     privileged: [privileged.readEnv],
     description:
       "Returns the user's personal Owlget invite code, creating and storing one on first use. Referral rewards only start when Premium billing launches; the code itself carries no reward today.",
-    request: z.object({}),
+    request: z.object({ sessionToken: optSessionToken }),
     response: z.object({ code: z.string() }),
-    handler: async (ctx): Promise<{ code: string }> => {
-      const existing = await getSettingValue(ctx, "referral_code");
+    handler: async (ctx, args): Promise<{ code: string }> => {
+      // Personal per account, like profile/budget/household: the
+      // owner (and the legacy anonymous guest) keep the original
+      // "referral_code" key, every other signed-in account gets its
+      // own code under u:<id>:referral_code — never the owner's.
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      const existing = await getSettingValue(ctx, scope.referralKey);
       if (existing) {
         // Pre-rename codes keep their suffix; only the brand prefix moves.
         if (existing.startsWith("MODO-")) {
           const migrated = `OWLGET-${existing.slice(5)}`;
-          await setSettingValue(ctx, "referral_code", migrated);
+          await setSettingValue(ctx, scope.referralKey, migrated);
           return { code: migrated };
         }
         return { code: existing };
@@ -9421,7 +9441,7 @@ export const Actions = {
       let suffix = "";
       for (let i = 0; i < 6; i++) suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
       const code = `OWLGET-${suffix}`;
-      await setSettingValue(ctx, "referral_code", code);
+      await setSettingValue(ctx, scope.referralKey, code);
       return { code };
     },
   }),
@@ -10473,6 +10493,7 @@ export const Actions = {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       await setSettingValue(ctx, "mp_cred_ebay", JSON.stringify({ clientId: args.clientId, clientSecret: args.clientSecret, ruName: args.ruName, campaignId: args.campaignId?.trim() ? args.campaignId.trim() : null }));
       await deleteSettingValue(ctx, "retailer_test_ebay");
+      ebayAppTokenCache = null;
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -10488,6 +10509,7 @@ export const Actions = {
       await deleteSettingValue(ctx, "mp_cred_ebay");
       await deleteSettingValue(ctx, "mp_token_ebay");
       await deleteSettingValue(ctx, "retailer_test_ebay");
+      ebayAppTokenCache = null;
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -10714,6 +10736,10 @@ export const Actions = {
           if (r.error === "http") return finish(false, `eBay accepted the app but the Browse search failed (HTTP ${r.status ?? "?"}). Your keyset may not have Buy API access yet — check it in the eBay developer portal.`);
           return finish(false, "Could not reach eBay's Browse API — try again in a minute.");
         }
+        // Answered-but-empty is NOT a pass: every listing was filtered
+        // out (currency/condition/relevance) or the keyset has no usable
+        // Browse access — readiness must not flip to live on zero proof.
+        if (r.items.length === 0) return finish(false, "eBay accepted the app, but the test search returned no usable live listings (new, EUR-priced) — Browse access is not proven yet. Check the keyset is the Production one, account-deletion compliance is done, and Buy API production access is approved in the eBay developer portal, then test again.");
         return finish(true, `Connected — eBay's Browse API answered with ${r.items.length} live listing${r.items.length === 1 ? "" : "s"} for a test search. Deal searches now check eBay directly.`);
       }
       if (args.retailer === "awin") {
@@ -10721,6 +10747,19 @@ export const Actions = {
         if (!awin) return finish(false, "Add your Awin publisher ID and data-feed key first — both are free in your Awin account (Toolbox → Create-a-Feed).");
         const list = await awinFeedList(ctx, true);
         if ("error" in list) return finish(false, list.error);
+        // Listing feeds is not proof offers will flow: download at
+        // least one joined feed and require the columns deal search
+        // reads, with at least one product row.
+        let feedReadable = false;
+        for (const feed of list.feeds.slice(0, 3)) {
+          try {
+            const rows = await awinFeedRows(awin, feed);
+            if (rows.length < 2) continue;
+            const header = rows[0]!.map((h) => h.trim().toLowerCase());
+            if (header.includes("aw_deep_link") && header.includes("product_name") && header.includes("search_price")) { feedReadable = true; break; }
+          } catch { /* try the next feed */ }
+        }
+        if (!feedReadable) return finish(false, "Awin listed your joined feeds, but none of them could be downloaded/read as a product feed — check the data-feed key (the code after apikey/ in a Create-a-Feed link, not the Publisher API token) and that a joined programme has an active Awin-format feed, then test again.");
         const names = [...new Set(list.feeds.map((f) => f.advertiserName))];
         const message = `Connected — Awin lists ${list.feeds.length} product feed${list.feeds.length === 1 ? "" : "s"} from ${names.length} advertiser${names.length === 1 ? "" : "s"} (${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}). Deal searches now check those retailers' own feeds directly.`;
         await setSettingValue(ctx, "retailer_test_awin", JSON.stringify({ ok: true, message, at: new Date().toISOString(), advertisers: names.slice(0, 12) }));
@@ -12517,11 +12556,23 @@ export const Actions = {
           facebook: (await envValue(ctx, "FACEBOOK_APP_ID")) != null,
           apple: (await envValue(ctx, "APPLE_CLIENT_ID")) != null,
         },
-        payments: {
-          stripeSecretSet: (await envValue(ctx, "STRIPE_SECRET_KEY")) != null,
-          stripePublishableSet: (await envValue(ctx, "STRIPE_PUBLISHABLE_KEY")) != null,
-          stripePriceSet: (await envValue(ctx, "STRIPE_PRICE_ID")) != null,
-        },
+        payments: await (async () => {
+          // Present is not ready: a malformed value, or a live secret
+          // paired with a test publishable key (or vice versa), must
+          // not read as "Set" in Backend readiness. Format/mode only —
+          // this never calls Stripe and cannot prove the account is
+          // activated, the price is active/recurring, or payouts work.
+          const secret = await envValue(ctx, "STRIPE_SECRET_KEY");
+          const publishable = await envValue(ctx, "STRIPE_PUBLISHABLE_KEY");
+          const price = await envValue(ctx, "STRIPE_PRICE_ID");
+          const secretMode = secret?.match(/^(?:sk|rk)_(live|test)_/)?.[1] ?? null;
+          const publishableMode = publishable?.match(/^pk_(live|test)_/)?.[1] ?? null;
+          return {
+            stripeSecretSet: secretMode != null,
+            stripePublishableSet: publishableMode != null && (secretMode == null || publishableMode === secretMode),
+            stripePriceSet: price != null && /^price_/.test(price),
+          };
+        })(),
         alerts: {
           vapidPublicSet: (await envValue(ctx, "VAPID_PUBLIC_KEY")) != null,
           vapidPrivateSet: (await envValue(ctx, "VAPID_PRIVATE_KEY")) != null,
