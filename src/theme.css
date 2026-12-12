@@ -484,3 +484,186 @@ body {
   background: rgba(255, 250, 242, 0.92);
   box-shadow: 0 18px 40px rgba(23, 18, 33, 0.16), inset 0 0 0 1px rgba(36, 16, 22, 0.10);
 }
+
+/* ---------- Design system: controls (Omar, 2026-12-12) ----------
+   Buttons looked weird: pills, circles and squares mixed at 32-56px.
+   One language now, enforced here for every one-off control that does
+   not use the shared primitives in lib/shared.tsx:
+   - primary 52px, everything else tappable at least 48px tall
+   - radius 16px (primary/inputs) / 14px (secondary/icon), never pill
+   - icon-only = square 48x48 (trash/delete/copy/close), no ovals
+   - inputs 52px, visible 1.5px border, 16px text (no iOS zoom),
+     readable placeholder, never wider than their container
+   - circles survive only where round IS the meaning: voice orb,
+     swipe yes/no, avatars (marked .ds-round).
+   Unlayered on purpose: it must beat Tailwind's layered utilities
+   (rounded-full / min-h-9 / border-0) without editing 300 call sites. */
+:root, [data-theme="dark"] {
+  --input-bg: #1d1220;
+  --input-border: #6b4d7d;
+  --placeholder: #c9b3cb;
+}
+[data-theme="light"] {
+  --input-bg: #ffffff;
+  --input-border: #b98f6e;
+  --placeholder: #6d5a63;
+}
+.msg-shell {
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --input-border: rgba(255, 255, 255, 0.32);
+  --placeholder: #d3c0d2;
+}
+[data-theme="light"] .msg-shell {
+  --input-bg: rgba(255, 255, 255, 0.75);
+  --input-border: rgba(36, 16, 22, 0.35);
+  --placeholder: #6d5a63;
+}
+
+button:not(.ds-round):not(.owlget-logo),
+summary {
+  min-height: 48px;
+  border-radius: 14px;
+}
+button.ds-btn-primary:not(.ds-round) {
+  min-height: 52px;
+  border-radius: 16px;
+}
+/* Icon-only buttons: square, same size everywhere. */
+button:not(.ds-round):has(> svg:only-child) {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  padding: 0;
+  border-radius: 14px;
+}
+/* Header icon buttons keep the row aligned at 48px. */
+header button:not(.ds-round):has(> svg:only-child) {
+  width: 48px;
+  height: 48px;
+}
+/* Bottom nav: solid surface (no see-through blur over content),
+   64px targets, active = filled 14px tile, safe-area padding. */
+.ds-bottomnav > div > button {
+  min-height: 64px;
+  border-radius: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.ds-bottomnav {
+  background: var(--surface);
+  border-top: 1.5px solid var(--input-border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.ds-bottomnav .nav-active-pill,
+.ds-bottomnav .nav-chat-pill {
+  border-radius: 14px;
+  width: 52px;
+  height: 36px;
+}
+.ds-bottomnav button[aria-current="page"] {
+  font-weight: 900;
+}
+
+/* Inputs: the typing boxes. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.sr-only),
+select,
+textarea {
+  min-height: 52px;
+  min-width: 0;
+  max-width: 100%;
+  border: 1.5px solid var(--input-border);
+  border-radius: 16px;
+  padding-inline: 16px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+textarea {
+  padding-block: 14px;
+  resize: vertical;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+  font-style: normal;
+}
+/* White hero/search boxes keep a dark placeholder in both themes. */
+input[class*="bg-white"]::placeholder,
+textarea[class*="bg-white"]::placeholder {
+  color: #595959;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: #7cb518;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(205, 244, 99, 0.45);
+}
+input[type="password"] {
+  letter-spacing: 0.08em;
+}
+/* Date/time fields: keep the native picker clear of the border. */
+input[type="date"] {
+  padding-inline-end: 12px;
+}
+/* Chat + reply composers: same 52px box, send/orb stay 52px. */
+#chat-input,
+#hub-compose,
+textarea[id^="reply-"],
+textarea[id^="neg-reply-"] {
+  min-height: 52px;
+  border-radius: 16px;
+}
+/* Long URLs/codes/keys must wrap inside their box, never push the
+   page sideways on a phone. */
+input, textarea, select, pre {
+  overflow-wrap: anywhere;
+}
+
+/* Locked slim retailer strip: logos stay one thin row (the strip
+   itself is the tap area, height must match the decorative loop). */
+.marquee button {
+  min-height: 36px;
+  border-radius: 10px;
+}
+/* Full-width list rows keep square edges inside their card. */
+button[class*="border-b"] {
+  border-radius: 0;
+}
+/* Segmented toggles: container matches the 14px button radius. */
+.ds-segmented {
+  border-radius: 16px;
+}
+/* Grid/form children may shrink: a long input value or label can
+   never push a two-column phone form off-screen. */
+:where(.grid) > *,
+form > * {
+  min-width: 0;
+}
+
+/* ---------- Flat 2026 (Omar, 2026-12-12) ----------
+   Headers flat, icons flat, pictures/graphics over writing.
+   No gradients, no glossy shadows, no decorative blobs: solid
+   brand colour, 1px borders, one consistent thin icon stroke.
+   Appended after the controls layer so it wins where they overlap;
+   the voice orb keeps its glow (round + alive is its meaning). */
+:root, [data-theme="dark"], [data-theme="light"] {
+  --shadow-card: 0 0 0 1px var(--border);
+  --radius: 20px;
+}
+.hero-surface { background-image: none; background-color: var(--hero-bg); }
+.app-surface { background-image: none; background-color: var(--app-bg); }
+svg.lucide { stroke-width: 1.75; }
+.lift { transition: transform 0.2s ease; }
+@media (hover: hover) { .lift:hover { transform: translateY(-2px); } }
+/* Flat icon tile: solid square, no shadow, no ring, no gloss. */
+.flat-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+  box-shadow: none;
+}
+/* Picture-led cards: image does the talking, copy stays short. */
+.flat-media { overflow: hidden; border-radius: 14px; }
+.flat-media img { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (hover: hover) { .group:hover .flat-media img { transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .flat-media img { transition: none; } }

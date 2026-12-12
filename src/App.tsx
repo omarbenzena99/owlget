@@ -191,7 +191,7 @@ import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
 import { api, type ApiResponse } from "./api";
 import { LANGS, displayMajorToEurCents, eurCentsToDisplayMajor, fmtDateLoc, fmtEurOriginal, getCurrency, getLang, initLang, isRtl, langFromLocale, localeOf, setCurrency, setFxRates, setLang, t, useLang, type Lang } from "./i18n";
 import {
-  FIELDS, Field, HERO_PASTELS, OwlMark, Toggle, btnGhost, btnLime, btnPrimary, fmt,
+  FIELDS, Field, HERO_PASTELS, OwlMark, Toggle, btnDangerIcon, btnGhost, btnLime, btnPrimary, fmt,
   inputCls, labelCls,
   installErrorCapture, optionalStorageAllowed, readConsent,
   saveConsentChoice, useAdminData, type ConsentChoice,
@@ -301,16 +301,23 @@ const CLIENT_REFURB_QUERY_RE =
   /\b(refurbished|refurb|renewed|gebraucht|generalüberholt|second[-\s]?hand|pre[-\s]?owned|b[-\s]?ware|used)\b/i;
 const CLIENT_REFURB_RETAILER_RE = /back\s?market|refurbed/i;
 const CLIENT_REFURB_TEXT_RE =
-  /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt)\b/i;
+  /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt|open[-\s]?box|like[-\s]?new|neuwertig)\b/i;
+function clientIsRefurbConditionText(text: string | null | undefined): boolean {
+  const t = (text ?? "").trim().toLowerCase();
+  if (!t || /^(new|neu|brand[-\s]?new|neuware)$/.test(t)) return false;
+  if (/refurb|renewed|used|second|pre[-\s]?owned|open[-\s]?box|like[-\s]?new|gebraucht|generalüberholt|b[-\s]?ware|neuwertig/.test(t)) return true;
+  if (/^(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)$/.test(t)) return true;
+  return /(zustand|condition|grade|état|estado)\s*[:\-]?\s*(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)/.test(t);
+}
 function clientWantsRefurbished(text: string | null | undefined): boolean {
   return CLIENT_REFURB_QUERY_RE.test(text ?? "");
 }
 function clientIsRefurbOffer(o: ClientOffer): boolean {
-  const cond = (o.condition ?? "").trim().toLowerCase();
-  if (cond === "refurbished" || cond === "used") return true;
+  if (clientIsRefurbConditionText(o.condition)) return true;
   if (CLIENT_REFURB_RETAILER_RE.test(o.retailer)) return true;
-  return CLIENT_REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""}`);
+  return CLIENT_REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""} ${o.note ?? ""}`) || clientIsRefurbConditionText(o.title) || clientIsRefurbConditionText(o.note);
 }
+const CLIENT_CAR_QUERY_RE = /\b(car|cars|auto|fahrzeug|gebrauchtwagen|vw|volkswagen|golf|passat|toyota|ford|bmw|mercedes|audi)\b/i;
 function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
   if (o.stock === "out") return false;
   if (!allowRefurb && clientIsRefurbOffer(o)) return false;
@@ -323,7 +330,7 @@ function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
 export function clientBestOfferIndex(offers: ClientOffer[], query: string): number {
   const flagged = offers.findIndex((o) => o.isBestPrice);
   if (flagged >= 0) return flagged;
-  const allowRefurb = clientWantsRefurbished(query);
+  const allowRefurb = clientWantsRefurbished(query) || CLIENT_CAR_QUERY_RE.test(query);
   let best = -1;
   for (let i = 0; i < offers.length; i++) {
     const o = offers[i]!;
@@ -493,7 +500,13 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
   useLang();
   const queryClient = useQueryClient();
   const [lastDeal, setLastDeal] = useState<Deal | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => {
+    try {
+      const once = window.sessionStorage.getItem("owlget-deal-query-once");
+      if (once) { window.sessionStorage.removeItem("owlget-deal-query-once"); return once; }
+    } catch { /* private mode */ }
+    return "";
+  });
   const [url, setUrl] = useState("");
   const [budget, setBudget] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -555,12 +568,10 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
   return (
     <section
       aria-label={t("deal.askAria")}
-      className="relative overflow-hidden rounded-[22px] bg-[var(--deal-hero-bg)] p-4 text-[var(--hero-text)] shadow-[0_16px_40px_rgba(0,0,0,0.22)] sm:p-5"
+      className="relative overflow-hidden rounded-[20px] bg-[var(--deal-hero-bg)] p-4 text-[var(--hero-text)] sm:p-5"
     >
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[#cdf463]/20" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-12 right-24 h-28 w-28 rounded-full bg-[#ff9d87]/20" />
       <div className="relative">
-      <div className="inline-flex items-center gap-2 rounded-full bg-[#fdeeda] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
+      <div className="inline-flex items-center gap-2 rounded-[10px] bg-[#fdeeda] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
         <Sparkles className="h-3.5 w-3.5" aria-hidden /> {t("deals.ask.badge")}
       </div>
       <h2 className="font-display mt-2 max-w-lg text-[22px] font-black leading-[1.05] tracking-tight sm:text-[28px]">
@@ -577,7 +588,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
           <input
             id="deal-query"
             {...FIELDS.runDealSearch.query}
-            className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+            className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
             placeholder={t("deal.queryPh")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -591,7 +602,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
             <input
               id="deal-url"
               {...FIELDS.runDealSearch.inputUrl}
-              className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
               placeholder={t("deals.ask.linkPh")}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
@@ -603,7 +614,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
             </label>
             <input
               id="deal-budget"
-              className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
               placeholder="e.g. 250"
               inputMode="decimal"
               value={budget}
@@ -657,17 +668,17 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
 
 
 // ---------------------------------------------------------------- Countries
-// Choosing a country sets the currency, suggests the language, and
+// Choosing a country sets currency + search market ONLY, never language, and
 // points deal search at that market's shops (server-side domains).
-export const COUNTRIES: { code: string; currency: string; lang: Lang }[] = [
-  { code: "DE", currency: "EUR", lang: "de" }, { code: "AT", currency: "EUR", lang: "de" },
-  { code: "CH", currency: "CHF", lang: "de" }, { code: "NL", currency: "EUR", lang: "nl" },
-  { code: "BE", currency: "EUR", lang: "nl" }, { code: "FR", currency: "EUR", lang: "fr" },
-  { code: "ES", currency: "EUR", lang: "es" }, { code: "IT", currency: "EUR", lang: "it" },
-  { code: "PL", currency: "PLN", lang: "pl" }, { code: "GB", currency: "GBP", lang: "en" },
-  { code: "IE", currency: "EUR", lang: "en" }, { code: "US", currency: "USD", lang: "en" },
-  { code: "TR", currency: "TRY", lang: "tr" }, { code: "AE", currency: "AED", lang: "en" },
-  { code: "SA", currency: "SAR", lang: "en" }, { code: "EG", currency: "EGP", lang: "en" },
+export const COUNTRIES: { code: string; currency: string }[] = [
+  { code: "DE", currency: "EUR" }, { code: "AT", currency: "EUR" },
+  { code: "CH", currency: "CHF" }, { code: "NL", currency: "EUR" },
+  { code: "BE", currency: "EUR" }, { code: "FR", currency: "EUR" },
+  { code: "ES", currency: "EUR" }, { code: "IT", currency: "EUR" },
+  { code: "PL", currency: "PLN" }, { code: "GB", currency: "GBP" },
+  { code: "IE", currency: "EUR" }, { code: "US", currency: "USD" },
+  { code: "TR", currency: "TRY" }, { code: "AE", currency: "AED" },
+  { code: "SA", currency: "SAR" }, { code: "EG", currency: "EGP" },
 ];
 export const CURRENCIES = ["EUR", "CHF", "PLN", "GBP", "USD", "TRY", "AED", "SAR", "EGP"];
 export function countryName(code: string): string {
@@ -696,7 +707,7 @@ export function PayToggle({ mode, term, onChange }: { mode: "cash" | "installmen
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{t("pay.choose")}</span>
-      <div className="inline-flex rounded-full bg-[var(--surface-2)] p-1" role="radiogroup" aria-label={t("pay.choose")}>
+      <div className="ds-segmented inline-flex bg-[var(--surface-2)] p-1" role="radiogroup" aria-label={t("pay.choose")}>
         <button type="button" role="radio" aria-checked={mode === "cash"} onClick={() => onChange("cash", term)} className={`min-h-9 rounded-full px-3.5 text-sm font-bold ${mode === "cash" ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--text)]"}`}>{t("pay.cash")}</button>
         <button type="button" role="radio" aria-checked={mode === "installments"} onClick={() => onChange("installments", term ?? 12)} className={`min-h-9 rounded-full px-3.5 text-sm font-bold ${mode === "installments" ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--text)]"}`}>{t("pay.inst")}</button>
       </div>
@@ -1179,7 +1190,7 @@ function DealCard({ deal }: { deal: Deal }) {
                           ("Stock not confirmed") instead of showing
                           no badge and implying availability. */}
                       {(!o.stock || o.stock === "unknown") && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
-                      {o.condition === "refurbished" && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.refurbished")}</span>}
+                      {clientIsRefurbOffer(o) && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.refurbished")}</span>}
                     </span>
                     {(o.sellerName || o.sellerRatingPct != null || o.sellerVerified || o.sellerTopRated) && (
                       <span className="mt-1 block text-[11px] leading-relaxed">
@@ -1224,10 +1235,11 @@ function DealCard({ deal }: { deal: Deal }) {
                   <td className="px-2 py-2 text-right align-top font-semibold text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
                     {payMode === "installments" && o.monthlyCents != null ? (
                       <>
-                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? payTerm ?? 12) })}
+                        {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
                         <span className="block text-[11px] font-medium text-[var(--dim)]">
                           {o.totalPayableCents != null ? t("pay.totalPayable", { total: fmt(o.totalPayableCents) }) : ""}
                           {o.totalPayableCents != null && o.totalPayableCents > o.totalCents ? ` · ${t("pay.extraVsCash", { amount: fmt(o.totalPayableCents - o.totalCents) })}` : ""}
+                          {o.depositCents ? ` · ${t("pay.deposit", { amount: fmt(o.depositCents) })}` : ""}
                           {o.financeProvider ? ` · ${t("pay.via", { name: o.financeProvider })}` : ""}
                           {o.aprPercent != null ? ` · ${t("pay.apr", { n: String(o.aprPercent) })}` : ""}
                         </span>
@@ -1244,7 +1256,7 @@ function DealCard({ deal }: { deal: Deal }) {
                         </span>
                         {o.monthlyCents != null && (
                           <span className="block text-[11px] font-medium text-[var(--dim)]">
-                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
                             {o.totalPayableCents != null ? ` · ${t("pay.totalPayable", { total: fmt(o.totalPayableCents) })}` : ""}
                           </span>
                         )}
@@ -1409,7 +1421,7 @@ function DealCard({ deal }: { deal: Deal }) {
         )}
         <button
           type="button"
-          className={btnGhost}
+          className={btnDangerIcon}
           aria-label={t("deal.delete", { name: deal.query })}
           onClick={() => remove.mutate()}
           disabled={remove.isPending}
@@ -1509,7 +1521,7 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
           {offerIdx < 0 && <option value="" disabled>{t("err.pickOffer")}</option>}
           {deal.offers.map((o, i) => (
             <option key={i} value={i} disabled={o.stock === "out"}>
-              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : o.stock === "in_stock" ? ` — ${t("offer.inStock")}` : ` — ${t("offer.stockUnknown")}`}{o.condition === "refurbished" ? ` — ${t("offer.refurbished")}` : ""}
+              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : o.stock === "in_stock" ? ` — ${t("offer.inStock")}` : ` — ${t("offer.stockUnknown")}`}{clientIsRefurbOffer(o) ? ` — ${t("offer.refurbished")}` : ""}
             </option>
           ))}
         </select>
@@ -2035,16 +2047,20 @@ function fmtForeign(cents: number, currency: string): string {
 }
 
 function CopyBlock({ label, text, copyKey, copied, onCopy }: { label: string; text: string; copyKey: string; copied: string | null; onCopy: (key: string, text: string) => void }) {
+  // Collapsed by default: five open code dumps buried the checkout
+  // actions. Label row expands; copy stays one 48px tap inside.
   return (
-    <div className="mt-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{label}</p>
-        <button type="button" onClick={() => onCopy(copyKey, text)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 text-xs font-bold ring-1 ring-[var(--border)] transition-transform active:scale-95">
-          <Copy className="h-3.5 w-3.5" aria-hidden /> {copied === copyKey ? t("agent.copied") : t("agent.copy")}
+    <details className="mt-2 rounded-2xl bg-[var(--surface)] ring-1 ring-[var(--border)]">
+      <summary className="flex cursor-pointer items-center justify-between gap-2 px-3.5 text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">
+        {label}
+      </summary>
+      <div className="px-3.5 pb-3.5">
+        <button type="button" onClick={() => onCopy(copyKey, text)} className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[14px] bg-[var(--surface-2)] px-4 text-sm font-bold ring-1 ring-[var(--input-border)] transition-transform active:scale-95">
+          <Copy className="h-4 w-4" aria-hidden /> {copied === copyKey ? t("agent.copied") : t("agent.copy")}
         </button>
+        <pre className="msg-scroll mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface-2)] p-3 text-[11.5px] leading-relaxed ring-1 ring-[var(--border)]">{text}</pre>
       </div>
-      <pre className="msg-scroll mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface)] p-3 text-[11.5px] leading-relaxed ring-1 ring-[var(--border)]">{text}</pre>
-    </div>
+    </details>
   );
 }
 
@@ -2119,14 +2135,16 @@ function OnePromptAgent() {
     runMut.mutate();
   };
 
+  const [agentPopupBlocked, setAgentPopupBlocked] = useState(false);
   const onApprove = () => {
-    setErr(null);
+    setErr(null); setAgentPopupBlocked(false);
     // Popup-safe, same rule as the Buy card: the tab opens inside
     // the tap and navigates once the server prepared the checkout;
     // a self-handle (in-app webview) counts as blocked and the
     // ready panel's real link below is the way out.
     const win = window.open("about:blank", "_blank");
     const openedNewTab = !!win && win !== window;
+    if (!openedNewTab) setAgentPopupBlocked(true);
     approveMut.mutate(undefined, {
       onSuccess: (r) => {
         setCheckout(r);
@@ -2169,7 +2187,7 @@ function OnePromptAgent() {
               <input
                 id="agent-prompt"
                 {...FIELDS.runOnePromptAgent.prompt}
-                className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
                 placeholder={t("agent.promptPh")}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -2183,6 +2201,7 @@ function OnePromptAgent() {
           </div>
         </form>
         {err && <p className="mt-2 text-sm font-bold text-[var(--danger)]" role="alert">{err}</p>}
+        {agentPopupBlocked && checkout && <p role="alert" className="text-sm font-bold text-[var(--accent)]">{t("buy.popupBlocked")}</p>}
 
         {run && (
           <div className="mt-4 grid gap-3">
@@ -2401,7 +2420,7 @@ function DealsView() {
   });
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
-      <div className="flex w-fit rounded-full bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)]" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
+      <div className="ds-segmented flex w-fit bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)]" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
         <button type="button" aria-pressed={mode === "products"} onClick={() => pickMode("products")} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${mode === "products" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
           <Tag className="h-4 w-4" aria-hidden /> {t("car.mode.products")}
         </button>
@@ -2639,20 +2658,33 @@ function WishCard({
     item.currentPriceCents != null &&
     item.currentPriceCents <= item.targetPriceCents;
 
+  const [editMsg, setEditMsg] = useState<string | null>(null);
+  const openEdit = () => {
+    // Re-sync from the latest item (a price check may have updated
+    // link/price since mount) so saving never overwrites newer data.
+    setName(item.name); setCategory(item.category); setUrl(item.productUrl ?? "");
+    setTarget(item.targetPriceCents != null ? String(item.targetPriceCents / 100) : "");
+    setNote(item.note ?? ""); setEditMsg(null); setEditing(true);
+  };
   const save = useMutation({
-    mutationFn: async () =>
-      api.updateWishlistItem({
+    mutationFn: async () => {
+      const targetCents = target.trim() ? parseEurToCents(target) : null;
+      if (!name.trim() || (target.trim() && (targetCents == null || targetCents <= 0))) throw new Error(t("wish.editInvalid"));
+      if (url.trim() && !/^https:\/\//i.test(url.trim())) throw new Error(t("wish.editInvalid"));
+      return api.updateWishlistItem({
         id: item.id,
         name: name.trim(),
         category,
         productUrl: url.trim() ? url.trim() : null,
-        targetPriceCents: target.trim() ? parseEurToCents(target) : null,
+        targetPriceCents: targetCents,
         note: note.trim() ? note.trim() : null,
-      }),
+      });
+    },
     onSuccess: () => {
-      setEditing(false);
+      setEditing(false); setEditMsg(null);
       queryClient.invalidateQueries();
     },
+    onError: (e) => setEditMsg(t("wish.editFailed", { msg: e instanceof Error ? e.message : t("common.error") })),
   });
 
   return (
@@ -2733,6 +2765,7 @@ function WishCard({
           <Field label={t("form.notes")}>
             <input aria-label={t("form.notes")} {...FIELDS.updateWishlistItem.note} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
+          {editMsg && <p role="status" className="text-sm font-medium text-[var(--accent)]">{editMsg}</p>}
           <div className="flex gap-2">
             <button type="submit" className={btnPrimary} disabled={save.isPending}>
               {t("wish.save")}
@@ -2748,12 +2781,12 @@ function WishCard({
             <RefreshCw className={`h-4 w-4 ${checking ? "animate-spin" : ""}`} aria-hidden />
             {checking ? t("wish.checking") : t("wish.check")}
           </button>
-          <button type="button" className={btnGhost} onClick={() => setEditing(true)}>
+          <button type="button" className={btnGhost} onClick={openEdit}>
             {t("wish.edit")}
           </button>
           <button
             type="button"
-            className={btnGhost}
+            className={btnDangerIcon}
             aria-label={t("wish.remove", { name: item.name })}
             onClick={onRemove}
           >
@@ -2859,7 +2892,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         badge={t("sec.own")}
         title={t("feat.products.t")}
         sub={t("feat.products.c")}
-        gradient="bg-gradient-to-br from-[#e3d7ff] via-[#ffb59d] to-[#fdeeda]"
+        gradient="bg-[#e3d7ff]"
         darkText
         icon={<LibraryBig className="h-6 w-6" aria-hidden />}
         panel="library"
@@ -2956,7 +2989,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
             <input aria-label={t("lib.model")} {...FIELDS.addOwnedItem.modelNumber} className={inputCls} value={modelNumber} onChange={(e) => setModelNumber(e.target.value)} />
           </Field>
           <Field label={t("lib.ean")}>
-            <input aria-label={t("lib.ean")} {...FIELDS.addOwnedItem.ean} className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
+            <input aria-label={t("lib.ean")} {...FIELDS.addOwnedItem.ean} inputMode="numeric" className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
           </Field>
           <Field label={t("lib.mpn")}>
             <input aria-label={t("lib.mpn")} {...FIELDS.addOwnedItem.mpn} className={inputCls} value={mpn} onChange={(e) => setMpn(e.target.value)} />
@@ -3107,7 +3140,7 @@ function GiftWallet({ part }: { part: "cards" | "coupons" }) {
         <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!cTitle.trim()) { setGErr(t("gift.emptyCoupons")); return; } setGErr(null); saveCoupon.mutate(); }}>
           <Field label={t("gift.couponTitle")}><input aria-label={t("gift.couponTitle")} {...FIELDS.saveCoupon.title} className={inputCls} value={cTitle} onChange={(e) => setCTitle(e.target.value)} /></Field>
           <Field label={t("gift.store")}><input aria-label={t("gift.store")} className={inputCls} value={cStore} onChange={(e) => setCStore(e.target.value)} /></Field>
-          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
+          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} inputMode="decimal" className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
           <Field label={t("gift.code")}><input aria-label={t("gift.code")} className={inputCls} value={cCode} onChange={(e) => setCCode(e.target.value)} /></Field>
           <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={cExpiry} onChange={(e) => setCExpiry(e.target.value)} /></Field>
           <div className="flex items-end gap-2"><button type="submit" className={btnPrimary} disabled={saveCoupon.isPending}>{t("gift.addCoupon")}</button><button type="button" className={btnGhost} onClick={() => setShowCouponForm(false)}>{t("common.cancel")}</button></div>
@@ -3851,20 +3884,20 @@ function ReceiptInbox() {
 // line icon, so the library reads as one designed system and never
 // shows a photo of a product the user doesn't own.
 const CAT_ART: Record<string, { cls: string; icon: ReactNode }> = {
-  Tech: { cls: "from-[#e3d7ff] to-[#a5c8f5]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
-  Home: { cls: "from-[#fdeeda] to-[#ffb59d]", icon: <Armchair className="h-6 w-6" aria-hidden /> },
-  Fashion: { cls: "from-[#ffb59d] to-[#ff9d87]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
-  Sports: { cls: "from-[#e9fbc8] to-[#cdf463]", icon: <Dumbbell className="h-6 w-6" aria-hidden /> },
-  Gaming: { cls: "from-[#e3d7ff] to-[#67c7ff]", icon: <Gamepad2 className="h-6 w-6" aria-hidden /> },
-  Beauty: { cls: "from-[#ffe9a8] to-[#ffb59d]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  Kids: { cls: "from-[#e3d7ff] to-[#ffb59d]", icon: <Baby className="h-6 w-6" aria-hidden /> },
-  Motors: { cls: "from-[#ece9f7] to-[#b79ced]", icon: <Car className="h-6 w-6" aria-hidden /> },
-  Other: { cls: "from-[#f3e7dd] to-[#e3d7ff]", icon: <Package className="h-6 w-6" aria-hidden /> },
+  Tech: { cls: "bg-[#e3d7ff]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
+  Home: { cls: "bg-[#fdeeda]", icon: <Armchair className="h-6 w-6" aria-hidden /> },
+  Fashion: { cls: "bg-[#ffb59d]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
+  Sports: { cls: "bg-[#e9fbc8]", icon: <Dumbbell className="h-6 w-6" aria-hidden /> },
+  Gaming: { cls: "bg-[#e3d7ff]", icon: <Gamepad2 className="h-6 w-6" aria-hidden /> },
+  Beauty: { cls: "bg-[#ffe9a8]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
+  Kids: { cls: "bg-[#e3d7ff]", icon: <Baby className="h-6 w-6" aria-hidden /> },
+  Motors: { cls: "bg-[#ece9f7]", icon: <Car className="h-6 w-6" aria-hidden /> },
+  Other: { cls: "bg-[#f3e7dd]", icon: <Package className="h-6 w-6" aria-hidden /> },
 };
 function CatTile({ category, sizeCls = "h-14 w-14 rounded-[18px]" }: { category: string; sizeCls?: string }) {
   const art = CAT_ART[category] ?? CAT_ART.Other!;
   return (
-    <span aria-hidden className={`flex shrink-0 items-center justify-center bg-gradient-to-br text-[#171321] shadow-inner ring-1 ring-black/5 ${art.cls} ${sizeCls}`}>
+    <span aria-hidden className={`flex shrink-0 items-center justify-center text-[#171321] ${art.cls} ${sizeCls}`}>
       {art.icon}
     </span>
   );
@@ -4174,7 +4207,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
             </button>
             <button
               type="button"
-              className={btnGhost}
+              className={btnDangerIcon}
               aria-label={t("lib.removeAria", { name: item.name })}
               onClick={() => remove.mutate()}
               disabled={remove.isPending}
@@ -4298,7 +4331,7 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
         <input aria-label={t("lib.model")} {...FIELDS.updateOwnedItem.modelNumber} className={inputCls} value={modelNumber} onChange={(e) => setModelNumber(e.target.value)} />
       </Field>
       <Field label={t("lib.ean")}>
-        <input aria-label={t("lib.ean")} {...FIELDS.updateOwnedItem.ean} className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
+        <input aria-label={t("lib.ean")} {...FIELDS.updateOwnedItem.ean} inputMode="numeric" className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
       </Field>
       <Field label={t("lib.mpn")}>
         <input aria-label={t("lib.mpn")} {...FIELDS.updateOwnedItem.mpn} className={inputCls} value={mpn} onChange={(e) => setMpn(e.target.value)} />
@@ -4480,7 +4513,7 @@ function SharedListCard({
           </span>
           <button
             type="button"
-            className={btnGhost}
+            className={btnDangerIcon}
             aria-label={t("lists.deleteAria", { name: list.name })}
             onClick={onDelete}
           >
@@ -4539,7 +4572,7 @@ function SharedListCard({
             )}
             <button
               type="button"
-              className={btnGhost}
+              className={btnDangerIcon}
               aria-label={t("lists.removeItemAria", { name: item.name, list: list.name })}
               onClick={() => removeItem.mutate(item.id)}
             >
@@ -4575,7 +4608,8 @@ function SharedListCard({
           <input
             id={`list-qty-${list.id}`}
             className={inputCls}
-            placeholder="x2"
+            inputMode="numeric"
+            placeholder="2"
             value={qty}
             onChange={(e) => setQty(e.target.value)}
           />
@@ -4739,7 +4773,7 @@ function RemindersSection({ compact }: { compact?: boolean }) {
               {manualId != null && (
                 <button
                   type="button"
-                  className={btnGhost}
+                  className={btnDangerIcon}
                   aria-label={t("rem.deleteAria", { title: r.title })}
                   onClick={() => remove.mutate(manualId)}
                 >
@@ -6056,7 +6090,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       {current && (
         <div className="mx-auto mt-5 flex w-full max-w-3xl items-center justify-center gap-5 sm:gap-7">
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[68px] sm:w-[68px]">
+            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="ds-round flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[68px] sm:w-[68px]">
               <X className="h-7 w-7 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("swipe.no")}</span>
@@ -6068,7 +6102,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
             <span className="text-[11px] font-bold text-[var(--dim)]">{t("swipe.undo")}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[80px] sm:w-[80px]">
+            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="ds-round flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[80px] sm:w-[80px]">
               <Heart className="h-9 w-9 fill-black text-black" aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text)]">{t("swipe.yes")}</span>
@@ -6391,12 +6425,12 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
   // "Everything for smarter shopping": exactly the reference's five
   // compact pastel cards — compare, track, money, products, together.
-  const features: { title: string; copy: string; bg: string; icon: ReactNode; tab: Tab }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffb59d]", icon: <Tag className="h-6 w-6" aria-hidden />, tab: "deals" },
-    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff]", icon: <TrendingUp className="h-6 w-6" aria-hidden />, tab: "wishlist" },
-    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#cdf463]", icon: <Wallet className="h-6 w-6" aria-hidden />, tab: "profile" },
-    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#fdeeda]", icon: <Package className="h-6 w-6" aria-hidden />, tab: "library" },
-    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ff9d87]", icon: <Users className="h-6 w-6" aria-hidden />, tab: "lists" },
+  const features: { title: string; copy: string; bg: string; icon: ReactNode; img: string; tab: Tab }[] = [
+    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffb59d]", icon: <Tag className="h-5 w-5" aria-hidden />, img: headphonesImg, tab: "deals" },
+    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff]", icon: <TrendingUp className="h-5 w-5" aria-hidden />, img: watchImg, tab: "wishlist" },
+    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#cdf463]", icon: <Wallet className="h-5 w-5" aria-hidden />, img: laptopImg, tab: "profile" },
+    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#fdeeda]", icon: <Package className="h-5 w-5" aria-hidden />, img: espressoImg, tab: "library" },
+    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ff9d87]", icon: <Users className="h-5 w-5" aria-hidden />, img: sneakersImg, tab: "lists" },
   ];
 
   return (
@@ -6413,13 +6447,13 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden text-[var(--hero-text)]">
         <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pb-12 pt-9 sm:px-6 sm:pt-11 lg:grid-cols-2 lg:gap-6 lg:px-10 lg:pb-16 lg:pt-14">
           <div className="min-w-0">
-            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1.5 text-[13px] font-bold text-[#171321] shadow ring-1 ring-black/5">
+            <span className="hero-in inline-flex items-center gap-2 rounded-[10px] bg-white px-3 py-1.5 text-[13px] font-bold text-[#171321]">
               {t("hero.badge")}
             </span>
             <h1 className="font-display mt-5 text-[40px] font-black leading-[1.03] tracking-tight text-[var(--hero-text)] sm:text-[54px] lg:text-[62px]">
               {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
             </h1>
-            <p className="hero-in mt-4 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
+            <p className="hero-in mt-4 line-clamp-2 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
               {t("hero.sub")}
             </p>
             <div className="hero-in mt-6 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
@@ -6456,10 +6490,10 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 wordmark, greeting and saved card always stay fully
                 readable — a full-size cut-out used to sit on top of
                 "OWLGET." / "Good morning" at 390px. */}
-            <img src={headphonesCut} alt="" aria-hidden className="pointer-events-none absolute -top-2 left-0 z-20 w-[72px] -rotate-[6deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[128px] sm:-top-3 sm:left-0 sm:w-[190px] lg:-left-5" />
-            <img src={espressoCut} alt="" aria-hidden className="pointer-events-none absolute -left-2 bottom-32 z-20 w-[64px] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[112px] sm:-left-2 sm:bottom-14 sm:w-[160px] lg:-left-4" />
-            <img src={sneakersCut} alt="" aria-hidden className="pointer-events-none absolute -right-2 bottom-2 z-20 w-[76px] rotate-[5deg] [filter:drop-shadow(0_20px_20px_rgba(23,19,33,0.25))] min-[480px]:w-[132px] sm:-right-2 sm:w-[188px] lg:-right-4" />
-            <span aria-hidden className="absolute right-1 top-9 z-30 rotate-[14deg] rounded-2xl bg-[#ff7a59] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-3">%</span>
+            <img src={headphonesCut} alt="" aria-hidden className="pointer-events-none absolute -top-2 left-0 z-20 w-[72px] -rotate-[6deg] min-[480px]:w-[128px] sm:-top-3 sm:left-0 sm:w-[190px] lg:-left-5" />
+            <img src={espressoCut} alt="" aria-hidden className="pointer-events-none absolute -left-2 bottom-32 z-20 w-[64px] min-[480px]:w-[112px] sm:-left-2 sm:bottom-14 sm:w-[160px] lg:-left-4" />
+            <img src={sneakersCut} alt="" aria-hidden className="pointer-events-none absolute -right-2 bottom-2 z-20 w-[76px] rotate-[5deg] min-[480px]:w-[132px] sm:-right-2 sm:w-[188px] lg:-right-4" />
+            <span aria-hidden className="absolute right-1 top-9 z-30 rounded-[14px] bg-[#ff7a59] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] sm:right-3">%</span>
           </div>
         </div>
       </section>
@@ -6481,12 +6515,12 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       <section aria-label={t("car.home.t")} className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
         <Reveal>
           <div className="mt-8 flex flex-col gap-4 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] lg:flex-row lg:items-center">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--lime)] text-[var(--on-lime)]" aria-hidden>
+            <span className="flat-icon !h-12 !w-12 bg-[var(--lime)] text-[var(--on-lime)]" aria-hidden>
               <Car className="h-6 w-6" />
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="font-display text-xl font-black tracking-tight text-[var(--text)] sm:text-2xl">{t("car.home.t")}</h2>
-              <p className="mt-0.5 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
+              <p className="mt-0.5 line-clamp-1 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-hidden>
                 <ChannelLogo name="mobile.de" tile="h-7 w-12" />
                 <ChannelLogo name="AutoScout24" tile="h-7 w-12" />
@@ -6527,14 +6561,52 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className={`lift flex h-full w-full flex-col rounded-[22px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:p-5 ${f.bg}`} aria-label={f.title}>
-                {f.icon}
-                <span className="font-display mt-3 block text-[17px] font-extrabold leading-tight">{f.title}</span>
-                <span className="mt-1 block text-[13px] leading-snug opacity-75">{f.copy}</span>
-                <span className="mt-auto flex pt-4">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
-                    <ArrowRight className="h-4 w-4 rtl:rotate-180" />
-                  </span>
+              <button type="button" onClick={() => go(f.tab)} className={`lift group flex h-full w-full flex-col rounded-[20px] p-3 text-left text-[#171321] sm:p-3.5 ${f.bg}`} aria-label={f.title}>
+                <span className="flat-media block">
+                  <img src={f.img} alt="" className="h-24 w-full object-cover sm:h-28" loading="lazy" />
+                </span>
+                <span className="mt-3 flex items-center gap-2">
+                  <span className="flat-icon !h-8 !w-8 !rounded-[10px] bg-white/70" aria-hidden>{f.icon}</span>
+                  <span className="font-display text-[16px] font-extrabold leading-tight">{f.title}</span>
+                  <ArrowRight className="ms-auto h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden />
+                </span>
+                <span className="mt-1.5 line-clamp-2 block text-[13px] leading-snug opacity-75">{f.copy}</span>
+              </button>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* Categories: picture + one word. One tap = Find deals,
+          prefilled with that category. No writing to read. */}
+      <section aria-label={t("home.categories")}>
+        <Reveal>
+          <h2 className="font-display text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("home.categories")}</h2>
+        </Reveal>
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+          {[
+            { label: t("prod.headphones"), q: t("prod.headphones"), img: headphonesImg, bg: "bg-[#ffb59d]" },
+            { label: t("home.catPhones"), q: t("home.qPhones"), img: phoneImg, bg: "bg-[#e3d7ff]" },
+            { label: t("prod.espresso"), q: t("prod.espresso"), img: espressoImg, bg: "bg-[#fdeeda]" },
+            { label: t("home.catSneakers"), q: t("home.catSneakers"), img: sneakersImg, bg: "bg-[#cdf463]" },
+            { label: t("home.catGaming"), q: t("home.qGaming"), img: consoleImg, bg: "bg-[#e3d7ff]" },
+            { label: t("home.catWearables"), q: t("home.qWearables"), img: watchImg, bg: "bg-[#ffb59d]" },
+            { label: t("prod.laptop"), q: t("prod.laptop"), img: laptopImg, bg: "bg-[#cdf463]" },
+            { label: t("home.catAppliances"), q: t("home.qAppliances"), img: washerImg, bg: "bg-[#fdeeda]" },
+          ].map((c, i) => (
+            <Reveal key={c.label} delay={i * 50}>
+              <button
+                type="button"
+                aria-label={`${t("sec.shop")}: ${c.label}`}
+                onClick={() => { try { window.sessionStorage.setItem("owlget-deal-query-once", c.q); window.sessionStorage.setItem("owlget-deals-mode-once", "products"); } catch { /* private mode */ } go("deals"); }}
+                className={`lift group block h-full w-full rounded-[20px] p-3 text-left text-[#171321] ${c.bg}`}
+              >
+                <span className="flat-media block">
+                  <img src={c.img} alt="" className="h-24 w-full object-cover sm:h-28" loading="lazy" />
+                </span>
+                <span className="mt-2.5 flex items-center gap-2">
+                  <span className="font-display text-[15px] font-extrabold leading-tight">{c.label}</span>
+                  <ArrowRight className="ms-auto h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden />
                 </span>
               </button>
             </Reveal>
@@ -6553,17 +6625,17 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 edge (rounded corners + shadow) — the pop-out Omar
                 asked for — while staying cropped at the left. */}
             <div className="relative min-h-[280px] sm:min-h-[320px] md:min-h-full">
-              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[42%_25%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
+              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[42%_25%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[20px]" loading="lazy" />
             </div>
             <div className="flex flex-col justify-center p-6 sm:p-9 lg:p-11">
-              <span className="inline-flex w-fit items-center rounded-full bg-white px-3 py-1.5 text-xs font-bold shadow ring-1 ring-black/5">{t("companion.badge")}</span>
+              <span className="inline-flex w-fit items-center rounded-[10px] bg-white px-3 py-1.5 text-xs font-bold">{t("companion.badge")}</span>
               <h2 className="font-display mt-4 text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
               <ul className="mt-5 grid gap-2.5 text-[15px] font-semibold">
                 <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.1")}</li>
                 <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.2")}</li>
                 <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.3")}</li>
               </ul>
-              <button type="button" onClick={() => go("profile")} className="mt-6 inline-flex min-h-[50px] w-fit items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
+              <button type="button" onClick={() => go("profile")} className="ds-btn-primary mt-6 inline-flex min-h-[52px] w-fit items-center gap-2 rounded-[16px] bg-black px-6 text-[15px] font-bold text-white transition-transform active:scale-[0.98]">
                 {t("companion.cta")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
             </div>
@@ -6584,7 +6656,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           <Reveal className="lg:w-72 lg:shrink-0">
             <div className="min-w-0">
               <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
-              <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
+              <p className="mt-2 line-clamp-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
             </div>
           </Reveal>
           <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
@@ -6637,7 +6709,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               <h2 className="font-display text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">
                 {t("app.title").split("\n").map((line, i) => (<span key={i} className="block">{line}</span>))}
               </h2>
-              <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
+              <p className="mt-3 line-clamp-2 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
               <div className="mt-6 flex flex-wrap items-center gap-3 lg:hidden">
                 <StoreBadges onClick={() => info("app")} heightCls="h-12" />
               </div>
@@ -7050,11 +7122,15 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
             ))}
           </ol>
 
-          {phase === "quote" && (
+          {phase === "quote" && (q.checkoutUrl ? (
+            <a href={safeHref(q.checkoutUrl) ?? undefined} target="_blank" rel="noreferrer" className={`${btnPrimary} mt-3 w-full justify-center`} aria-disabled={approveMut.isPending} onClick={() => { setErr(null); setPopupBlocked(false); setPageOpened(true); approveMut.mutate(undefined, { onSuccess: () => { setLocalPhase("pending"); queryClient.invalidateQueries(); } }); }}>
+              <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("chat.buyWorking") : t("buy.approve")}
+            </a>
+          ) : (
             <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={approveMut.isPending} onClick={onApprove}>
               <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("chat.buyWorking") : t("buy.approve")}
             </button>
-          )}
+          ))}
           {phase === "pending" && (
             <div className="mt-3 rounded-2xl bg-[#cdf463]/20 px-3 py-3">
               <p className="flex items-center gap-2 font-display text-sm font-extrabold"><Clock className="h-4 w-4" aria-hidden /> {t("buy.pendingTitle")}</p>
@@ -7070,7 +7146,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
               )}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {q.checkoutUrl && (
-                  <a href={q.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
+                  <a href={safeHref(q.checkoutUrl) ?? undefined} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
                     {t("buy.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </a>
                 )}
@@ -8266,13 +8342,13 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         {o.note && <span className="block max-w-full truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
                       <span className="shrink-0 text-right">
-                        <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.priceCents)}</span>
+                        <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.totalCents || o.priceCents)}</span>
                         {/* Every price says how it's paid: one-off
                             cash, or the installment plan next to it —
                             never a bare number that could be either. */}
                         {o.monthlyCents != null ? (
                           <span className="mt-0.5 inline-block rounded-full bg-[#e3d7ff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#171321]">
-                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {t("pay.inst")} · {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
                           </span>
                         ) : (
                           <span className="mt-0.5 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-black">
@@ -8350,7 +8426,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         )}
         <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label htmlFor="chat-input" className="sr-only">{t("chat.placeholder")}</label>
-          <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
+          <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
           <button type="button" onClick={() => {
             // Orb open: unlock the shared audio element INSIDE this
             // tap (the gesture iOS requires), then speak the greeting
@@ -8363,7 +8439,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             liveRef.current = true;
             setLiveOn(true);
             speak(t("live.greeting"));
-          }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+          }} aria-label={t("live.open")} title={t("live.open")} className="ds-round relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
             <span aria-hidden className="h-5 w-5 rounded-full bg-white/25 shadow-[inset_0_0_6px_rgba(255,255,255,0.7)]" />
             <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
@@ -8858,7 +8934,20 @@ function NegotiationsSection() {
     onSuccess: () => { setProduct(""); setRetailer(""); setTarget(""); setMsg(null); setShowCreate(false); queryClient.invalidateQueries(); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
-  const list = negs.data?.negotiations ?? [];
+  const rawList = negs.data?.negotiations ?? [];
+  // Marketplace-only + dedupe legacy duplicates (same product+seller):
+  // keep the richest thread (seller offer / longest log), hide the rest.
+  const list = (() => {
+    const byKey = new Map<string, (typeof rawList)[number]>();
+    for (const n of rawList) {
+      if (!n.groupBuyId && !MARKETPLACE_RE.test(n.retailer)) continue;
+      const key = `${n.productName.trim().toLowerCase()}|${n.retailer.trim().toLowerCase()}`;
+      const cur = byKey.get(key);
+      const score = (x: (typeof rawList)[number]) => (x.sellerOfferCents != null ? 1000 : 0) + (x.log?.length ?? 0);
+      if (!cur || score(n) > score(cur)) byKey.set(key, n);
+    }
+    return [...byKey.values()];
+  })();
   // Best counter per product: the lowest seller offer wins the badge.
   const bestByProduct = new Map<string, number>();
   for (const n of list) {
@@ -9042,11 +9131,11 @@ function GroupBuysSection() {
           <Field label={t("group.joinCode")}><input aria-label={t("group.joinCode")} {...FIELDS.joinGroupBuy.code} className={inputCls} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="ABC123" /></Field>
           <button type="button" className={btnGhost} onClick={() => join.mutate()} disabled={join.isPending || joinCode.trim().length < 4 || !name.trim()}>{t("group.join")}</button>
         </div>
-        {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0).length > 0 && (
+        {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0 && !/^\d{8,14}$/.test(d.query.trim())).length > 0 && (
           <div>
             <span className={labelCls}>{t("group.fromDeal")}</span>
             <div className="flex flex-wrap gap-2">
-              {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0).slice(0, 4).map((d) => (
+              {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0 && !/^\d{8,14}$/.test(d.query.trim())).slice(0, 4).map((d) => (
                 <button key={d.id} type="button" className={btnGhost} disabled={!name.trim() || startFromDeal.isPending} onClick={() => startFromDeal.mutate(d)}>
                   <Users className="h-4 w-4" aria-hidden /> {dealTitle(d.query)}
                 </button>
@@ -9571,7 +9660,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
               <input {...FIELDS.signInWithEmail.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" aria-label={t("auth.email")} />
             </Field>
             <Field label={t("auth.password")}>
-              <input {...FIELDS.signInWithEmail.password} type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} aria-label={t("auth.password")} />
+              <input {...FIELDS.signInWithEmail.password} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} aria-label={t("auth.password")} />
             </Field>
             {mode === "signup" && <p className="-mt-1 text-xs text-[var(--dim)]">{t("auth.passwordHint")}</p>}
             {err && <p role="alert" className="text-sm font-semibold text-[var(--danger)]">{err}</p>}
@@ -9632,92 +9721,6 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
         </div>
       </section>
     </>
-  );
-}
-
-// ------------------------------------------------------- Share savings card
-// A branded "Owlget saved you €X" card for the Profile hub, built
-// ONLY from Omar's real savings total — Profile renders it solely
-// when totalSavedCents > 0, so the number is always honest. Sharing
-// sends the text (never a page URL — the shell owns page sharing):
-// the Web Share API where the device offers it, a WhatsApp deep
-// link, or copy-to-clipboard.
-// ------------------------------------------------------- Referral invite
-// A plain, honest invite: no fake bonus, no invented rewards — just
-// "I use Owlget, try it", shared through the device share sheet,
-// WhatsApp or copy. The more shoppers negotiate together, the more
-// group-buying power everyone gets.
-function ReferralCard() {
-  useLang();
-  const [copied, setCopied] = useState(false);
-  const text = t("ref.text");
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const copy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    }).catch(() => undefined);
-  };
-  const btnCls = "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-extrabold transition-transform active:scale-95";
-  return (
-    <section aria-label={t("ref.title")} className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-      <p className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--text)]"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e3d7ff] text-black"><UserPlus className="h-5 w-5" aria-hidden /></span> {t("ref.title")}</p>
-      <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("ref.body")}</p>
-      <div className="mt-4 flex flex-wrap gap-2">
-        {canShare && (
-          <button type="button" onClick={() => { void navigator.share({ title: "OWLGET.", text }).catch(() => undefined); }} className={`${btnCls} bg-[var(--text)] text-[var(--bg)]`}>
-            <Share2 className="h-4 w-4" aria-hidden /> {t("ref.cta")}
-          </button>
-        )}
-        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp — ${t("ref.cta")}`} className={`${btnCls} bg-[var(--surface-2)] text-[var(--text)]`}>
-          <WhatsAppIcon className="h-5 w-5" /> WhatsApp
-        </a>
-        <button type="button" onClick={copy} className={`${btnCls} bg-[var(--surface-2)] text-[var(--text)]`}>
-          {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />} {copied ? t("ref.copied") : t("ref.copy")}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function ShareSavingsCard({ savedCents, dealCount, ownedCount }: { savedCents: number; dealCount: number; ownedCount: number }) {
-  useLang();
-  const [copied, setCopied] = useState(false);
-  const text = t("share.text", { amount: fmt(savedCents) });
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const share = () => { if (canShare) void navigator.share({ title: "OWLGET.", text }).catch(() => undefined); };
-  const copy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    }).catch(() => undefined);
-  };
-  const btnCls = "inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-extrabold transition-transform active:scale-95";
-  return (
-    <section aria-label={t("share.title")} className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)] sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <p className="owlget-logo font-display flex items-center gap-2 text-lg leading-none"><OwlMark size={22} beak="#b8e62e" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-        <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 text-xs font-bold ring-1 ring-[var(--border)]">{t("footer.slogan")}</span>
-      </div>
-      <p className="mt-5 text-xs font-extrabold uppercase tracking-widest text-[var(--hero-sub)]">{t("share.title")}</p>
-      <p className="font-display mt-1 text-[42px] font-black leading-none tabular-nums">{fmt(savedCents)}</p>
-      <p className="mt-2 text-sm font-medium text-[var(--hero-sub)]">{t("share.sub", { deals: String(dealCount), owned: String(ownedCount) })}</p>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {canShare && (
-          <button type="button" onClick={share} className={`${btnCls} bg-[#cdf463] text-black shadow-lg`}>
-            <Share2 className="h-4 w-4" aria-hidden /> {t("share.cta")}
-          </button>
-        )}
-        <a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" aria-label={`WhatsApp — ${t("share.cta")}`} className={`${btnCls} bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]`}>
-          <WhatsAppIcon className="h-5 w-5" /> WhatsApp
-        </a>
-        <button type="button" onClick={copy} className={`${btnCls} bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]`}>
-          {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />} {copied ? t("share.copied") : t("share.copy")}
-        </button>
-      </div>
-    </section>
   );
 }
 
@@ -9941,12 +9944,8 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
             it renders nothing once every step is done or dismissed. */}
         <OnboardingChecklist go={go} ask={ask} profile={profile} />
 
-        {/* Share card — only with real savings to brag about */}
-        {d && d.totalSavedCents > 0 && (
-          <ShareSavingsCard savedCents={d.totalSavedCents} dealCount={d.dealCount} ownedCount={d.ownedCount} />
-        )}
-
-        <ReferralCard />
+        {/* One share/invite card only (ShareInviteCard below) — the
+            savings + referral duplicates were removed 2026-12-12. */}
 
         {/* Quick actions */}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label={t("prof.activity")}>
@@ -10026,7 +10025,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("profile.name")}><input aria-label={t("profile.nameAria")} {...FIELDS.updateProfile.name} className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("profile.phName")} /></Field>
           <Field label={t("profile.email")}><input aria-label={t("profile.emailAria")} {...FIELDS.updateProfile.email} type="email" className={inputCls} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" /></Field>
-          <Field label={t("profile.country")}><input aria-label={t("profile.countryAria")} {...FIELDS.updateProfile.country} className={inputCls} value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} placeholder={t("profile.phCountry")} /></Field>
+          <Field label={t("profile.country")}><CountryPicker surface="plain" value={form.country} onChange={(code) => { const c = countryOf(code); setForm((f) => ({ ...f, country: code, currency: c?.currency ?? f.currency })); }} /></Field>
           <div>
             <label htmlFor="profile-currency" className={labelCls}>{t("profile.currency")}</label>
             <select id="profile-currency" className={inputCls} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
@@ -10049,7 +10048,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           <span className={labelCls}>{t("profile.avatar")}</span>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("profile.avatarAria")}>
             {AVATAR_COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={form.avatarColor === c} aria-label={t("profile.avatarColourAria", { colour: c })} onClick={() => setForm({ ...form, avatarColor: c })} className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-base font-black text-black ${form.avatarColor === c ? "ring-4 ring-[var(--text)]" : "ring-1 ring-black/10"}`} style={{ backgroundColor: c }}>{initial}</button>
+              <button key={c} type="button" role="radio" aria-checked={form.avatarColor === c} aria-label={t("profile.avatarColourAria", { colour: c })} onClick={() => setForm({ ...form, avatarColor: c })} className={`ds-round flex h-12 w-12 items-center justify-center rounded-full font-display text-base font-black text-black ${form.avatarColor === c ? "ring-4 ring-[var(--text)]" : "ring-1 ring-black/10"}`} style={{ backgroundColor: c }}>{initial}</button>
             ))}
           </div>
         </div>
@@ -10264,11 +10263,11 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
 // One component, four kinds — used by the hero cards, the feature
 // cards and every section hero, so the whole site speaks one visual
 // language.
-export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell";
+export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell" | "together";
 
 function UiPanel({ kind }: { kind: UiPanelKind }) {
   useLang();
-  const shell = "relative h-full overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] shadow-[0_10px_24px_rgba(23,18,33,0.16)] ring-1 ring-black/10";
+  const shell = "relative h-full overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] ring-1 ring-black/10";
   const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/40";
   // The EXAMPLE tag gets its own slim row at the top of every
   // panel (never an absolutely-positioned overlay, never sharing
@@ -10289,7 +10288,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={headphonesImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={headphonesImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.headphones")}</p>
             <p className={rowLabel}>{t("feat.compare.t")}</p>
@@ -10338,7 +10337,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={espressoImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={espressoImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.espresso")}</p>
             <p className={rowLabel}>{t("lib.passport")}</p>
@@ -10364,11 +10363,35 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       </div>
     );
   }
+  if (kind === "together") {
+    return (
+      <div className={shell} aria-hidden>
+        <div className="mb-1.5 flex">{exampleTag}</div>
+        <div className="flex items-center gap-2.5">
+          <img src={consoleImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-extrabold leading-tight">{t("feat.together.t")}</p>
+            <p className={rowLabel}>{t("together.tab.groups")}</p>
+          </div>
+          <span className="font-display shrink-0 text-[16px] font-black">{fmt(49900)}</span>
+        </div>
+        <div className="mt-2 grid gap-1">
+          {[["A", 12475], ["B", 12475], ["C", 12475], ["D", 12475]].map(([who, cents]) => (
+            <div key={who as string} className="flex items-center gap-2.5 rounded-xl bg-black/[0.04] px-2.5 py-1.5">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ff9d87] text-[11px] font-black">{who}</span>
+              <span className="h-1.5 flex-1 rounded-full bg-[#cdf463]" />
+              <span className="shrink-0 text-[12px] font-extrabold">{fmt(cents as number)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={shell} aria-hidden>
       <div className="mb-1.5 flex">{exampleTag}</div>
       <div className="flex items-center gap-2.5">
-        <img src={sneakersImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+        <img src={sneakersImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-extrabold leading-tight">{t("save.sneakers")}</p>
           <p className={rowLabel}>{t("pillar.sell")}</p>
@@ -10438,19 +10461,16 @@ function SectionHero({
   const ink = brand ? "text-[var(--hero-text)]" : darkText ? "text-[#171321]" : "text-white";
   const subInk = brand ? "text-[var(--hero-sub)]" : darkText ? "text-[#171321]/70" : "text-white/85";
   return (
-    <section className={`relative overflow-hidden rounded-[22px] ${brand ? "hero-surface" : gradient} ${ink} shadow-[0_14px_36px_rgba(0,0,0,0.18)]`}>
-      <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-white/15" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-14 left-1/3 h-28 w-28 rounded-full bg-black/10" />
-      <span aria-hidden className="pointer-events-none absolute -bottom-7 right-2 opacity-[0.09]"><OwlMark size={72} beak="#cdf463" /></span>
+    <section className={`relative overflow-hidden rounded-[20px] ${brand ? "hero-surface" : gradient} ${ink}`}>
       <div className="relative p-3.5 sm:p-4">
-        <div className={`grid items-stretch gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
+        <div className={`grid items-stretch gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
           <div className="min-w-0">
             <div className="flex items-start gap-2.5">
-              <span className={`hero-in flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-md ${brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
+              <span className={`hero-in flat-icon ${brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
               <div className="min-w-0">
-                <p className={`hero-in inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321] text-white" : "bg-white/15 text-white ring-1 ring-white/25"}`} style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
-                <h2 className="hero-in font-display mt-1.5 text-[19px] font-black leading-tight tracking-tight sm:text-[22px]" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
-                <p className={`hero-in mt-0.5 line-clamp-2 max-w-lg text-[13px] font-medium leading-snug ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
+                <p className="hero-in text-[11px] font-extrabold uppercase tracking-[0.14em] opacity-70" style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
+                <h2 className="hero-in font-display mt-1 text-[22px] font-black leading-tight tracking-tight sm:text-[26px]" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
+                <p className={`hero-in mt-0.5 line-clamp-1 max-w-lg text-[13px] font-medium leading-snug ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
               </div>
             </div>
             {children}
@@ -10463,13 +10483,13 @@ function SectionHero({
                 <label htmlFor={askId} className="sr-only">{t("hero.ask")}</label>
                 <input
                   id={askId}
-                  className="min-h-[44px] min-w-0 flex-1 rounded-full border-0 bg-white px-4 text-sm font-medium text-black shadow-[0_8px_20px_rgba(0,0,0,0.14)] placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                  className="min-h-[48px] min-w-0 flex-1 rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
                   placeholder={t("hero.ask")}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   autoComplete="off"
                 />
-                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className={`flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full shadow-md transition-transform active:scale-95 disabled:opacity-40 ${brand ? "bg-[var(--hero-text)] text-[var(--hero-bg)]" : "bg-[#171321] text-white"}`}>
+                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className={`flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] transition-transform active:scale-95 disabled:opacity-40 ${brand ? "bg-[var(--hero-text)] text-[var(--hero-bg)]" : "bg-[#171321] text-white"}`}>
                   <Send className="h-4.5 w-4.5" aria-hidden />
                 </button>
               </form>
@@ -10477,7 +10497,7 @@ function SectionHero({
             {chips && chips.length > 0 && (
               <div className="hero-in mt-2.5 flex flex-wrap gap-1.5" style={{ "--hero-delay": "410ms" } as CSSProperties}>
                 {chips.map((c) => (
-                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold shadow-sm transition-transform active:scale-95 ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
+                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-11 items-center gap-1.5 rounded-[14px] px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
                     {c.icon} {c.label}
                   </button>
                 ))}
@@ -10548,8 +10568,12 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const search = useMutation({
     mutationFn: async (args: { q: string; url?: string }) => api.runDealSearch({ query: args.q, language: localeOf(getLang()), ...(args.url ? { inputUrl: args.url } : {}) }),
-    onSuccess: () => { queryClient.invalidateQueries(); setMsg(null); go("deals"); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries();
+      if (r.deal.offers.length > 0) { setMsg(null); go("deals"); }
+      else setMsg(t("shop.noResult"));
+    },
+    onError: (e) => setMsg(t("shop.scanFailed", { msg: e instanceof Error ? e.message : t("common.error") })),
   });
   async function onPhoto(file: File) {
     setPhotoBusy(true); setMsg(null);
@@ -10565,12 +10589,12 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
       <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("shop.scanTitle")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("shop.scanBody")}</p>
       <div className="mt-4 grid gap-3">
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (barcode.trim().length >= 6) search.mutate({ q: barcode.trim() }); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const code = barcode.replace(/[\s-]/g, ""); if (!/^\d{8,14}$/.test(code)) { setMsg(t("shop.barcodeInvalid")); return; } setMsg(null); search.mutate({ q: code }); }}>
           <label className="sr-only" htmlFor="scan-barcode">{t("shop.barcode")}</label>
           <input id="scan-barcode" {...FIELDS.runDealSearch.query} inputMode="numeric" className={`${inputCls} min-w-0 flex-1`} placeholder={t("shop.barcodePh")} value={barcode} onChange={(e) => setBarcode(e.target.value)} />
           <button type="submit" className={btnPrimary} disabled={search.isPending}><Search className="h-4 w-4" aria-hidden /> {t("shop.barcodeGo")}</button>
         </form>
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const u = link.trim(); if (!/^https:\/\//i.test(u)) { setMsg(t("shop.linkPh")); return; } let q = u; try { const slug = new URL(u).pathname.split("/").filter(Boolean).pop() ?? ""; q = decodeURIComponent(slug).replace(/[-_]+/g, " ").replace(/\d{5,}.*$/, "").trim() || u; } catch { /* keep url */ } search.mutate({ q: q.slice(0, 200), url: u }); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const u = link.trim(); if (!/^https:\/\//i.test(u)) { setMsg(t("shop.linkInvalid")); return; } setMsg(null); let q = u; try { const slug = new URL(u).pathname.split("/").filter(Boolean).pop() ?? ""; q = decodeURIComponent(slug).replace(/[-_]+/g, " ").replace(/\d{5,}.*$/, "").trim() || u; } catch { /* keep url */ } search.mutate({ q: q.slice(0, 200), url: u }); }}>
           <label className="sr-only" htmlFor="scan-link">{t("shop.linkPh")}</label>
           <input id="scan-link" className={`${inputCls} min-w-0 flex-1`} placeholder={t("shop.linkPh")} value={link} onChange={(e) => setLink(e.target.value)} />
           <button type="submit" className={btnPrimary} disabled={search.isPending}><ArrowRight className="h-4 w-4" aria-hidden /> {t("shop.linkGo")}</button>
@@ -11351,7 +11375,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         {thread?.kind === "seller" && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("msg.logAs")}</span>
-            <div className="flex rounded-full bg-[var(--surface)] p-0.5 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
+            <div className="ds-segmented flex bg-[var(--surface)] p-1 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
               <button type="button" aria-pressed={!asBuyer} onClick={() => setAsBuyer(false)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${!asBuyer ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--dim)]"}`}>{t("msg.logMine")}</button>
               <button type="button" aria-pressed={asBuyer} onClick={() => setAsBuyer(true)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${asBuyer ? "bg-[#ff7a59] text-black" : "text-[var(--dim)]"}`}>{t("msg.logBuyer")}</button>
             </div>
@@ -11361,7 +11385,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         {thread?.kind !== "dm" && (
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="hub-their-price">{t("hub.theirPrice")}</label>
-          <input id="hub-their-price" inputMode="decimal" className={`${inputCls} w-36`} placeholder={t("hub.theirPrice")} value={theirPrice} onChange={(e) => setTheirPrice(e.target.value)} />
+          <input id="hub-their-price" inputMode="decimal" className={`${inputCls} w-36 min-w-0 max-w-full`} placeholder={t("hub.theirPrice")} value={theirPrice} onChange={(e) => setTheirPrice(e.target.value)} />
           <button type="button" className={btnGhost} disabled={suggest.isPending || parseEurToCents(theirPrice) == null} onClick={() => suggest.mutate()}><Sparkles className="h-4 w-4" aria-hidden /> {suggest.isPending ? t("hub.suggesting") : t("hub.suggest")}</button>
         </div>
         )}
@@ -11377,7 +11401,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
           <textarea id="hub-compose" {...FIELDS.sendThreadMessage.text} rows={2} className={`${inputCls} w-full rounded-[18px] bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.typePh")} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked} />
           <div className="flex flex-wrap items-center gap-1.5">
             <label className="sr-only" htmlFor="hub-amount">{t("hub.offerPh")}</label>
-            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 rounded-full bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
+            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 min-w-0 max-w-full rounded-2xl bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
             <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.makeOffer"), offerKind: "offer" })}>{t("hub.makeOffer")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.counter"), offerKind: "counter" })}>{t("hub.counter")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[#cdf463] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.accept"), offerKind: "accept" })}>{t("hub.accept")}</button>
@@ -11404,7 +11428,7 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
         badge={t("deals.ask.badge")}
         title={t("feat.compare.t")}
         sub={t("feat.compare.c")}
-        gradient="bg-gradient-to-br from-[#3d2320] via-[#472335] to-[#5a342e]"
+        gradient="bg-[#3d2320]"
         tone="brand"
         icon={<Tag className="h-6 w-6" aria-hidden />}
         panel="hunt"
@@ -11429,7 +11453,7 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
         badge={t("shop.tab.hub")}
         title={t("msg.heroT")}
         sub={t("msg.heroS")}
-        gradient="bg-gradient-to-br from-[#2b1e35] via-[#3d2320] to-[#5a342e]"
+        gradient="bg-[#2b1e35]"
         tone="brand"
         icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
         panel="negotiate"
@@ -11775,7 +11799,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         badge={t("sec.sell")}
         title={t("sell.title")}
         sub={t("sell.sub")}
-        gradient="bg-gradient-to-br from-[#ffb59d] via-[#ff9d87] to-[#fdeeda]"
+        gradient="bg-[#ff9d87]"
         darkText
         icon={<Tag className="h-6 w-6" aria-hidden />}
         panel="resell"
@@ -11918,7 +11942,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
         {listing.status !== "sold" && listing.status !== "ended" && (
           <>
             <label className="sr-only" htmlFor={`sold-price-${listing.id}`}>{t("sell.soldPrice")}</label>
-            <input id={`sold-price-${listing.id}`} inputMode="decimal" className={`${inputCls} w-28`} placeholder={t("sell.soldPrice")} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} />
+            <input id={`sold-price-${listing.id}`} inputMode="decimal" className={`${inputCls} w-28 min-w-0 max-w-full`} placeholder={t("sell.soldPrice")} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} />
             <label className="sr-only" htmlFor={`sold-platform-${listing.id}`}>{t("sell.soldPlatform")}</label>
             <select id={`sold-platform-${listing.id}`} className={inputCls} value={soldPlatform} onChange={(e) => setSoldPlatform(e.target.value)}>
               {SELL_PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -11960,7 +11984,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
   const numField = (label: string, value: string, set: (v: string) => void, id: string) => (
     <span className="flex items-center gap-1.5">
       <label htmlFor={id} className="text-xs font-bold text-[var(--dim)]">{label}</label>
-      <input id={id} inputMode="numeric" className="min-h-10 w-20 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={value} onChange={(e) => { set(e.target.value.replace(/[^0-9]/g, "")); setSaved(false); }} />
+      <input id={id} inputMode="numeric" className="min-h-[52px] w-20 min-w-0 max-w-full rounded-2xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={value} onChange={(e) => { set(e.target.value.replace(/[^0-9]/g, "")); setSaved(false); }} />
     </span>
   );
   return (
@@ -11986,9 +12010,9 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
       })()}
       <div className="mt-2.5 flex flex-wrap items-end gap-2">
         <label className="sr-only" htmlFor={`chan-url-${channel.id}`}>{t("sell.listingUrl")}</label>
-        <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-10 min-w-44 flex-1 rounded-xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
+        <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-[52px] min-w-0 flex-1 rounded-2xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
         <label className="sr-only" htmlFor={`chan-status-${channel.id}`}>{t("sell.chanStatusLabel")}</label>
-        <select id={`chan-status-${channel.id}`} className="min-h-10 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={status} onChange={(e) => { setStatus(e.target.value as ListingChannel["status"]); setSaved(false); }}>
+        <select id={`chan-status-${channel.id}`} className="min-h-[52px] min-w-0 max-w-full rounded-2xl bg-[var(--surface)] px-3 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={status} onChange={(e) => { setStatus(e.target.value as ListingChannel["status"]); setSaved(false); }}>
           <option value="not_listed">{t("sell.chanStatus.not_listed")}</option>
           <option value="listed">{t("sell.chanStatus.listed")}</option>
           <option value="sold">{t("sell.chanStatus.sold")}</option>
@@ -12081,7 +12105,7 @@ function ConnectedAccounts() {
         {ebay?.state === "not_configured" && (
           <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) saveCreds.mutate(); }}>
             <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
-            <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
             <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
             <div className="sm:col-span-3"><button type="submit" className={btnPrimary} disabled={saveCreds.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>{t("conn.saveKeys")}</button></div>
           </form>
@@ -12094,7 +12118,7 @@ function ConnectedAccounts() {
             </div>
             <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) connect.mutate(); }}>
               <label className="sr-only" htmlFor="ebay-code">{t("conn.codePh")}</label>
-              <input id="ebay-code" {...FIELDS.connectEbayWithCode.code} className={`${inputCls} min-w-0 flex-1`} placeholder={t("conn.codePh")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+              <input id="ebay-code" {...FIELDS.connectEbayWithCode.code} type="password" spellCheck={false} className={`${inputCls} min-w-0 flex-1`} placeholder={t("conn.codePh")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
               <button type="submit" className={btnGhost} disabled={connect.isPending || !code.trim()}>{t("conn.finishConnect")}</button>
             </form>
           </div>
@@ -12154,9 +12178,10 @@ function TogetherView({ ask }: { ask: (text: string) => void }) {
         badge={t("sec.together")}
         title={t("feat.together.t")}
         sub={t("feat.together.c")}
-        gradient="bg-gradient-to-br from-[#ffb59d] via-[#e3d7ff] to-[#e3d7ff]"
+        gradient="bg-[#ffb59d]"
         darkText
         icon={<Users className="h-6 w-6" aria-hidden />}
+        panel="together"
         ask={ask}
       />
       <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ff9d87] text-black" tabs={togetherTabs} />
@@ -12320,6 +12345,8 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
+  const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
+  const [headerSearchText, setHeaderSearchText] = useState("");
   // Consent & storage choice: shown on first visit, reopenable any
   // time from the footer's "Privacy choices" link. `consentHidden`
   // only covers the detour to read the Privacy policy first.
@@ -12415,7 +12442,7 @@ export function App() {
   useEffect(() => { installErrorCapture(); }, []);
   function changeLanguage(next: typeof lang) {
     setLang(next);
-    persistProfile({ ...profile, language: localeOf(next) });
+    persistProfile({ language: localeOf(next) });
   }
   const theme = profile.theme;
   useEffect(() => {
@@ -12427,22 +12454,29 @@ export function App() {
     try { document.documentElement.dataset.theme = theme; } catch { /* no document */ }
   }, [theme]);
 
-  function persistProfile(next: Profile) {
-    setProfile(next);
-    setCurrency(next.currency || "EUR");
-    try { window.localStorage.setItem("modo-country", next.country || ""); window.localStorage.setItem("modo-currency", next.currency || "EUR"); } catch { /* private mode */ }
-    void api.updateProfile(next).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {});
+  const profileWriteQueue = useRef<Promise<unknown>>(Promise.resolve());
+  // Patch-only writes: language and country/currency are separate
+  // choices — a whole-profile write from a stale closure reverted
+  // whichever changed first. Functional merge + serialised queue.
+  function persistProfile(patch: Partial<Profile>) {
+    setProfile((prev) => {
+      const next = { ...prev, ...patch };
+      setCurrency(next.currency || "EUR");
+      try { window.localStorage.setItem("modo-country", next.country || ""); window.localStorage.setItem("modo-currency", next.currency || "EUR"); } catch { /* private mode */ }
+      profileWriteQueue.current = profileWriteQueue.current.then(() => api.updateProfile(next)).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {});
+      return next;
+    });
   }
   function changeCountry(code: string) {
     const c = countryOf(code);
-    if (!c) { persistProfile({ ...profile, country: code }); return; }
+    if (!c) { persistProfile({ country: code }); return; }
     // Country sets currency + deal-search market ONLY. It must never
     // switch the UI language: picking Egypt/UAE/Saudi (or Germany)
     // is not a language choice, and Arabic is not an Owlget language.
-    persistProfile({ ...profile, country: code, currency: c.currency });
+    persistProfile({ country: code, currency: c.currency });
   }
   function toggleTheme() {
-    persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" });
+    persistProfile({ theme: theme === "dark" ? "light" : "dark" });
   }
 
   // Navigation must land at the TOP of the new page with its heading
@@ -12600,7 +12634,8 @@ export function App() {
               over the neighbouring controls. */}
           <button
             type="button"
-            onClick={() => ask("")}
+            onClick={() => setHeaderSearchOpen((v) => !v)}
+            aria-expanded={headerSearchOpen}
             aria-label={t("header.searchAria")}
             title={t("header.search")}
             className="mx-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform hover:opacity-85 active:scale-95 lg:hidden"
@@ -12620,17 +12655,19 @@ export function App() {
               (with the picker) ≥ ~500px — the full label
               ("Search or paste a product link", ~270px) always fits,
               never truncated, never overlapping. */}
-          <button
-            type="button"
-            onClick={() => ask("")}
-            aria-label={t("header.searchAria")}
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] lg:flex lg:max-w-xl"
+          <form
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-sm ring-1 ring-[var(--border)] lg:flex lg:max-w-xl"
+            onSubmit={(e) => { e.preventDefault(); const q = headerSearchText.trim(); if (q) { ask(q); setHeaderSearchText(""); } }}
           >
-            <Search className="h-4 w-4 shrink-0" aria-hidden />
-            {/* The full label at every width — Omar: the search pill
-                never shows a shortened or cut-off label. */}
-            <span className="min-w-0 whitespace-nowrap">{t("header.search")}</span>
-          </button>
+            <Search className="h-4 w-4 shrink-0 text-[var(--header-dim)]" aria-hidden />
+            <input
+              aria-label={t("header.searchAria")}
+              placeholder={t("header.search")}
+              value={headerSearchText}
+              onChange={(e) => setHeaderSearchText(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-base text-[var(--header-text)] placeholder:text-[var(--header-dim)] focus:outline-none"
+            />
+          </form>
           {/* Header language picker only from xl up: below that the
               crowded header squeezed the search pill until its label
               truncated (full-site test, 9 Dec 2026). The picker stays
@@ -12667,6 +12704,12 @@ export function App() {
             row is full-width inside the same container, labels stay
             nowrap, and the row may wrap to a second line in long
             languages rather than ever colliding with anything. */}
+        {headerSearchOpen && (
+          <form className="flex items-center gap-2 border-t border-[var(--border)] px-4 py-2.5 lg:hidden" onSubmit={(e) => { e.preventDefault(); const q = headerSearchText.trim(); if (q) { ask(q); setHeaderSearchText(""); setHeaderSearchOpen(false); } }}>
+            <Search className="h-4 w-4 shrink-0 text-[var(--header-dim)]" aria-hidden />
+            <input autoFocus aria-label={t("header.searchAria")} placeholder={t("header.search")} value={headerSearchText} onChange={(e) => setHeaderSearchText(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-full bg-[var(--header-chip)] px-4 text-base text-[var(--header-text)] placeholder:text-[var(--header-dim)] ring-1 ring-[var(--border)] focus:outline-none" />
+          </form>
+        )}
         <nav aria-label={t("nav.sections")} className="hidden border-t border-[var(--border)] lg:block">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-1 px-4 pb-2.5 pt-1.5 sm:px-6 lg:px-10">
             {tabsList().slice(2, 7).map((t) => (
@@ -12723,10 +12766,10 @@ export function App() {
 
       {tab === "chat" ? (
         <main ref={mainRef} className="h-[calc(100dvh-68px)] scroll-mt-[76px] lg:h-[calc(100dvh-121px)] lg:scroll-mt-[129px]">
-          <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
+          <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
+      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(7rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
@@ -12736,7 +12779,7 @@ export function App() {
           {tab === "library" && <LibraryView ask={ask} />}
           {tab === "sell" && <SellView go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
-          {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ ...profile, language: loc }); }} />}
+          {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ language: loc }); }} />}
           {tab === "admin" && (
             <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-[var(--dim)]" aria-busy="true">{t("ai.loading")}</p>}>
               <AdminView go={go} profile={profile} onProfile={persistProfile} />
@@ -12799,7 +12842,7 @@ export function App() {
       )}
 
       {tab !== "chat" && (
-        <nav aria-label={t("nav.sections")} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-safe backdrop-blur lg:hidden">
+        <nav aria-label={t("nav.sections")} className="ds-bottomnav fixed inset-x-0 bottom-0 z-40 lg:hidden">
           <div className="mx-auto grid max-w-md grid-cols-5">
             {([
               { id: "home" as Tab, label: t("nav.home"), icon: <Home className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
@@ -12808,8 +12851,8 @@ export function App() {
               { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, activeCls: "text-[#7c5cd6]" },
               { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[#e14e2b]" },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-1 py-1.5 text-[10px] font-bold leading-none transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
-                {b.id === "chat" ? <span className="flex h-8 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : tab === b.id ? <span className="nav-active-pill flex h-8 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]">{b.icon}</span> : <span className="flex h-8 w-11 shrink-0 items-center justify-center">{b.icon}</span>}
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-bold leading-none transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
+                {b.id === "chat" ? <span className="nav-chat-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : tab === b.id ? <span className="nav-active-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[var(--surface-2)] ring-1 ring-[var(--input-border)]">{b.icon}</span> : <span className="flex h-9 w-[52px] shrink-0 items-center justify-center">{b.icon}</span>}
                 <span className="max-w-full truncate px-0.5 leading-none">{b.label}</span>
               </button>
             ))}
