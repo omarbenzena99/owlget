@@ -305,7 +305,7 @@ const CLIENT_REFURB_TEXT_RE =
 function clientIsRefurbConditionText(text: string | null | undefined): boolean {
   const t = (text ?? "").trim().toLowerCase();
   if (!t || /^(new|neu|brand[-\s]?new|neuware)$/.test(t)) return false;
-  if (/refurb|renewed|used|second|pre[-\s]?owned|open[-\s]?box|like[-\s]?new|gebraucht|generalüberholt|b[-\s]?ware|neuwertig/.test(t)) return true;
+  if (/refurb|renewed|used|second|pre[-\s]?owned|open[-\s]?box|like[-\s]?new|gebraucht|generalüberholt|b[-\s]?ware|neuwertig|damaged|for[_\s-]?parts|ex[_\s-]?display|customer[_\s-]?return|b[_\s-]?stock|reacondicionado|reconditionné|ricondizionato|gebruikt|używany|yenilenmiş/.test(t)) return true;
   if (/^(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)$/.test(t)) return true;
   return /(zustand|condition|grade|état|estado)\s*[:\-]?\s*(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)/.test(t);
 }
@@ -2420,11 +2420,11 @@ function DealsView() {
   });
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
-      <div className="ds-segmented flex w-fit bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)]" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
-        <button type="button" aria-pressed={mode === "products"} onClick={() => pickMode("products")} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${mode === "products" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
+      <div className="ds-segmented flex w-full max-w-full bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)] sm:w-fit" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
+        <button type="button" aria-pressed={mode === "products"} onClick={() => pickMode("products")} className={`inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-transform active:scale-95 sm:flex-none ${mode === "products" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
           <Tag className="h-4 w-4" aria-hidden /> {t("car.mode.products")}
         </button>
-        <button type="button" aria-pressed={mode === "cars"} onClick={() => pickMode("cars")} className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 text-sm font-bold transition-transform active:scale-95 ${mode === "cars" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
+        <button type="button" aria-pressed={mode === "cars"} onClick={() => pickMode("cars")} className={`inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-transform active:scale-95 sm:flex-none ${mode === "cars" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
           <Car className="h-4 w-4" aria-hidden /> {t("car.mode.cars")}
         </button>
       </div>
@@ -2650,7 +2650,7 @@ function WishCard({
   const [category, setCategory] = useState(item.category);
   const [url, setUrl] = useState(item.productUrl ?? "");
   const [target, setTarget] = useState(
-    item.targetPriceCents != null ? String(item.targetPriceCents / 100) : "",
+    item.targetPriceCents != null ? dispMajor(item.targetPriceCents) : "",
   );
   const [note, setNote] = useState(item.note ?? "");
   const atTarget =
@@ -2663,7 +2663,7 @@ function WishCard({
     // Re-sync from the latest item (a price check may have updated
     // link/price since mount) so saving never overwrites newer data.
     setName(item.name); setCategory(item.category); setUrl(item.productUrl ?? "");
-    setTarget(item.targetPriceCents != null ? String(item.targetPriceCents / 100) : "");
+    setTarget(item.targetPriceCents != null ? dispMajor(item.targetPriceCents) : "");
     setNote(item.note ?? ""); setEditMsg(null); setEditing(true);
   };
   const save = useMutation({
@@ -6456,11 +6456,11 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             <p className="hero-in mt-4 line-clamp-2 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
               {t("hero.sub")}
             </p>
-            <div className="hero-in mt-6 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
-              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
+            <div className="hero-in mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
+              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98] sm:w-auto">
                 {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
-              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[50px] items-center gap-2.5 rounded-full px-5 text-[15px] font-bold text-[var(--hero-text)] shadow-[inset_0_0_0_2px_currentColor] transition-transform active:scale-[0.98]" aria-label={t("tour.open")}>
+              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-full px-5 text-[15px] font-bold text-[var(--hero-text)] shadow-[inset_0_0_0_2px_currentColor] transition-transform active:scale-[0.98] sm:w-auto" aria-label={t("tour.open")}>
                 <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
               </button>
             </div>
@@ -10566,12 +10566,16 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [result, setResult] = useState<Deal | null>(null);
   const search = useMutation({
     mutationFn: async (args: { q: string; url?: string }) => api.runDealSearch({ query: args.q, language: localeOf(getLang()), ...(args.url ? { inputUrl: args.url } : {}) }),
     onSuccess: (r) => {
       queryClient.invalidateQueries();
-      if (r.deal.offers.length > 0) { setMsg(null); go("deals"); }
-      else setMsg(t("shop.noResult"));
+      // Render the result HERE: Scan is a sub-tab of Find deals, so
+      // navigating to "deals" changed nothing and the saved report
+      // hid behind History — the silent-result FAIL.
+      if (r.deal.offers.length > 0) { setMsg(null); setResult(r.deal); }
+      else { setResult(null); setMsg(r.deal.verdict || t("shop.noResult")); }
     },
     onError: (e) => setMsg(t("shop.scanFailed", { msg: e instanceof Error ? e.message : t("common.error") })),
   });
@@ -10613,7 +10617,9 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
           <Copy className="h-4 w-4" aria-hidden /> {t("shop.pasteLink")}
         </button>
         {msg && <p role="status" className="text-sm text-[var(--dim)]">{msg}</p>}
+        {search.isPending && <p role="status" className="text-sm font-bold text-[var(--dim)]">{t("common.loading")}</p>}
       </div>
+      {result && <div className="mt-4"><DealCard deal={result} /></div>}
     </section>
   );
 }
@@ -12851,8 +12857,8 @@ export function App() {
               { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, activeCls: "text-[#7c5cd6]" },
               { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[#e14e2b]" },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-bold leading-none transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
-                {b.id === "chat" ? <span className="nav-chat-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : tab === b.id ? <span className="nav-active-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[var(--surface-2)] ring-1 ring-[var(--input-border)]">{b.icon}</span> : <span className="flex h-9 w-[52px] shrink-0 items-center justify-center">{b.icon}</span>}
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-bold leading-none transition-transform active:scale-95 ${tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
+                {tab === b.id ? <span className="nav-active-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[var(--surface-2)] ring-1 ring-[var(--input-border)]">{b.icon}</span> : <span className="flex h-9 w-[52px] shrink-0 items-center justify-center">{b.icon}</span>}
                 <span className="max-w-full truncate px-0.5 leading-none">{b.label}</span>
               </button>
             ))}
