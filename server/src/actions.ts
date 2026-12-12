@@ -4170,40 +4170,48 @@ function browserAgentHandoff(offer: Offer, totalCents: number, deliveryAtCheckou
     "Stop before payment details — never type a card number, password or one-time code.",
     "Stop if the item or total differs from this package — report it instead of improvising.",
   ];
+  // Approve-once worker job: the free everywhere route. The worker
+  // (worker/run.mjs in the Owlget package) runs on the user's machine
+  // with a persistent per-retailer profile, fills basket + checkout
+  // deterministically (Stagehand v4 AI only as fallback), verifies the
+  // visible total against this approved cap, and stops at payment.
+  const workerJob = JSON.stringify({
+    version: 1, retailer: offer.retailer, productTitle: title, startUrl,
+    priceCents: offer.priceCents, deliveryCents: deliveryAtCheckout ? null : offer.deliveryCents,
+    quantity, maxDeliveryCents: 1500, approvedAt: new Date().toISOString(), stopAt: "payment",
+  }, null, 2);
+  const workerCommand = "cd worker && npm install && node run.mjs job.json  # save the job JSON above as job.json first";
   const stagehandTs = [
-    "// Owlget browser-agent handoff — free & open source, runs on YOUR computer.",
-    "// Stagehand (github.com/browserbasehq/stagehand):  npm install @browserbasehq/stagehand",
-    "// One free key in your shell first:  export GEMINI_API_KEY=...   (or GROQ_API_KEY with a Groq model)",
-    'import { Stagehand } from "@browserbasehq/stagehand";',
+    "// Owlget checkout worker — free & open source, runs on YOUR computer.",
+    "// Preferred: save the worker job JSON and run:  cd worker && npm install && node run.mjs job.json",
+    "// Stagehand v4 (github.com/browserbase/stagehand):  npm install @browserbasehq/stagehand@4.5.0 'zod@~4.4.3'",
+    "// One free key in your shell first:  export GEMINI_API_KEY=<your free key>",
+    'import { localBrowser, Stagehand } from "@browserbasehq/stagehand";',
     "",
-    "const stagehand = new Stagehand({",
-    '  env: "LOCAL",',
+    'const browser = await localBrowser.launch({ userDataDir: "./owlget-profile" });',
+    "const stagehand = await Stagehand.create({",
+    "  browser,",
     '  model: { modelName: "google/gemini-2.5-flash", apiKey: process.env.GEMINI_API_KEY },',
     "});",
-    "await stagehand.init();",
-    "const page = stagehand.context.pages()[0];",
+    "const [page] = await browser.context.pages();",
     `await page.goto(${JSON.stringify(startUrl)});`,
     `await stagehand.act(${JSON.stringify(task)});`,
-    "// STOP RULE: the agent never enters payment details, passwords or codes.",
+    "// STOP RULE: never payment details, passwords, codes or CAPTCHA.",
     "// Finish sign-in / CAPTCHA / payment yourself in this browser window.",
   ].join("\n");
   const browserUsePy = [
-    "# Owlget browser-agent handoff — free & open source, runs on YOUR computer.",
-    "# browser-use (github.com/browser-use/browser-use):  pip install browser-use",
-    "# One free key in your shell first:  export GEMINI_API_KEY=...   (or GROQ_API_KEY with ChatGroq)",
-    "import asyncio",
-    "from browser_use import Agent",
-    "from langchain_google_genai import ChatGoogleGenerativeAI",
+    "# Owlget checkout worker — free & open source, runs on YOUR computer.",
+    "# Preferred: save the worker job JSON and run the Node worker (see README).",
+    "# browser-use (github.com/browser-use/browser-use):  pip install 'browser-use==1.0.2'",
+    "# One free key in your shell first:  export GOOGLE_API_KEY=<your free key>",
+    "from browser_use import Agent, Browser, ChatGoogle",
     "",
-    "async def main():",
-    `    agent = Agent(task=${JSON.stringify(task)}, llm=ChatGoogleGenerativeAI(model="gemini-2.5-flash"))`,
-    "    await agent.run()",
-    "",
-    "asyncio.run(main())",
-    "# STOP RULE: the agent never enters payment details, passwords or codes.",
+    `agent = Agent(task=${JSON.stringify(task)}, llm=ChatGoogle(model="gemini-2.5-flash"), browser=Browser("chromium", user_data_dir="./owlget-profile"))`,
+    "agent.run_sync()",
+    "# STOP RULE: never payment details, passwords, codes or CAPTCHA.",
     "# Finish sign-in / CAPTCHA / payment yourself in the browser window it opens.",
   ].join("\n");
-  return { startUrl, task, stopRules, stagehandTs, browserUsePy };
+  return { startUrl, task, stopRules, stagehandTs, browserUsePy, workerJob, workerCommand };
 }
 
 // Final-result cache (10 min, per process): the evidence cache alone
@@ -11195,6 +11203,8 @@ export const Actions = {
         stopRules: z.array(z.string()),
         stagehandTs: z.string(),
         browserUsePy: z.string(),
+        workerJob: z.string(),
+        workerCommand: z.string(),
       }).nullable(),
     }),
     async handler(ctx, args) {
