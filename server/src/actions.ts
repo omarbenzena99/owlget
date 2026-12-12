@@ -414,11 +414,24 @@ function wantsRefurbished(text: string | null | undefined): boolean {
   return REFURB_QUERY_RE.test(text ?? "");
 }
 const REFURB_RETAILER_RE = /back\s?market|refurbed/i;
-const REFURB_TEXT_RE = /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt)\b/i;
+const REFURB_TEXT_RE = /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt|open[-\s]?box|like[-\s]?new|neuwertig)\b/i;
+// Condition vocabulary from catalogs/pages is messy ("Used", "Exzellent",
+// "Zustand: Gut", "open-box", "like new") — every used-family value is
+// refurbished, never "new". A bare grade only counts with condition
+// context, so a new product praised as "excellent" stays new.
+function isRefurbConditionText(text: string | null | undefined): boolean {
+  const t = (text ?? "").trim().toLowerCase();
+  if (!t) return false;
+  if (/^(new|neu|brand[-\s]?new|newware|neuware)$/.test(t)) return false;
+  if (/refurb|renewed|used|second|pre[-\s]?owned|open[-\s]?box|like[-\s]?new|gebraucht|generalüberholt|b[-\s]?ware|neuwertig|damaged|for[_\s-]?parts|ex[_\s-]?display|customer[_\s-]?return|b[_\s-]?stock|reacondicionado|reconditionné|ricondizionato|gebruikt|używany|yenilenmiş/.test(t)) return true;
+  if (/^(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)$/.test(t)) return true;
+  if (/(zustand|condition|grade|état|estado|condizione|stan)\s*[:\-]?\s*(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)/.test(t)) return true;
+  return false;
+}
 function isRefurbOffer(o: Offer): boolean {
-  if (o.condition === "refurbished") return true;
+  if (isRefurbConditionText(o.condition)) return true;
   if (REFURB_RETAILER_RE.test(o.retailer)) return true;
-  return REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""}`);
+  return REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""} ${o.note ?? ""}`) || isRefurbConditionText(o.title) || isRefurbConditionText(o.note);
 }
 function headlineEligible(o: Offer, allowRefurb: boolean): boolean {
   if (o.stock === "out") return false;
@@ -459,7 +472,9 @@ function markBestOffer(offers: Offer[], query: string): Offer[] {
 // that persists or reports a best price goes through this.
 function bestPriceOfOffers(offers: Offer[], query: string): number | null {
   const idx = bestOfferIndex(offers, query);
-  return idx >= 0 ? offers[idx]!.priceCents : null;
+  // TOTAL (price + known delivery): ranking, budget maths, Buy and
+  // protection all use total — the headline figure must agree.
+  return idx >= 0 ? (offers[idx]!.totalCents || offers[idx]!.priceCents) : null;
 }
 
 // The ONE derivation of a deal report's best price: parse the stored
@@ -547,6 +562,11 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // ONE cheapest flag for every surface, stamped here on read (the
   // flag travels with its offer, so the scanned-link lead reorder
   // above cannot detach the badge from the best offer).
+  offers = offers.map((o) => ({
+    ...o,
+    retailer: GENERIC_RETAILER_RE.test(o.retailer.trim()) ? retailerFromUrl(o.url) : o.retailer,
+    condition: isRefurbOffer(o) ? "refurbished" : o.condition,
+  }));
   offers = markBestOffer(offers, row.query);
   return {
     id: row.id,
@@ -860,6 +880,7 @@ const RETAILER_DOMAINS: [string, string][] = [
 const SELLER_CHAT_MARKETPLACE_RE =
   /ebay|kleinanzeigen|alibaba|aliexpress|vinted|facebook|depop|wallapop|marktplaats|willhaben|shpock|leboncoin|gumtree|olx|subito/i;
 
+const GENERIC_RETAILER_RE = /^(my store|shopify store|online shop|store|shop|my shop|default store|unknown|retailer|seller)$/i;
 function retailerFromUrl(url: string | null): string {
   if (!url) return "Online shop";
   try {
@@ -3930,12 +3951,14 @@ function parseShopHits(doc: JsonRec): ShopHit[] {
       const productUrl = asStr(v.url);
       if (!variantId || !productUrl) continue;
       const seller = asRec(v.seller);
-      const sellerName = seller ? (asStr(seller.name) ?? "Shopify store") : "Shopify store";
+      const rawSellerName = seller ? asStr(seller.name) : null;
+      const sellerName = rawSellerName && !GENERIC_RETAILER_RE.test(rawSellerName.trim()) ? rawSellerName : "";
       let shopDomain = seller ? asStr(seller.domain) : null;
       if (!shopDomain && seller) {
         try { shopDomain = new URL(asStr(seller.url) ?? "").hostname; } catch { shopDomain = null; }
       }
       if (!shopDomain) continue;
+      const displaySellerName = sellerName || retailerFromUrl(`https://${shopDomain}/`);
       const avail = asRec(v.availability);
       const available = avail ? avail.available === true : false;
       // Delivery: the cheapest shipping option the catalog itself
@@ -3966,11 +3989,10 @@ function parseShopHits(doc: JsonRec): ShopHit[] {
       // normalizes to "refurbished", so used stock can never
       // headline as if it were new — the AirPods rule, applied to
       // the catalog too.
-      let condition: string | null = condArr.includes("new")
-        ? "new"
-        : condArr.some((c) => /second|used|pre.?owned|renewed|refurb|open.?box|like.?new|gebraucht/.test(c))
-          ? "refurbished"
-          : (condArr[0] ?? null);
+      // Used-family wins over a stray "new" tag on the same variant.
+      let condition: string | null = condArr.some((c) => /second|used|pre.?owned|renewed|refurb|open.?box|like.?new|gebraucht|exzellent|excellent/.test(c))
+        ? "refurbished"
+        : condArr.includes("new") ? "new" : (condArr[0] ?? null);
       if (condition == null) {
         // Some used-goods stores grade stock through an option
         // (Zustand/Condition) instead of the condition field.
@@ -3988,7 +4010,7 @@ function parseShopHits(doc: JsonRec): ShopHit[] {
         imageUrl,
         variantId,
         shopDomain,
-        sellerName,
+        sellerName: displaySellerName,
         priceCents: amount,
         deliveryCents,
         available,
@@ -4299,13 +4321,15 @@ async function searchOffers(
   // The free Shop catalog search runs in parallel with the web
   // evidence pipeline and merges at the end (see below) — it never
   // blocks or breaks the web search: any failure resolves to [].
-  const shopPromise = shopSearchOffers(product, prof.country);
+  const barcode = /^\d{8,14}$/.test(product.trim()) ? product.trim() : null;
+  const searchProduct = barcode ? `EAN ${barcode}` : product;
+  const shopPromise = shopSearchOffers(searchProduct, prof.country);
   // Refurbished stock may headline ONLY when the user's own words
   // asked for it — the one headline rule (headlineEligible).
   const allowRefurb = wantsRefurbished(product);
   const checkedAt = new Date();
   const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
-  const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, product, lang, { ...opts, country: prof.country });
+  const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, searchProduct, lang, { ...opts, country: prof.country });
 
   // ---- Pass 1: deterministic price parsing over all evidence ----
   // Per item, keep only prices in a clean context (not discounts, RRPs
@@ -4320,7 +4344,7 @@ async function searchOffers(
     // and category heuristics below (built for open-web results) do
     // not apply to it — only its own parsed price matters.
     const isScanned = scannedUrl != null && it.url === scannedUrl;
-    if (!isScanned && !offerRelevant(it.title, it.url, it.text, product)) continue;
+    if (!isScanned && !(barcode && `${it.title} ${it.url ?? ""} ${it.text}`.includes(barcode)) && !offerRelevant(it.title, it.url, it.text, product)) continue;
     // Only concrete product pages count as offers — for EVERY search,
     // not just exact-model ones: never content pages, shop search
     // pages, homepages or list/category pages. Category pages carry
@@ -4637,8 +4661,10 @@ async function searchOffers(
           verifiedFromSource, stock: sc.stock, condition: sc.condition, deliveryTime: sc.deliveryTime,
           paymentType: (hasInst ? "both" : "cash") as "cash" | "both",
           monthlyCents: inst.monthlyCents,
-          termMonths: inst.termMonths ?? termMonthsPref,
-          totalPayableCents: inst.totalPayableCents ?? (inst.monthlyCents != null && (inst.termMonths ?? termMonthsPref) ? inst.monthlyCents * (inst.termMonths ?? termMonthsPref!) : null),
+          // Never invent a term/total from the user's preference:
+          // only the source page's own term makes maths.
+          termMonths: inst.termMonths,
+          totalPayableCents: inst.totalPayableCents,
           depositCents: inst.depositCents, aprPercent: inst.aprPercent, financeProvider: inst.provider,
           reviewRating: reviewRating != null && reviewRating >= 1 && reviewRating <= 5 ? reviewRating : null, reviewCount,
           sellerName: seller.name, sellerRatingPct: seller.ratingPct, sellerReviews: seller.reviews,
@@ -4658,10 +4684,10 @@ async function searchOffers(
         const ae = headlineEligible(a, allowRefurb) ? 0 : 1; const be = headlineEligible(b, allowRefurb) ? 0 : 1;
         if (ae !== be) return ae - be;
         if (payMode === "installments") {
+          const at = a.totalPayableCents ?? Number.MAX_SAFE_INTEGER; const bt = b.totalPayableCents ?? Number.MAX_SAFE_INTEGER;
+          if (at !== bt) return at - bt;
           const am = a.monthlyCents ?? Number.MAX_SAFE_INTEGER; const bm = b.monthlyCents ?? Number.MAX_SAFE_INTEGER;
           if (am !== bm) return am - bm;
-          const at = a.totalPayableCents ?? a.totalCents; const bt = b.totalPayableCents ?? b.totalCents;
-          if (at !== bt) return at - bt;
         }
         return a.totalCents - b.totalCents || b.score - a.score;
       });
@@ -4672,8 +4698,8 @@ async function searchOffers(
     // The verdict's "cheapest" is the ONE best offer (headline rule):
     // never an out-of-stock or unasked-refurbished row, even when
     // its number is the lowest on the page.
-    const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
-    const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+    const bestIdx = bestOfferIndex(offers, product); const best = offers[bestIdx >= 0 ? bestIdx : 0]!; const bestEligible = bestIdx >= 0;
+    const parts = [T.found(product, offers.length, fmtEur(best.totalCents || best.priceCents, lang), best.retailer) + (bestEligible ? "" : ` (${best.stock === "out" ? T.excludedOut(fmtEur(best.totalCents || best.priceCents, lang), best.retailer) : T.excludedRefurb(fmtEur(best.totalCents || best.priceCents, lang), best.retailer)})`)];
     if (budgetCents != null) {
       const bestTotal = best.totalCents || best.priceCents;
       if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
@@ -4752,8 +4778,8 @@ async function searchOffers(
     // first row (a scanned link may lead, and out-of-stock /
     // unasked-refurbished rows never headline).
     if (offers.length > 0) {
-      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
-      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      const bestIdx = bestOfferIndex(offers, product); const best = offers[bestIdx >= 0 ? bestIdx : 0]!; const bestEligible = bestIdx >= 0;
+      const parts = [T.found(product, offers.length, fmtEur(best.totalCents || best.priceCents, lang), best.retailer) + (bestEligible ? "" : ` (${best.stock === "out" ? T.excludedOut(fmtEur(best.totalCents || best.priceCents, lang), best.retailer) : T.excludedRefurb(fmtEur(best.totalCents || best.priceCents, lang), best.retailer)})`)];
       if (budgetCents != null) {
         const bestTotal = best.totalCents || best.priceCents;
         if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
@@ -4807,8 +4833,8 @@ async function searchOffers(
     // The verdict is rebuilt from the merged list with the same
     // template, so its "cheapest" can be a catalog offer too.
     if (offers.length > 0) {
-      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
-      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      const bestIdx = bestOfferIndex(offers, product); const best = offers[bestIdx >= 0 ? bestIdx : 0]!; const bestEligible = bestIdx >= 0;
+      const parts = [T.found(product, offers.length, fmtEur(best.totalCents || best.priceCents, lang), best.retailer) + (bestEligible ? "" : ` (${best.stock === "out" ? T.excludedOut(fmtEur(best.totalCents || best.priceCents, lang), best.retailer) : T.excludedRefurb(fmtEur(best.totalCents || best.priceCents, lang), best.retailer)})`)];
       if (budgetCents != null) {
         const bestTotal = best.totalCents || best.priceCents;
         if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
@@ -4838,8 +4864,8 @@ async function searchOffers(
     offers = offers.filter((o) => !hasWrongSiblingModel(o.title ?? "", o.url, product));
     offers = sanitizePriceOffers(product, offers).offers;
     if (offers.length !== before && offers.length > 0) {
-      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
-      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      const bestIdx = bestOfferIndex(offers, product); const best = offers[bestIdx >= 0 ? bestIdx : 0]!; const bestEligible = bestIdx >= 0;
+      const parts = [T.found(product, offers.length, fmtEur(best.totalCents || best.priceCents, lang), best.retailer) + (bestEligible ? "" : ` (${best.stock === "out" ? T.excludedOut(fmtEur(best.totalCents || best.priceCents, lang), best.retailer) : T.excludedRefurb(fmtEur(best.totalCents || best.priceCents, lang), best.retailer)})`)];
       if (budgetCents != null) {
         const bestTotal = best.totalCents || best.priceCents;
         if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
@@ -4894,7 +4920,11 @@ function parseInstallment(text: string, cashCents: number): InstallmentInfo {
   if (monthly == null || monthly >= cashCents || monthly < 100) {
     return provider ? { ...empty, provider, aprPercent: mApr?.[1] ? Number(mApr[1].replace(",", ".")) : null } : empty;
   }
-  const total = monthly != null && term != null && term >= 2 && term <= 60 ? monthly * term + (mDep?.[1] ? (toCentsFromParts(mDep[1]) ?? 0) : 0) : null;
+  let total = monthly != null && term != null && term >= 2 && term <= 60 ? monthly * term + (mDep?.[1] ? (toCentsFromParts(mDep[1]) ?? 0) : 0) : null;
+  // Plausibility band: a plan whose total is far from the cash price
+  // is a teaser/misparse (e.g. €539 claimed as €10.90 x 12) — drop
+  // the invented-looking maths, keep monthly only if itself sane.
+  if (total != null && cashCents > 0 && (total < cashCents * 0.7 || total > cashCents * 1.8)) total = null;
   return {
     monthlyCents: monthly,
     termMonths: term != null && term >= 2 && term <= 60 ? term : null,
@@ -4981,7 +5011,8 @@ function parseStockCondition(text: string): { stock: string; condition: string; 
   // refurbished/used-stock wording (or "used" tied to the item's
   // condition) is what counts.
   if (
-    /\b(b[-\u2010-\u2015]ware|refurbished|generalüberholt|gebraucht|pre-owned|second[-\s]?hand|refurb)\b/i.test(t) ||
+    /\b(b[-\u2010-\u2015]ware|refurbished|generalüberholt|gebraucht|pre-owned|second[-\s]?hand|refurb|open[-\s]?box|like[-\s]?new|neuwertig)\b/i.test(t) ||
+    /(zustand|condition|grade|état|estado)\s*[:\-]?\s*(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)/i.test(t) ||
     /\bused\b[^.]{0,24}\b(like new|condition|item|product|gerät|artikel)\b/i.test(t)
   ) condition = "refurbished";
   const mDel = /(?:lieferzeit|delivery\s*time|lieferung)[^.\n]{0,40}?(\d{1,2}\s*(?:-\s*\d{1,2}\s*)?(?:werktage|arbeitstage|business\s*days|tage|days))/i.exec(t);
@@ -5431,13 +5462,18 @@ async function autoPrepareNegotiationPacks(
     const { lang } = await profileLocale(ctx, profileKey);
     const db = ctx.db<typeof schema>();
     const existing = await db.select().from(schema.negotiations).where(eq(schema.negotiations.dealRequestId, dealId));
-    const haveRetailers = new Set(existing.filter((n) => n.status !== "rejected" && n.status !== "bought").map((n) => n.retailer.trim().toLowerCase()));
-    const totals = offers.map((o) => o.totalCents || o.priceCents);
-    const bestVerified = Math.min(...totals);
-    const top = offers.filter((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer)).slice(0, 3).filter((o) => !haveRetailers.has(o.retailer.trim().toLowerCase()));
+    const haveRetailers = new Set(existing.map((n) => n.retailer.trim().toLowerCase())); // rejected/bought included: never resurrect
+    const eligibleTotals = offers.filter((o) => headlineEligible(o, wantsRefurbished(productName))).map((o) => o.totalCents || o.priceCents);
+    const bestVerified = eligibleTotals.length ? Math.min(...eligibleTotals) : Math.min(...offers.map((o) => o.totalCents || o.priceCents));
+    const seenRetailers = new Set<string>();
+    const top = offers.filter((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) && headlineEligible(o, wantsRefurbished(productName)) && !haveRetailers.has(o.retailer.trim().toLowerCase()))
+      .sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))
+      .filter((o) => { const k = o.retailer.trim().toLowerCase(); if (seenRetailers.has(k)) return false; seenRetailers.add(k); return true; })
+      .slice(0, 3);
     for (const offer of top) {
+      haveRetailers.add(offer.retailer.trim().toLowerCase());
       const sellerPrice = offer.totalCents || offer.priceCents;
-      const opening = targetCents != null ? Math.min(targetCents, Math.round(sellerPrice * 0.92)) : Math.round(sellerPrice * 0.88);
+      const opening = Math.min(bestVerified, targetCents != null ? Math.min(targetCents, Math.round(sellerPrice * 0.92)) : Math.round(sellerPrice * 0.88));
       const walkaway = Math.max(opening, Math.min(sellerPrice, Math.round(bestVerified * 1.02)));
       const eur = (c: number) => `€${(c / 100).toFixed(2)}`;
       const opener = await draftNegotiationMessage(ctx, `Write a short, polite negotiation opener in ${LANG_NAME[lang]} from a buyer to ${offer.retailer} about "${productName}". Their verified price is ${eur(sellerPrice)}; the best verified price anywhere is ${eur(bestVerified)}. The buyer offers ${eur(opening)}, is ready to buy today, and asks if they can meet that price or include delivery. Friendly, specific, under 80 words, plain text only, no subject line.`);
@@ -6730,16 +6766,16 @@ async function executeDealSearch(
   // Auto-draft a negotiation for the best offer so the report is
   // complete in one tap (editable, never sent automatically).
   let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
-  if (offers.length > 0 && existing && existing.bestPriceCents !== Math.min(...offers.map((o) => o.priceCents))) negotiationDraft = null;
-  const draftTarget = offers.find((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
+  if (offers.length > 0 && existing && existing.bestPriceCents !== bestPriceOfOffers(offers, args.query)) negotiationDraft = null;
+  const draftTarget = offers.filter((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) && headlineEligible(o, wantsRefurbished(args.query))).sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))[0];
   if (draftTarget && !negotiationDraft) {
     const best = draftTarget;
-    const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
-    const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
+    const target = args.budgetCents != null && args.budgetCents < (best.totalCents || best.priceCents) ? args.budgetCents : Math.round((best.totalCents || best.priceCents) * 0.9);
+    const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${((best.totalCents || best.priceCents) / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
     // Draft is best-effort colour on a finished report: 1.5s deadline,
     // then an honest template instead of holding the search open.
     negotiationDraft = await withDeadline(providerText(ctx, prompt), 1500, null)
-      ?? `Hi, I'm interested in the ${args.query} listed at €${(best.priceCents / 100).toFixed(2)}. Would you accept €${(target / 100).toFixed(2)}? I'm ready to buy today — happy to proceed straight away if you can meet that price or include delivery. Thanks!`;
+      ?? `Hi, I'm interested in the ${args.query} listed at €${((best.totalCents || best.priceCents) / 100).toFixed(2)}. Would you accept €${(target / 100).toFixed(2)}? I'm ready to buy today — happy to proceed straight away if you can meet that price or include delivery. Thanks!`;
   }
   if (existing) {
     const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
@@ -7138,7 +7174,7 @@ export const Actions = {
       const parsed = toDeal(deal);
       // Offers are price-sorted: the first marketplace offer is the
       // cheapest seller who can actually chat back.
-      const best = parsed.offers.find((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
+      const best = parsed.offers.filter((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) && headlineEligible(o, wantsRefurbished(parsed.query))).sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))[0];
       if (!best) {
         throw new Error(
           parsed.offers.length === 0
@@ -7147,11 +7183,11 @@ export const Actions = {
         );
       }
       const target =
-        parsed.budgetCents != null && parsed.budgetCents < best.priceCents
+        parsed.budgetCents != null && parsed.budgetCents < (best.totalCents || best.priceCents)
           ? parsed.budgetCents
-          : Math.round(best.priceCents * 0.9);
+          : Math.round((best.totalCents || best.priceCents) * 0.9);
       const negLang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
-      const negotiationPrompt = `Write a short, polite negotiation message in ${LANG_NAME[negLang]} from a buyer to ${best.retailer} about "${parsed.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Keep it friendly, specific and under 90 words. Plain text only, no subject line.`;
+      const negotiationPrompt = `Write a short, polite negotiation message in ${LANG_NAME[negLang]} from a buyer to ${best.retailer} about "${parsed.query}". The listed price is €${((best.totalCents || best.priceCents) / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Keep it friendly, specific and under 90 words. Plain text only, no subject line.`;
       const fromProvider = await providerText(ctx, negotiationPrompt);
       const message =
         fromProvider ??
@@ -7378,7 +7414,7 @@ export const Actions = {
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      await db
+      const updated = await db
         .update(schema.wishlistItems)
         .set({
           name: args.name,
@@ -7387,7 +7423,9 @@ export const Actions = {
           targetPriceCents: args.targetPriceCents,
           note: args.note,
         })
-        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
+        .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)))
+        .returning({ id: schema.wishlistItems.id });
+      if (!updated[0]) throw new Error("Wishlist item not found.");
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -7441,7 +7479,7 @@ export const Actions = {
           retailer: item.retailer,
         };
       }
-      const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents, undefined, "cash", null, { profileKey: scope.profileKey });
+      const { offers } = await searchOffers(ctx, item.name, item.targetPriceCents, undefined, "cash", null, { profileKey: scope.profileKey, scannedUrl: item.productUrl ?? null, forceFresh: true });
       // The tracked price is the ONE best offer by the headline rule
       // — never an out-of-stock or unasked-refurbished headline.
       const bestIdx = bestOfferIndex(offers, item.name);
@@ -7449,20 +7487,21 @@ export const Actions = {
       await db
         .update(schema.wishlistItems)
         .set({
-          currentPriceCents: best?.priceCents ?? item.currentPriceCents,
+          currentPriceCents: best ? (best.totalCents || best.priceCents) : item.currentPriceCents,
           retailer: best?.retailer ?? item.retailer,
-          productUrl: best?.url ?? item.productUrl,
+          // Preserve the user's own link; only fill when empty.
+          productUrl: item.productUrl ?? best?.url ?? null,
           lastCheckedAt: new Date(),
         })
         .where(and(eq(schema.wishlistItems.id, args.id), inArray(schema.wishlistItems.userId, scope.visible)));
       // Push alert only on the crossing into target territory, so a
       // price that stays low never spams the device on every check.
-      if (best && item.targetPriceCents != null && best.priceCents <= item.targetPriceCents
+      if (best && item.targetPriceCents != null && (best.totalCents || best.priceCents) <= item.targetPriceCents
         && (item.currentPriceCents == null || item.currentPriceCents > item.targetPriceCents)) {
         const { lang } = await profileLocale(ctx, scope.profileKey);
         await sendPushToScope(ctx, scope, {
           title: srv(lang, "push.dropTitle", { name: exactProductName(item.name) }),
-          body: srv(lang, "push.dropBody", { price: fmtEur(best.priceCents, lang), retailer: best.retailer }),
+          body: srv(lang, "push.dropBody", { price: fmtEur(best.totalCents || best.priceCents, lang), retailer: best.retailer }),
           url: "/",
           tag: `owlget-wish-${item.id}`,
         }).catch(() => undefined);
@@ -7470,7 +7509,7 @@ export const Actions = {
       ctx.invalidateQueries();
       return {
         found: best != null,
-        currentPriceCents: best?.priceCents ?? null,
+        currentPriceCents: best ? (best.totalCents || best.priceCents) : item.currentPriceCents,
         retailer: best?.retailer ?? null,
       };
     },
@@ -8347,7 +8386,7 @@ export const Actions = {
       if (!item) throw new Error("That product is no longer in your library.");
       const { lang } = await profileLocale(ctx, scope.profileKey);
       const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang, "cash", null, { profileKey: scope.profileKey });
-      const eligibleNew = offers.filter((o) => o.stock !== "out" && o.condition !== "refurbished" && (o.totalCents || o.priceCents) > 0);
+      const eligibleNew = offers.filter((o) => headlineEligible(o, false) && (o.totalCents || o.priceCents) > 0);
       const newBest = eligibleNew.length > 0 ? Math.min(...eligibleNew.map((o) => o.totalCents || o.priceCents)) : null;
       const basisCents = newBest ?? item.pricePaidCents;
       const ageMonths = isValidIsoDate(item.purchaseDate)
@@ -8601,6 +8640,16 @@ export const Actions = {
         const gbVisible = gb[0] && (scope.visible.includes(gb[0].userId) || gbMembers.some((m) => scope.visible.includes(m.userId)));
         if (!gbVisible) throw new Error("That group buy was not found in your account.");
       }
+      // Dedupe: same open pack (product+retailer+deal/group) returns
+      // the existing thread — taps/retries never pile duplicates.
+      {
+        const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, " ");
+        const existingPacks = await db.select().from(schema.negotiations).where(inArray(schema.negotiations.userId, scope.visible)).orderBy(desc(schema.negotiations.id));
+        const dup = existingPacks.find((n) => norm(n.productName) === norm(args.productName) && norm(n.retailer) === norm(args.retailer)
+          && (n.dealRequestId ?? null) === (args.dealRequestId ?? null) && (n.groupBuyId ?? null) === (args.groupBuyId ?? null)
+          && n.status !== "rejected" && n.status !== "bought");
+        if (dup) return { negotiation: toNegotiation(dup) };
+      }
       if (!args.groupBuyId && !SELLER_CHAT_MARKETPLACE_RE.test(args.retailer)) {
         throw new Error(
           "Negotiating only works with a marketplace seller you can chat with — eBay, Kleinanzeigen, Alibaba, AliExpress, Vinted, Facebook Marketplace, Depop, Wallapop, Marktplaats, willhaben or Shpock. Shops like Amazon or MediaMarkt don't haggle; for them, use the price-match ask instead.",
@@ -8622,9 +8671,10 @@ export const Actions = {
         const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
         offers = res.offers;
       }
-      const totals = offers.map((o) => o.totalCents || o.priceCents);
+      const eligibleOffers = offers.filter((o) => headlineEligible(o, wantsRefurbished(args.productName)));
+      const totals = eligibleOffers.map((o) => o.totalCents || o.priceCents);
       const bestVerified = totals.length ? Math.min(...totals) : null;
-      const sellerOffer = offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase());
+      const sellerOffer = offers.filter((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase()).sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))[0];
       const sellerPrice = sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified;
       let memberCount = 0;
       if (args.groupBuyId) {
@@ -8633,6 +8683,7 @@ export const Actions = {
       }
       const anchor = sellerPrice ?? bestVerified ?? args.targetPriceCents ?? 0;
       let opening = args.targetPriceCents != null ? Math.min(args.targetPriceCents, Math.round(anchor * 0.92)) : Math.round(anchor * 0.88);
+      if (bestVerified != null) opening = Math.min(opening, bestVerified);
       if (memberCount >= 5) opening = Math.round(opening * 0.93);
       else if (memberCount >= 2) opening = Math.round(opening * 0.96);
       const walkaway = Math.max(opening, Math.min(anchor, Math.round((bestVerified ?? anchor) * 1.02)));
@@ -8643,7 +8694,7 @@ export const Actions = {
         : "No verified competitor price is available — do not invent one; argue with readiness to buy today.";
       const groupLine = memberCount >= 2 ? ` This is a group buy: ${memberCount} buyers are purchasing together (combined value about ${eur(anchor * memberCount)}), which is the main leverage.` : "";
       const base = `Product: "${args.productName}". Seller: ${args.retailer}. The buyer opens at ${eur(opening)}, realistically lands between ${eur(landingLow)} and ${eur(landingHigh)}, and walks away above ${eur(walkaway)}. ${leverageLine}${groupLine} Write in ${LANG_NAME[lang]}, friendly and specific, under 80 words each, plain text only, no subject line.`;
-      const bestOffer = offers.length ? offers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b)) : null;
+      const bestOffer = eligibleOffers.length ? eligibleOffers.reduce((a, b) => ((a.totalCents || a.priceCents) <= (b.totalCents || b.priceCents) ? a : b)) : null;
       const [opener, priceMatch, bundle] = await Promise.all([
         draftNegotiationMessage(ctx, `${base} Write ONE polite opener message only: introduce the buyer, name the opening offer, ready to buy today, ask if they can meet it.`),
         draftNegotiationMessage(ctx, `${base} Write ONE price-match request only: cite ONLY this one verified price — ${bestOffer ? `${eur(bestOffer.totalCents || bestOffer.priceCents)} at ${bestOffer.retailer}` : "the best verified price"} — and ask ${args.retailer} to match it. Do not mention any other price figure.`),
@@ -8666,7 +8717,7 @@ export const Actions = {
           walkawayCents: walkaway || null,
           landingLowCents: landingLow || null,
           landingHighCents: landingHigh || null,
-          productUrl: sellerOffer?.url ?? offers[0]?.url ?? null,
+          productUrl: sellerOffer?.url ?? null,
           logJson: JSON.stringify(log),
         })
         .returning({ id: schema.negotiations.id });
@@ -9080,18 +9131,18 @@ export const Actions = {
                 // Item price, exactly as the manual check stores it —
                 // this field previously flipped between price and
                 // total-incl-delivery depending on which path ran.
-                currentPriceCents: best ? best.priceCents : w.currentPriceCents,
+                currentPriceCents: best ? (best.totalCents || best.priceCents) : w.currentPriceCents,
                 retailer: best ? best.retailer : w.retailer,
                 lastCheckedAt: new Date(),
               })
               .where(and(eq(schema.wishlistItems.id, w.id), inArray(schema.wishlistItems.userId, scope.visible)));
             wishlistChecked += 1;
-            if (best && w.targetPriceCents != null && best.priceCents <= w.targetPriceCents) {
+            if (best && w.targetPriceCents != null && (best.totalCents || best.priceCents) <= w.targetPriceCents) {
               wishlistAtTarget += 1;
               if (w.currentPriceCents == null || w.currentPriceCents > w.targetPriceCents) {
                 await sendPushToScope(ctx, scope, {
                   title: srv(lang, "push.dropTitle", { name: exactProductName(w.name) }),
-                  body: srv(lang, "push.dropBody", { price: fmtEur(best.priceCents, lang), retailer: best.retailer }),
+                  body: srv(lang, "push.dropBody", { price: fmtEur(best.totalCents || best.priceCents, lang), retailer: best.retailer }),
                   url: "/",
                   tag: `owlget-wish-${w.id}`,
                 }).catch(() => undefined);
