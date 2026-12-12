@@ -233,6 +233,7 @@ const dealRow = z.object({
   negotiationDraft: z.string().nullable(),
   bestPriceCents: z.number().nullable(),
   createdAt: z.string(),
+  lastCheckedAt: z.string().nullable(),
 });
 
 // Display title for a stored deal query / negotiation product name.
@@ -485,6 +486,10 @@ function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): nu
   // Stored category/search/filter shells + junk scrape titles are
   // dropped on read, never re-shown as offers (live AirPods failure).
   offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
+  // Wrong sibling model saved before the filter existed (XM4 inside
+  // an XM5 report) is dropped on read — explicit sibling only, a
+  // title silent on the model is not punished here.
+  offers = offers.filter((o) => !hasWrongSiblingModel(o.title ?? "", o.url, row.query));
   offers = sanitizePriceOffers(row.query, offers).offers;
   // The headline figure is the flagged best offer's item price — the
   // same offer that wears the cheapest badge. Offers exist but none
@@ -518,6 +523,10 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   // instead of the shop's logo dressed up as the product.
   offers = offers.map((o) => (o.imageUrl ? { ...o, imageUrl: isJunkProductImage(o.imageUrl) ? null : decodeHtmlEntities(o.imageUrl) } : o));
   offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
+  // Wrong sibling model saved before the filter existed (XM4 inside
+  // an XM5 report) is dropped on read — explicit sibling only, a
+  // title silent on the model is not punished here.
+  offers = offers.filter((o) => !hasWrongSiblingModel(o.title ?? "", o.url, row.query));
   // Price sanity on read: reports saved before the sanity gate existed
   // can carry misprices (XM5 at €18, PS5 at €35, an espresso machine
   // at €2,808). Those offers are purged here so they never render —
@@ -560,6 +569,9 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
     // saved total also uses, so the figures can never disagree.
     bestPriceCents: derivedBestPriceCents(row),
     createdAt: row.createdAt.toISOString(),
+    // Header date = last re-check: a repeat search updates the SAME
+    // row, so createdAt goes stale while prices/verdict are fresh.
+    lastCheckedAt: row.lastCheckedAt ?? null,
   };
 }
 
@@ -729,7 +741,7 @@ function toCentsFromParts(num: string): number | null {
 function parseEuroPrices(text: string): number[] {
   const out = new Set<number>();
   const patterns: RegExp[] = [
-    /(?<![\d.,])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?<![\d.,A-Za-z])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
     // Structured-data prices carry no currency symbol: JSON-LD
@@ -753,7 +765,7 @@ const BAD_PRICE_CTX = /sparen|rabatt|discount|\boff\b|gutschein|coupon|cashback|
 function parseEuroPricesCtx(text: string): { cents: number; bad: boolean }[] {
   const out: { cents: number; bad: boolean }[] = [];
   const patterns: RegExp[] = [
-    /(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?<![\d.,A-Za-z])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
     /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
@@ -1179,21 +1191,45 @@ function modelCodes(product: string): string[] {
   const extra = product.toUpperCase().match(/\b[A-Z]+\d+[A-Z]*\b/g) ?? [];
   return [...new Set([...raw, ...extra].map((c) => c.replace(/[^A-Z0-9]/g, "")))].filter((c) => c.length >= 4);
 }
+// Model variants incl. the short trailing form: WH1000XM5 is also
+// sold/titled as just "XM5", and its sibling is titled "XM4" — the
+// full code alone never matched the sibling, so XM4 offers leaked
+// into XM5 reports (live FAIL 2026-12-12).
+function modelVariants(product: string): string[] {
+  const out = new Set<string>();
+  for (const c of modelCodes(product)) {
+    out.add(c);
+    const tail = /([A-Z]{2,}\d+)$/.exec(c);
+    if (tail?.[1] && tail[1] !== c) out.add(tail[1]);
+  }
+  return [...out];
+}
+// Explicit wrong sibling in title/URL: same model family, different
+// trailing number (WH1000XM4 / XM4 when XM5 was asked).
+function hasWrongSiblingModel(title: string, url: string | null, product: string): boolean {
+  const hay = `${title} ${url ?? ""}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  for (const v of modelVariants(product)) {
+    const m = /^(.*[A-Z])(\d+)$/.exec(v);
+    if (!m) continue;
+    const re = new RegExp(`${m[1]}(\\d+)`, "g");
+    for (const hit of hay.matchAll(re)) if (hit[1] !== m[2]) return true;
+  }
+  return false;
+}
 const ACCESSORY_RE = /ear\s?pads?|earpads|ohrpolster|ersatzpolster|ear\s?cushion|coussinets|almohadillas|cuscinetti|oorkussens|nakładki|kulak\s?pedi|وسائد|case\b|hülle|etui|cover\b|schutzhülle|tasche\b|carrying case|strap|gurt|kabel\b|cable\b|adapter|halterung|mount|ständer|skin\b|folie|screen protector|replacement|ersatzteil|spare part/i;
 function offerRelevant(title: string, url: string | null, text: string, product: string): boolean {
   const hayTitle = `${title} ${url ?? ""}`;
   const codes = modelCodes(product);
   if (codes.length > 0) {
     // Wrong sibling model (e.g. XM4/XM6 when XM5 was asked) is rejected.
-    const wanted = codes[0]!;
-    const siblings = hayTitle.toUpperCase().match(/[A-Z]{1,5}\d{2,}[A-Z0-9]*/g)?.map((c) => c.replace(/[^A-Z0-9]/g, "")) ?? [];
+    if (hasWrongSiblingModel(title, url, product)) return false;
+    const variants = modelVariants(product);
     const normHay = hayTitle.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const hasWanted = normHay.includes(wanted);
+    const hasWanted = variants.some((v) => normHay.includes(v));
     if (!hasWanted) {
-      // A different explicit model code in the title/URL means a different product.
-      if (siblings.some((c) => c.length >= 4 && c !== wanted)) return false;
       // Title/URL silent on the model: accept only if the body names it early.
-      if (!text.slice(0, 400).toUpperCase().replace(/[^A-Z0-9]/g, "").includes(wanted)) return false;
+      const body = text.slice(0, 400).toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!variants.some((v) => body.includes(v))) return false;
     }
     if (ACCESSORY_RE.test(title) && !/kopfhörer|headphones|casque|auriculares|cuffie|koptelefoon|słuchawki|kulaklık|سماعات/i.test(title.replace(/case|hülle|etui/gi, ""))) {
       // Accessory listings whose title is dominated by accessory words.
@@ -1620,15 +1656,19 @@ async function envAiKey(ctx: Ctx, provider: AiProviderId): Promise<string | null
 // Simple in-memory sliding windows per action bucket. On a public
 // deployment these complement the monthly AI usage caps below.
 const rateBuckets = new Map<string, number[]>();
-function rateLimit(bucket: string, max: number, windowMs: number): void {
+function rateLimit(bucket: string, max: number, windowMs: number, caller = "anon"): void {
+  // Per-caller window plus a generous global ceiling: one caller can
+  // no longer lock every other user out of sign-in/search/chat.
   const now = Date.now();
-  const arr = (rateBuckets.get(bucket) ?? []).filter((t) => now - t < windowMs);
-  if (arr.length >= max) {
-    rateBuckets.set(bucket, arr);
-    throw new Error("Too many requests in a short time — Owlget's free-tier protection paused this for a moment. Please wait a minute and try again.");
+  for (const [key, cap] of [[`${bucket}:${caller}`, max], [`${bucket}:*`, max * 20]] as const) {
+    const arr = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (arr.length >= cap) {
+      rateBuckets.set(key, arr);
+      throw new Error("Too many requests in a short time — Owlget's free-tier protection paused this for a moment. Please wait a minute and try again.");
+    }
+    arr.push(now);
+    rateBuckets.set(key, arr);
   }
-  arr.push(now);
-  rateBuckets.set(bucket, arr);
 }
 
 // ---- Price sanity ----
@@ -1645,7 +1685,7 @@ const PRICE_BANDS: { re: RegExp; floorCents: number; ceilCents: number }[] = [
   // name) names the make, and real car prices run from a few hundred
   // euros to well past €100k — the generic €20,000 ceiling would
   // purge legitimate listings. Deliberately wide, like every band.
-  { re: /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|seat|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|maserati|bentley|rolls-royce|land rover|range rover|jaguar|mini|smart|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chrysler|chevrolet|dodge|ram|cadillac|gmc|rivian|lucid|polestar|mg|byd|nio|xpeng|gebrauchtwagen|used car)\b/i, floorCents: 30000, ceilCents: 50000000 },
+  { re: /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|maserati|bentley|rolls-royce|land rover|range rover|jaguar|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chrysler|chevrolet|dodge|ram|cadillac|gmc|rivian|lucid|polestar|mg|byd|nio|xpeng|gebrauchtwagen|used car)\b/i, floorCents: 30000, ceilCents: 50000000 },
   { re: /playstation\s*5|ps5|playstation5/, floorCents: 28000, ceilCents: 130000 },
   { re: /xbox series x/, floorCents: 28000, ceilCents: 120000 },
   { re: /nintendo switch 2/, floorCents: 25000, ceilCents: 90000 },
@@ -3972,6 +4012,7 @@ function parseShopHits(doc: JsonRec): ShopHit[] {
 // appear in the title; otherwise at least half the distinctive
 // tokens must.
 function shopHitMatches(hit: ShopHit, product: string): boolean {
+  if (hasWrongSiblingModel(hit.title, hit.productUrl, product)) return false;
   const codes = modelCodes(product);
   if (codes.length > 0) {
     const hay = hit.title.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -4149,7 +4190,7 @@ async function ucpStoreCheckout(profile: UcpProfile, productTitle: string, quant
     }, 15000);
     if (!doc) return null;
     const hits = parseShopHits(doc);
-    const hit = hits.find((h) => h.available && shopHitMatches(h, productTitle)) ?? hits.find((h) => h.available) ?? null;
+    const hit = hits.find((h) => h.available && shopHitMatches(h, productTitle)) ?? null;
     if (!hit) return null;
     return await shopCreateCheckout(profile.mcpEndpoint, null, hit.variantId, quantity);
   } catch {
@@ -4561,7 +4602,7 @@ async function searchOffers(
         // Amazon free here, €4.99 there) — the note is only a
         // fallback for offers that never got a page-level parse.
         const delivery = o.deliveryCents ?? parseDeliveryCents(o.note);
-        const sellerType = AGG.has(o.retailer) ? "aggregator" : SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) || /marketplace/i.test(o.retailer) ? "marketplace" : "retailer";
+        const sellerType = AGG.has(o.retailer) ? "aggregator" : SELLER_CHAT_MARKETPLACE_RE.test(o.retailer) ? "marketplace" : "retailer";
         const totalCents = o.priceCents + (delivery ?? 0);
         let score = 70;
         if (delivery === 0) score += 10;
@@ -4634,8 +4675,9 @@ async function searchOffers(
     const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
     const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
     if (budgetCents != null) {
-      if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
-      else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+      const bestTotal = best.totalCents || best.priceCents;
+      if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
+      else parts.push(T.over(fmtEur(bestTotal - budgetCents, lang), fmtEur(budgetCents, lang)));
     } else parts.push(T.noBudget);
     { const xn = excludedCheaperNote(offers, product, lang); if (xn) parts.push(xn); }
     parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
@@ -4713,8 +4755,9 @@ async function searchOffers(
       const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
       const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
       if (budgetCents != null) {
-        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
-        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+        const bestTotal = best.totalCents || best.priceCents;
+        if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(bestTotal - budgetCents, lang), fmtEur(budgetCents, lang)));
       } else parts.push(T.noBudget);
       { const xn = excludedCheaperNote(offers, product, lang); if (xn) parts.push(xn); }
       parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
@@ -4767,8 +4810,9 @@ async function searchOffers(
       const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
       const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
       if (budgetCents != null) {
-        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
-        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+        const bestTotal = best.totalCents || best.priceCents;
+        if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(bestTotal - budgetCents, lang), fmtEur(budgetCents, lang)));
       } else parts.push(T.noBudget);
       { const xn = excludedCheaperNote(offers, product, lang); if (xn) parts.push(xn); }
       parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
@@ -4791,13 +4835,15 @@ async function searchOffers(
     const before = offers.length;
     offers = offers.map((o) => sanitizeOfferLink(o, product));
     offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
+    offers = offers.filter((o) => !hasWrongSiblingModel(o.title ?? "", o.url, product));
     offers = sanitizePriceOffers(product, offers).offers;
     if (offers.length !== before && offers.length > 0) {
       const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
       const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
       if (budgetCents != null) {
-        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
-        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+        const bestTotal = best.totalCents || best.priceCents;
+        if (bestTotal <= budgetCents) parts.push(T.under(fmtEur(budgetCents - bestTotal, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(bestTotal - budgetCents, lang), fmtEur(budgetCents, lang)));
       } else parts.push(T.noBudget);
       { const xn = excludedCheaperNote(offers, product, lang); if (xn) parts.push(xn); }
       parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
@@ -5124,7 +5170,7 @@ function productFromMessage(message: string): string | null {
   return t.slice(0, 200);
 }
 const CAR_INTENT_RE =
-  /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|seat|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|land rover|range rover|jaguar|mini|smart|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chevrolet|dodge|cadillac|polestar|gebrauchtwagen|used car|car|auto)\b/i;
+  /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|land rover|range rover|jaguar|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chevrolet|dodge|cadillac|polestar|gebrauchtwagen|used car|car|auto)\b/i;
 function fixChatPlan(
   message: string,
   out: { intent: "deal_search" | "car_search" | "wishlist_add" | "negotiate" | "protect" | "sell" | "data_question" | "general"; product: string | null; budgetEur: number | null; topic: "warranties" | "money" | "reminders" | "owned" | "wishlist" | "savings" | null; reply: string },
@@ -5162,7 +5208,7 @@ function fixChatPlan(
   // year / fuel / seller), never to the retail product pipeline: a
   // deal_search whose product or message names a car make — or the
   // word car/auto itself — is a car_search.
-  if (out.intent === "deal_search" && (CAR_INTENT_RE.test(message) || (out.product && CAR_INTENT_RE.test(out.product)))) {
+  if (out.intent === "deal_search" && !/\b(car seat|child seat|kindersitz|smart ?watch|mini fridge|seat cushion)\b/i.test(message) && (CAR_INTENT_RE.test(message) || (out.product && CAR_INTENT_RE.test(out.product)))) {
     out = { ...out, intent: "car_search" };
   }
   return out;
@@ -5944,7 +5990,7 @@ function parseCarPrices(text: string): { amount: number; currency: string }[] {
   // here with match positions so the mileage-context guard applies —
   // parseEuroPrices alone cannot tell "€ 56.133 km" from a price.
   for (const re of [
-    /(?<![\d.,])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
+    /(?<![\d.,A-Za-z])(\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+[.,]\d{2}|\d+)\s*(?:€|EUR\b)/gi,
     /(?:€|EUR)\s*(\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{1,2})?|\d+)/gi,
     /(\d{2,4})\s*,\s*[–—](?!\d)/g,
     /["']price["']\s*:\s*["']?(\d{1,3}(?:\.\d{3})+(?:,\d{2})|\d{2,5}[.,]\d{2}|\d{3,5})["']?/gi,
@@ -6632,7 +6678,7 @@ async function executeDealSearch(
   args: { query: string; inputUrl?: string; budgetCents?: number; language?: string; paymentMode?: "cash" | "installments"; termMonths?: number; forceFresh?: boolean },
 ): Promise<{ deal: z.infer<typeof dealRow> }> {
   const scope = await resolveScope(ctx, sessionToken);
-  rateLimit("dealSearch", 12, 60_000);
+  rateLimit("dealSearch", 12, 60_000, scope.profileKey);
   const prof = await profileLocale(ctx, scope.profileKey);
   const payPref = await profilePayMode(ctx, scope.profileKey);
   const lang = args.language ? normLang(args.language) : prof.lang;
@@ -6685,8 +6731,9 @@ async function executeDealSearch(
   // complete in one tap (editable, never sent automatically).
   let negotiationDraft: string | null = existing?.negotiationDraft ?? null;
   if (offers.length > 0 && existing && existing.bestPriceCents !== Math.min(...offers.map((o) => o.priceCents))) negotiationDraft = null;
-  if (offers.length > 0 && !negotiationDraft) {
-    const best = offers[0]!;
+  const draftTarget = offers.find((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
+  if (draftTarget && !negotiationDraft) {
+    const best = draftTarget;
     const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
     const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
     // Draft is best-effort colour on a finished report: 1.5s deadline,
@@ -6735,6 +6782,7 @@ async function executeDealSearch(
         negotiationDraft: null,
         bestPriceCents: null,
         createdAt: new Date().toISOString(),
+        lastCheckedAt: new Date().toISOString(),
       },
     };
   }
@@ -6921,7 +6969,7 @@ export const Actions = {
     response: z.object({ deal: dealRow }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("carSearch", 8, 60_000);
+      rateLimit("carSearch", 8, 60_000, scope.profileKey);
       const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
       const prof = await profileLocale(ctx, scope.profileKey);
       const spec: CarSpec = {
@@ -6962,9 +7010,9 @@ export const Actions = {
       // Fuel/gearbox are strict when asked: unknown or wrong fuel
       // never passes a Petrol filter (was: "Not stated" rows shown).
       let offers = searched.offers.filter((o) =>
-        (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
-        (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
-        (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
+        (spec.yearFrom == null || (o.carYear != null && o.carYear >= spec.yearFrom)) &&
+        (spec.yearTo == null || (o.carYear != null && o.carYear <= spec.yearTo)) &&
+        (spec.maxKm == null || (o.carKm != null && o.carKm <= spec.maxKm)) &&
         (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
         (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));
@@ -7002,6 +7050,7 @@ export const Actions = {
             negotiationDraft: null,
             bestPriceCents: bestPriceOfOffers(offers, query),
             createdAt: new Date().toISOString(),
+            lastCheckedAt: new Date().toISOString(),
           },
         };
       }
@@ -7089,7 +7138,7 @@ export const Actions = {
       const parsed = toDeal(deal);
       // Offers are price-sorted: the first marketplace offer is the
       // cheapest seller who can actually chat back.
-      const best = parsed.offers.find((o) => o.sellerType === "marketplace" || SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
+      const best = parsed.offers.find((o) => SELLER_CHAT_MARKETPLACE_RE.test(o.retailer));
       if (!best) {
         throw new Error(
           parsed.offers.length === 0
@@ -7250,7 +7299,7 @@ export const Actions = {
     response: z.object({ items: z.array(wishlistRow) }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("wishlistCheck", 20, 60_000);
+      rateLimit("wishlistCheck", 20, 60_000, scope.profileKey);
       // Automatic misprice cleanup (see listDealRequests).
       await purgeImplausiblePricesForScope(ctx, scope);
       const db = ctx.db<typeof schema>();
@@ -8996,7 +9045,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("autopilot", 6, 60_000);
+      rateLimit("autopilot", 6, 60_000, scope.profileKey);
       const none = { ran: false, wishlistChecked: 0, wishlistAtTarget: 0, protectionChecked: 0, dropsFound: 0, checkedAt: new Date().toISOString() };
       const db = ctx.db<typeof schema>();
       const raw = await getSettingValue(ctx, scope.profileKey);
@@ -9438,11 +9487,18 @@ export const Actions = {
         return { code: existing };
       }
       const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-      let suffix = "";
-      for (let i = 0; i < 6; i++) suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
-      const code = `OWLGET-${suffix}`;
-      await setSettingValue(ctx, scope.referralKey, code);
-      return { code };
+      const db = ctx.db<typeof schema>();
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const bytes = crypto.getRandomValues(new Uint8Array(6));
+        let suffix = "";
+        for (const b of bytes) suffix += alphabet[b % alphabet.length];
+        const code = `OWLGET-${suffix}`;
+        const clash = await db.select().from(schema.settings).where(eq(schema.settings.value, code));
+        if (clash.length > 0) continue;
+        await setSettingValue(ctx, scope.referralKey, code);
+        return { code };
+      }
+      throw new Error("Could not allocate a unique referral code — please try again.");
     },
   }),
 
@@ -9485,7 +9541,7 @@ export const Actions = {
       reply: z.string(),
     }),
     async handler(ctx, args) {
-      rateLimit("chat", 20, 60_000);
+      rateLimit("chat", 20, 60_000, ((args as { sessionToken?: string }).sessionToken ?? "anon").slice(-12));
       const schemaOut = z.object({
         intent: z.enum([
           "deal_search",
@@ -11108,7 +11164,7 @@ export const Actions = {
       limits: z.array(z.string()),
     }),
     async handler(ctx, args) {
-      rateLimit("onePromptAgent", 6, 60_000);
+      rateLimit("onePromptAgent", 6, 60_000, ((args as { sessionToken?: string }).sessionToken ?? "anon").slice(-12));
       const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken))).lang;
       // ---- Understand: connected brain (Gemini → Groq) first,
       // built-in inference next, deterministic extraction last —
@@ -11314,7 +11370,7 @@ export const Actions = {
       let shopDomain = o.shopDomain ?? null;
       if (!variantId && o.url) {
         const hits = await shopLookupHits(o.url, prof.country);
-        const hit = hits.find((h) => h.available) ?? hits[0];
+        const hit = hits.find((h) => h.available && shopHitMatches(h, title));
         if (hit) {
           variantId = hit.variantId;
           shopDomain = hit.shopDomain;
@@ -11876,7 +11932,7 @@ export const Actions = {
       note: z.string().nullable(),
     }),
     async handler(ctx, args) {
-      rateLimit("tts", 40, 60_000);
+      rateLimit("tts", 40, 60_000, ((args as { sessionToken?: string }).sessionToken ?? "anon").slice(-12));
       const uiLang = normLang(args.language);
       const languageCode = LANG_LOCALE[uiLang];
       const rate = args.rate ?? 1;
@@ -12130,7 +12186,7 @@ export const Actions = {
       note: z.string().nullable(),
     }),
     async handler(ctx, args) {
-      rateLimit("transcribe", 20, 60_000);
+      rateLimit("transcribe", 20, 60_000, ((args as { sessionToken?: string }).sessionToken ?? "anon").slice(-12));
       const { lang } = await profileLocale(ctx, await profileKeyForToken(ctx, (args as { sessionToken?: string }).sessionToken));
       const key = await getAiKey(ctx, "groq");
       if (!key) {
@@ -12203,7 +12259,7 @@ export const Actions = {
       note: z.string().nullable(),
     }),
     async handler(ctx, args) {
-      rateLimit("scan", 10, 60_000);
+      rateLimit("scan", 10, 60_000, ((args as { sessionToken?: string }).sessionToken ?? "anon").slice(-12));
       const empty = (summary: string, note: string | null) => ({
         found: false,
         name: null,
@@ -12280,7 +12336,7 @@ export const Actions = {
     }),
     response: authResultSchema,
     handler: async (ctx, args): Promise<AuthResult> => {
-      rateLimit("register", 10, 60_000);
+      rateLimit("register", 10, 60_000, args.email);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(args.email)) return authFail("invalid");
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
@@ -12308,7 +12364,7 @@ export const Actions = {
     response: authResultSchema,
     handler: async (ctx, args): Promise<AuthResult> => {
       const db = ctx.db<typeof schema>();
-      rateLimit("signIn", 10, 60_000);
+      rateLimit("signIn", 10, 60_000, args.email);
       const rows = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
       const user = rows[0];
       if (!user || !user.passwordHash) return authFail("credentials");
@@ -12434,10 +12490,16 @@ export const Actions = {
       // Production deployments can provide the public client IDs as
       // env vars (GOOGLE_OAUTH_CLIENT_ID / FACEBOOK_APP_ID /
       // APPLE_CLIENT_ID); they win over IDs saved in the app.
+      const facebookAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
+      const facebookReady = Boolean(facebookAppId && (await envValue(ctx, "FACEBOOK_APP_SECRET")));
       return {
         googleClientId: (await envValue(ctx, "GOOGLE_OAUTH_CLIENT_ID")) ?? (await getSettingValue(ctx, "oauth_google_client_id")),
-        facebookAppId: (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id")),
-        appleClientId: (await envValue(ctx, "APPLE_CLIENT_ID")) ?? (await getSettingValue(ctx, "oauth_apple_client_id")),
+        // Sign-in requires the app secret for debug_token; without it
+        // the button can only fail, so do not advertise it.
+        facebookAppId: facebookReady ? facebookAppId : null,
+        // Apple sign-in is disabled until JWKS verification exists;
+        // never render a button that cannot succeed.
+        appleClientId: null,
       };
     },
   }),
@@ -12668,7 +12730,7 @@ export const Actions = {
     response: z.object({ sent: z.number(), failed: z.number(), removed: z.number(), configured: z.boolean(), message: z.string() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("push-test", 5, 60_000);
+      rateLimit("push-test", 5, 60_000, scope.profileKey);
       const { lang } = await profileLocale(ctx, scope.profileKey);
       const out = await sendPushToScope(ctx, scope, {
         title: srv(lang, "push.testTitle"),
