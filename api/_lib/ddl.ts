@@ -64,5 +64,9 @@ export const DDL_STATEMENTS: string[] = [
   "CREATE INDEX IF NOT EXISTS idx_listing_channels_listing ON listing_channels (listing_id);",
   "CREATE TABLE IF NOT EXISTS push_subscriptions ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, endpoint text NOT NULL UNIQUE, p256dh text NOT NULL, auth text NOT NULL, user_agent text, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now() );",
   "CREATE INDEX IF NOT EXISTS idx_push_subscriptions_user ON push_subscriptions (user_id);",
-  "ALTER TABLE owned_items ADD COLUMN IF NOT EXISTS negotiation_id integer;"
+  "ALTER TABLE owned_items ADD COLUMN IF NOT EXISTS negotiation_id integer;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_key text;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_state text;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_json text;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_at text;"
 ];
