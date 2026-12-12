@@ -4780,6 +4780,27 @@ async function searchOffers(
   // Stamp the ONE cheapest flag last, on the final validated list,
   // so a fresh report and a re-read report carry the identical
   // badge decision (toDeal re-stamps the same way on read).
+  // Final gate = the SAME filter toDeal applies on read. Without it
+  // the verdict counted offers the read path then dropped ("Found 8"
+  // above 6 cards — the count mismatch). Filter first, then rebuild
+  // the verdict from the survivors so N always equals cards shown.
+  {
+    const before = offers.length;
+    offers = offers.map((o) => sanitizeOfferLink(o, product));
+    offers = offers.filter((o) => o.urlKind === "product" && o.url && isStructurallyValidOfferUrl(o.url) && !isJunkScrapeTitle(o.title));
+    offers = sanitizePriceOffers(product, offers).offers;
+    if (offers.length !== before && offers.length > 0) {
+      const best = offers[bestOfferIndex(offers, product)] ?? offers[0]!;
+      const parts = [T.found(product, offers.length, fmtEur(best.priceCents, lang), best.retailer)];
+      if (budgetCents != null) {
+        if (best.priceCents <= budgetCents) parts.push(T.under(fmtEur(budgetCents - best.priceCents, lang), fmtEur(budgetCents, lang)));
+        else parts.push(T.over(fmtEur(best.priceCents - budgetCents, lang), fmtEur(budgetCents, lang)));
+      } else parts.push(T.noBudget);
+      { const xn = excludedCheaperNote(offers, product, lang); if (xn) parts.push(xn); }
+      parts.push(T.checkedAt(fmtTime(checkedAt, lang)));
+      verdict = parts.join(" ");
+    }
+  }
   offers = markBestOffer(offers, product);
   const result = { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
   if (offers.length > 0 && !scannedUrl) {
@@ -6609,18 +6630,39 @@ async function executeDealSearch(
 ): Promise<{ deal: z.infer<typeof dealRow> }> {
   const scope = await resolveScope(ctx, sessionToken);
   rateLimit("dealSearch", 12, 60_000);
-  const lang = args.language ? normLang(args.language) : (await profileLocale(ctx, scope.profileKey)).lang;
-  const payMode = args.paymentMode ?? ((await profilePayMode(ctx, scope.profileKey)).mode);
+  const prof = await profileLocale(ctx, scope.profileKey);
+  const payPref = await profilePayMode(ctx, scope.profileKey);
+  const lang = args.language ? normLang(args.language) : prof.lang;
+  const payMode = args.paymentMode ?? payPref.mode;
+  const termMonths = args.termMonths ?? payPref.term;
+  const db = ctx.db<typeof schema>();
+  // Durable instant repeat: the in-memory result cache dies with the
+  // Vercel instance, so a repeat landing on a cold instance re-ran
+  // the full 6-9s pipeline. The saved report IS the cache — same
+  // exact ask (lang/country/pay/term/budget/query) checked within
+  // 10 minutes returns as-is: no providers, no history writes, no
+  // draft, no packs. Only "Search again" (forceFresh) and scanned
+  // links bypass it.
+  const searchCacheKey = [lang, prof.country.toUpperCase(), payMode, termMonths ?? "", args.budgetCents ?? "", args.query.trim().toLowerCase().replace(/\s+/g, " ")].join("|");
+  if (!args.forceFresh && !args.inputUrl) {
+    const hit = (await db.select().from(schema.dealRequests)
+      .where(and(inArray(schema.dealRequests.userId, scope.visible), eq(schema.dealRequests.searchCacheKey, searchCacheKey)))
+      .orderBy(desc(schema.dealRequests.id)).limit(1))[0];
+    if (hit && hit.status !== "bought" && hit.status !== "dismissed" && hit.lastCheckedAt
+      && Date.now() - Date.parse(hit.lastCheckedAt) < 10 * 60 * 1000) {
+      const deal = toDeal(hit);
+      if (deal.offers.length > 0) return { deal };
+    }
+  }
   const { offers, verdict } = await searchOffers(
     ctx,
     args.query,
     args.budgetCents ?? null,
     lang,
     payMode,
-    args.termMonths ?? (await profilePayMode(ctx, scope.profileKey)).term,
+    termMonths,
     { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null, profileKey: scope.profileKey },
   );
-  const db = ctx.db<typeof schema>();
   // Price history: every verified check is recorded so Shop can
   // chart how this product's best price moves over time.
   if (offers.length > 0) {
@@ -6662,6 +6704,7 @@ async function executeDealSearch(
       // the row must show the exact page the user pointed at.
       inputUrl: args.inputUrl ?? existing.inputUrl,
       bestPriceCents: bestPriceOfOffers(keepOffers, args.query),
+      ...(offers.length > 0 && !args.inputUrl ? { searchCacheKey, lastCheckedAt: new Date().toISOString() } : {}),
       negotiationDraft: negotiationDraft ?? existing.negotiationDraft,
       status: existing.status === "dismissed" ? "report" : existing.status,
     }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
@@ -6702,6 +6745,7 @@ async function executeDealSearch(
       verdict,
       negotiationDraft,
       bestPriceCents: bestPriceOfOffers(offers, args.query),
+      ...(args.inputUrl ? {} : { searchCacheKey, lastCheckedAt: new Date().toISOString() }),
     })
     .returning();
   const row = inserted[0];
@@ -6892,6 +6936,23 @@ export const Actions = {
         purpose: args.purpose ?? "buy",
       };
       if (!CAR_MARKETS[spec.market]) spec.market = "DE";
+      // Durable instant repeat for cars too (no cache existed at
+      // all): identical spec checked within 10 minutes returns the
+      // saved report, no marketplace re-fetch.
+      const carCacheKey = `car|${lang}|${JSON.stringify(spec)}`;
+      {
+        const db0 = ctx.db<typeof schema>();
+        const hit = (await db0.select().from(schema.dealRequests)
+          .where(and(inArray(schema.dealRequests.userId, scope.visible), eq(schema.dealRequests.searchCacheKey, carCacheKey)))
+          .orderBy(desc(schema.dealRequests.id)).limit(1))[0];
+        if (hit && hit.status !== "bought" && hit.status !== "dismissed" && hit.lastCheckedAt
+          && Date.now() - Date.parse(hit.lastCheckedAt) < 10 * 60 * 1000) {
+          const deal = toDeal(hit);
+          if (deal.offers.length > 0) {
+            return { deal: spec.purpose === "value" ? { ...deal, id: -1 } : deal };
+          }
+        }
+      }
       const searched = await searchCars(ctx, spec, lang);
       // Enforce the stated filters on known specs: a listing whose
       // own page states a year/km/price outside the ask never shows.
@@ -6955,6 +7016,8 @@ export const Actions = {
         await db.update(schema.dealRequests).set({
           offersJson: JSON.stringify(offers),
           verdict,
+          searchCacheKey: carCacheKey,
+          lastCheckedAt: new Date().toISOString(),
           bestPriceCents: bestPriceOfOffers(offers, query),
           status: existing.status === "dismissed" ? "report" : existing.status,
         }).where(and(eq(schema.dealRequests.id, existing.id), inArray(schema.dealRequests.userId, scope.visible)));
@@ -6972,6 +7035,8 @@ export const Actions = {
           offersJson: JSON.stringify(offers),
           verdict,
           negotiationDraft: null,
+          searchCacheKey: carCacheKey,
+          lastCheckedAt: new Date().toISOString(),
           bestPriceCents: bestPriceOfOffers(offers, query),
         })
         .returning();
