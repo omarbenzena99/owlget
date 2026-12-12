@@ -1,0 +1,28 @@
+# Owlget hosted checkout worker — Oracle Always Free / any Docker host.
+#   cp hosted/.env.example .env   # fill OWLGET_WORKER_TOKEN (32+ chars)
+#   docker compose up -d --build
+# The port is bound to the HOST's loopback only. Reach it via
+# Tailscale/WireGuard/SSH tunnel — never publish 8787 publicly:
+# whoever holds the token can queue checkouts in your retailer
+# profiles. Payment still stops for a human; see hosted/HOSTED.md.
+services:
+  owlget-worker:
+    build: .
+    image: owlget-worker:local
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - owlget-data:/data
+    shm_size: "1gb"          # Chromium crashes with the 64MB default
+    mem_limit: 3g
+    cpus: 1.5
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+volumes:
+  owlget-data:

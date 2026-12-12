@@ -1,1 +1,18 @@
-{"dependencies":{"@browserbasehq/stagehand":"4.5.0","zod":"~4.4.3"},"description":"Free local checkout worker: approve once in Owlget, basket/checkout filled automatically, stops at payment.","engines":{"node":">=22.18"},"name":"owlget-checkout-worker","private":true,"scripts":{"start":"node run.mjs"},"type":"module","version":"1.0.0"}
+{
+  "dependencies": {
+    "@browserbasehq/stagehand": "4.5.0",
+    "zod": "~4.4.3"
+  },
+  "description": "Free local checkout worker: approve once in Owlget, basket/checkout filled automatically, stops at payment.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "name": "owlget-checkout-worker",
+  "private": true,
+  "scripts": {
+    "start": "node run.mjs",
+    "hosted": "node hosted/server.mjs"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

@@ -31,3 +31,7 @@ retailer's domain, totals above your approved cap, expired approvals
 Status + screenshot land in `owlget-checkout-status.json/.png`.
 Shopify/UCP stores don't need this — Owlget creates those checkouts
 directly. Paid checkout APIs (Zinc/Rye/CartAI) remain unused by design.
+
+Hosted (free) route: see `hosted/HOSTED.md` — ranked free hosts
+(Oracle Always Free first), queue server, Docker/compose, and the
+honest payment-takeover gap. Nothing is deployed by default.
