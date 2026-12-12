@@ -125,7 +125,9 @@ function AiProviderCard({ meta, status }: { meta: (typeof AI_PROVIDER_META)[numb
           {...FIELDS.saveAiKey.apiKey}
           type="password"
           autoComplete="off"
-          className="min-h-11 min-w-0 flex-1 rounded-full bg-[var(--surface)] px-4 text-sm text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+          spellCheck={false}
+          autoCapitalize="off"
+          className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
           placeholder={connected ? t("ai.keyPhNew") : t("ai.keyPh")}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -293,7 +295,7 @@ function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undef
         onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) save.mutate(); }}
       >
         <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("rapi.ebay.campaign")}><input aria-label={t("rapi.ebay.campaign")} {...FIELDS.saveEbayCredentials.campaignId} className={inputCls} value={campaignId} onChange={(e) => setCampaignId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
@@ -387,7 +389,7 @@ function AmazonApiCard({ status }: { status: RetailerApiStatus["amazon"] | undef
         onSubmit={(e) => { e.preventDefault(); if (accessKey.trim() && secretKey.trim() && partnerTag.trim()) save.mutate(); }}
       >
         <Field label={t("rapi.amazon.accessKey")}><input aria-label={t("rapi.amazon.accessKey")} {...FIELDS.saveAmazonPaapiCredentials.accessKey} className={inputCls} value={accessKey} onChange={(e) => setAccessKey(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("rapi.amazon.secretKey")}><input aria-label={t("rapi.amazon.secretKey")} {...FIELDS.saveAmazonPaapiCredentials.secretKey} type="password" className={inputCls} value={secretKey} onChange={(e) => setSecretKey(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.amazon.secretKey")}><input aria-label={t("rapi.amazon.secretKey")} {...FIELDS.saveAmazonPaapiCredentials.secretKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={secretKey} onChange={(e) => setSecretKey(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("rapi.amazon.partnerTag")}><input aria-label={t("rapi.amazon.partnerTag")} {...FIELDS.saveAmazonPaapiCredentials.partnerTag} className={inputCls} value={partnerTag} onChange={(e) => setPartnerTag(e.target.value)} autoComplete="off" /></Field>
         <Field label={t("rapi.amazon.marketplace")}>
           <select aria-label={t("rapi.amazon.marketplace")} className={inputCls} value={marketplace} onChange={(e) => setMarketplace(e.target.value as (typeof AMAZON_MARKETPLACE_OPTIONS)[number])}>
@@ -476,7 +478,7 @@ function AwinApiCard({ status }: { status: RetailerApiStatus["awin"] | undefined
         onSubmit={(e) => { e.preventDefault(); if (publisherId.trim() && feedApiKey.trim()) save.mutate(); }}
       >
         <Field label={t("rapi.awin.publisherId")}><input aria-label={t("rapi.awin.publisherId")} {...FIELDS.saveAwinCredentials.publisherId} className={inputCls} value={publisherId} onChange={(e) => setPublisherId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
-        <Field label={t("rapi.awin.feedKey")}><input aria-label={t("rapi.awin.feedKey")} {...FIELDS.saveAwinCredentials.feedApiKey} type="password" className={inputCls} value={feedApiKey} onChange={(e) => setFeedApiKey(e.target.value)} autoComplete="off" /></Field>
+        <Field label={t("rapi.awin.feedKey")}><input aria-label={t("rapi.awin.feedKey")} {...FIELDS.saveAwinCredentials.feedApiKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={feedApiKey} onChange={(e) => setFeedApiKey(e.target.value)} autoComplete="off" /></Field>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <button type="submit" className={btnPrimary} disabled={save.isPending || !publisherId.trim() || !feedApiKey.trim()}>
             {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
@@ -615,7 +617,7 @@ function PushAdminCard() {
           <summary className="min-h-11 cursor-pointer text-sm font-bold text-[var(--text)]">{t("pushAdmin.ownKeys")}</summary>
           <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); if (publicKey.trim() && privateKey.trim()) saveOwn.mutate(); }}>
             <Field label={t("pushAdmin.publicKey")}><input aria-label={t("pushAdmin.publicKey")} {...FIELDS.saveVapidKeys.publicKey} className={inputCls} value={publicKey} onChange={(e) => setPublicKey(e.target.value)} autoComplete="off" /></Field>
-            <Field label={t("pushAdmin.privateKey")}><input aria-label={t("pushAdmin.privateKey")} {...FIELDS.saveVapidKeys.privateKey} type="password" className={inputCls} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("pushAdmin.privateKey")}><input aria-label={t("pushAdmin.privateKey")} {...FIELDS.saveVapidKeys.privateKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} autoComplete="off" /></Field>
             <div><button type="submit" className={btnGhost} disabled={saveOwn.isPending || !publicKey.trim() || !privateKey.trim()}>{t("ai.saveKey")}</button></div>
           </form>
         </details>
