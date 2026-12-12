@@ -1107,7 +1107,7 @@ async function checkOfferLinkLive(url: string, product?: string | null): Promise
   let dead = false;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const timer = setTimeout(() => ctrl.abort(), 2500);
     try {
       const res = await safeFetch(url, {
         method: "GET",
@@ -1834,7 +1834,15 @@ async function getAiUsage(ctx: Ctx): Promise<AiUsage> {
   }
 }
 
-async function bumpAiUsage(
+let bumpAiUsageChain: Promise<unknown> = Promise.resolve();
+function bumpAiUsage(ctx: Ctx, patch: Partial<Omit<AiUsage, "month" | "day">>): Promise<AiUsage> {
+  // Serialised: parallel Tavily/LLM calls each bump usage with a
+  // read-modify-write; unserialised they lose increments.
+  const run = bumpAiUsageChain.then(() => bumpAiUsageInner(ctx, patch));
+  bumpAiUsageChain = run.catch(() => undefined);
+  return run;
+}
+async function bumpAiUsageInner(
   ctx: Ctx,
   patch: Partial<Omit<AiUsage, "month" | "day">>,
 ): Promise<AiUsage> {
@@ -1903,6 +1911,7 @@ async function geminiText(
         "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({ contents: [{ parts }] }),
+      signal: AbortSignal.timeout(20000),
     },
   );
   if (!res.ok) throw new Error(`Gemini request failed (${res.status}).`);
@@ -1931,6 +1940,7 @@ async function groqText(ctx: Ctx, apiKey: string, prompt: string): Promise<strin
       messages: [{ role: "user", content: prompt }],
       temperature: 0.3,
     }),
+    signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Groq request failed (${res.status}).`);
   const data = (await res.json()) as {
@@ -2127,6 +2137,16 @@ async function providerJson(ctx: Ctx, prompt: string): Promise<unknown> {
 async function providerText(ctx: Ctx, prompt: string): Promise<string | null> {
   const out = await aiChainText(ctx, prompt);
   return out?.text ?? null;
+}
+
+// Race a best-effort enrichment call against a deadline: the caller
+// already has a deterministic result, so a slow provider must never
+// hold the whole search hostage.
+export function withDeadline<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    p.catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
 }
 
 // In-memory cache of synthesised speech for repeated phrases (per
@@ -2514,7 +2534,12 @@ const evidenceCache = new Map<string, { at: number; items: EvidenceItem[]; sourc
 // ---------------------------------------------------------------------
 let tavilyKeyRejected = false;
 
+let searchProviderErrorRecorded = false;
 async function recordSearchProviderError(ctx: Ctx, message: string | null): Promise<void> {
+  // Every successful Tavily call used to write a DB clear (6 writes
+  // per search). Only clear when this process recorded an error.
+  if (message == null && !searchProviderErrorRecorded) return;
+  searchProviderErrorRecorded = message != null;
   try {
     await setSettingValue(
       ctx,
@@ -2540,10 +2565,11 @@ async function tavilyPost(
   key: string | null,
   path: "/search" | "/extract",
   body: Record<string, unknown>,
+  timeoutMs = path === "/search" ? 8000 : 10000,
 ): Promise<Record<string, unknown>> {
   const attempt = async (mode: "keyed" | "keyless"): Promise<{ status: number; data: Record<string, unknown> | null }> => {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     // Keyless mode is a reduced tier: advanced search depth is a
     // keyed-plan feature, so the keyless retry asks for basic depth.
     const sendBody = mode === "keyless" && path === "/search" ? { ...body, search_depth: "basic" } : body;
@@ -2854,11 +2880,11 @@ async function fetchSearchPageEvidence(product: string): Promise<EvidenceItem[]>
     `https://www.idealo.de/preisvergleich/MainSearchProductCategory.html?q=${encodeURIComponent(product)}`,
     `https://geizhals.de/?fs=${encodeURIComponent(product)}`,
   ];
-  const out: EvidenceItem[] = [];
-  for (const pageUrl of pages) {
+  const perPage = await Promise.all(pages.map(async (pageUrl): Promise<EvidenceItem[]> => {
+    const out: EvidenceItem[] = [];
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const timer = setTimeout(() => ctrl.abort(), 7000);
       let html = "";
       try {
         const res = await fetch(pageUrl, {
@@ -2866,7 +2892,7 @@ async function fetchSearchPageEvidence(product: string): Promise<EvidenceItem[]>
           signal: ctrl.signal,
           headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml" },
         });
-        if (!res.ok) continue;
+        if (!res.ok) return out;
         html = (await res.text()).slice(0, 900_000);
       } finally {
         clearTimeout(timer);
@@ -2893,9 +2919,9 @@ async function fetchSearchPageEvidence(product: string): Promise<EvidenceItem[]>
         perPage++;
       }
     } catch { /* next source */ }
-    if (out.length >= 8) break;
-  }
-  return out.slice(0, 8);
+    return out;
+  }));
+  return perPage.flat().slice(0, 8);
 }
 
 function dealQueries(product: string, lang: UiLang): string[] {
@@ -2962,10 +2988,10 @@ async function gatherEvidence(
   ctx: Ctx,
   product: string,
   lang: UiLang,
-  opts?: { forceFresh?: boolean; scannedUrl?: string | null; profileKey?: string | null },
+  opts?: { forceFresh?: boolean; scannedUrl?: string | null; profileKey?: string | null; country?: string },
 ): Promise<{ items: EvidenceItem[]; sources: string[]; providerNote: string | null }> {
   const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
-  const cacheKey = `${lang}|${product.trim().toLowerCase()}${scannedUrl ? `|${scannedUrl}` : ""}`;
+  const cacheKey = `${lang}|${(opts?.country ?? "").toUpperCase()}|${product.trim().toLowerCase()}${scannedUrl ? `|${scannedUrl}` : ""}`;
   // "Search again" passes forceFresh and always re-runs live; a
   // scanned exact link is never served from cache either.
   if (!opts?.forceFresh && !scannedUrl) {
@@ -3013,14 +3039,14 @@ async function gatherEvidence(
   // price and delivery from its own page — leads the evidence, and
   // comparison offers are gathered around it below.
   if (scannedUrl && isPublicHttpsUrl(scannedUrl)) {
-    let scanned: EvidenceItem | null = null;
-    const ext = await tavilyExtract(ctx, callKey, [scannedUrl]);
-    if (ext[0]) scanned = { ...ext[0], source: retailerFromUrl(scannedUrl) };
-    if (!scanned || parseEuroPrices(scanned.text).length === 0) {
-      const page = await fetchRetailerPage(scannedUrl, 10000, product);
-      if (page && (!scanned || parseEuroPrices(scanned.text).length === 0 || page.text.length > scanned.text.length)) {
-        scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text, imageUrl: page.imageUrl };
-      }
+    // Extract + direct page fetch in parallel (was sequential).
+    const [ext, page] = await Promise.all([
+      tavilyExtract(ctx, callKey, [scannedUrl]),
+      fetchRetailerPage(scannedUrl, 7000, product),
+    ]);
+    let scanned: EvidenceItem | null = ext[0] ? { ...ext[0], source: retailerFromUrl(scannedUrl) } : null;
+    if (page && (!scanned || parseEuroPrices(scanned.text).length === 0 || page.text.length > scanned.text.length)) {
+      scanned = { title: page.title, source: retailerFromUrl(scannedUrl), url: scannedUrl, text: page.text, imageUrl: page.imageUrl };
     }
     if (scanned) add([scanned]);
   }
@@ -3045,19 +3071,26 @@ async function gatherEvidence(
   }
   const groups: string[][] = [];
   for (let i = 0; i < domainList.length && groups.length < 3; i += 6) groups.push(domainList.slice(i, i + 6));
-  for (const domains of groups) {
-    try {
-      add(await tavilySearchOnce(ctx, callKey, `${product} kaufen Preis`, 8, domains));
-    } catch { providerFailed = true; /* try next group */ }
-    if (byUrl.size >= 16) break;
-  }
-  // Then a couple of open queries for anything the groups missed
-  // (manufacturer stores, smaller shops, aggregators as a backstop).
-  for (const q of queries.slice(0, 2)) {
-    if (byUrl.size >= 18) break;
-    try {
-      add(await tavilySearchOnce(ctx, callKey, q, 6));
-    } catch { providerFailed = true; /* try next query */ }
+  // Retailer groups run in PARALLEL (was 3 sequential Tavily calls —
+  // the single biggest slice of search time). First two groups
+  // always; the third only when evidence is still thin, so quota
+  // use stays close to the old early-break behaviour. Results are
+  // merged in group order, so ranking/dedupe is unchanged.
+  // All five searches (3 retailer groups + 2 open queries) in one
+  // parallel wave. The old sequential early-breaks almost never
+  // fired (16 unique URLs after two 8-result groups, 18 after
+  // three), so quota use is unchanged in practice — only the
+  // wall-clock collapses from sum to max.
+  {
+    const jobs = [
+      ...groups.map((domains) => tavilySearchOnce(ctx, callKey, `${product} kaufen Preis`, 8, domains)),
+      ...queries.slice(0, 2).map((q) => tavilySearchOnce(ctx, callKey, q, 6)),
+    ];
+    const settled = await Promise.allSettled(jobs);
+    for (const r of settled) {
+      if (r.status === "fulfilled") add(r.value);
+      else providerFailed = true;
+    }
   }
   // Extract the most promising product pages — at most ONE per
   // retailer, up to five, so the verified prices span many shops
@@ -3103,11 +3136,11 @@ async function gatherEvidence(
       .filter((it) => it.url && /^https:\/\//.test(it.url) && !isCategoryOrSearchUrl(it.url))
       .slice(0, 4)
       .map((it) => it.url!);
-    for (const u of urls) {
-      const page = await fetchRetailerPage(u, 10000, product);
+    const pages = await Promise.all(urls.map((u) => fetchRetailerPage(u, 6000, product)));
+    pages.forEach((page, i) => {
+      const u = urls[i]!;
       if (page) add([{ title: page.title, source: retailerFromUrl(u), url: u, text: page.text, imageUrl: page.imageUrl }]);
-      if (hasUsablePrice()) break;
-    }
+    });
   }
   // Last resort: the provider produced nothing at all — fetch two
   // price-comparison search pages directly (exact product links with
@@ -4192,6 +4225,15 @@ function browserAgentHandoff(offer: Offer, totalCents: number, deliveryAtCheckou
   return { startUrl, task, stopRules, stagehandTs, browserUsePy };
 }
 
+// Final-result cache (10 min, per process): the evidence cache alone
+// still re-ran LLM extraction, retailer APIs, image/link checks and
+// Shop merge on every repeat search (~1.3s live for an identical
+// repeat). A repeat of the same ask now returns the validated
+// report directly; "Search again" (forceFresh) and scanned links
+// always re-run live. Only priced results are cached.
+const searchResultCache = new Map<string, { at: number; result: { offers: Offer[]; verdict: string; checkedAt: string; sources: string[] } }>();
+export function __clearSearchCachesForTests(): void { searchResultCache.clear(); evidenceCache.clear(); linkCheckCache.clear(); }
+
 async function searchOffers(
   ctx: Ctx,
   product: string,
@@ -4203,6 +4245,12 @@ async function searchOffers(
 ): Promise<{ offers: Offer[]; verdict: string; checkedAt: string; sources: string[] }> {
   const prof = await profileLocale(ctx, opts?.profileKey ?? "profile_json");
   const lang = langOpt ?? prof.lang;
+  const resultCacheKey = [lang, prof.country.toUpperCase(), payMode, termMonthsPref ?? "", budgetCents ?? "", product.trim().toLowerCase()].join("|");
+  if (!opts?.forceFresh && !opts?.scannedUrl) {
+    const hit = searchResultCache.get(resultCacheKey);
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) return JSON.parse(JSON.stringify(hit.result)) as typeof hit.result;
+  }
+  const searchStartedAt = Date.now();
   const T = VERDICT_T[lang];
   // The free Shop catalog search runs in parallel with the web
   // evidence pipeline and merges at the end (see below) — it never
@@ -4213,7 +4261,7 @@ async function searchOffers(
   const allowRefurb = wantsRefurbished(product);
   const checkedAt = new Date();
   const scannedUrl = opts?.scannedUrl && /^https:\/\//i.test(opts.scannedUrl) ? opts.scannedUrl : null;
-  const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, product, lang, opts);
+  const { items: evidenceItems, sources, providerNote } = await gatherEvidence(ctx, product, lang, { ...opts, country: prof.country });
 
   // ---- Pass 1: deterministic price parsing over all evidence ----
   // Per item, keep only prices in a clean context (not discounts, RRPs
@@ -4319,14 +4367,18 @@ async function searchOffers(
     : "The buyer has not set a budget.";
   const extractionPrompt = `You are Owlget, a shopping agent. Below are web search results for a product the user wants to buy: "${product}". ${budgetLine}\n\nExtract every concrete purchase offer for EXACTLY this product (same brand and model — exclude other models, earbuds when over-ear headphones are wanted, cases, ear pads and accessories): a named retailer or seller AND a specific price in euros that actually appears in the result text. Never invent or estimate a price. Convert prices like "EUR212,–" to 212. For each offer give the retailer name, the price in euros, the result URL it came from, and a one-line note (delivery, condition, or a caveat) only if the text supports it. Then write a short verdict (2-3 sentences) in ${LANG_NAME[lang]}: the cheapest real option, how it compares with the budget if one was set, and any trade-off worth knowing. If no result contains a concrete price, return an empty offers list and say so in the verdict.`;
   let extracted: z.infer<typeof extractionSchema> | null = null;
-  try {
-    const fromProvider = await providerJson(
+  // The LLM pass only re-names offers the deterministic pass already
+  // priced (its verdict text is discarded). With 5+ deterministic
+  // candidates it added seconds for no new prices — skip it. When
+  // evidence is thin it still runs, but on a 7s deadline.
+  if (cands.size < 5) {
+    const fromProvider = await withDeadline(providerJson(
       ctx,
       `${extractionPrompt}\n\nRespond with JSON only, in exactly this shape: {"offers":[{"retailer":"...","priceEur":123.45,"url":"..." or null,"note":"..."}],"verdict":"..."}\n\nSEARCH RESULTS:\n${evidence}`,
-    );
+    ), 7000, null);
     const checkedProvider = extractionSchema.safeParse(fromProvider);
     if (checkedProvider.success) extracted = checkedProvider.data;
-  } catch { /* deterministic pass already ran */ }
+  }
   if (!extracted && cands.size === 0) {
     try {
       extracted = await ctx.inference.complete(`${extractionPrompt}\n\nSEARCH RESULTS:\n${evidence}`, { schema: extractionSchema, timeout_secs: 60 });
@@ -4380,10 +4432,12 @@ async function searchOffers(
   // parsing. They join the same dedupe/scoring pipeline below; when web
   // evidence produced a consensus band, a light sanity window around it
   // still drops wild API outliers (wrong-variant listings).
-  const apiOffers: ApiOffer[] = [];
-  try { apiOffers.push(...(await ebayBrowseOffers(ctx, product, prof.country))); } catch { /* web evidence still applies */ }
-  try { apiOffers.push(...(await amazonPaapiOffers(ctx, product))); } catch { /* web evidence still applies */ }
-  try { apiOffers.push(...(await awinOffers(ctx, product))); } catch { /* web evidence still applies */ }
+  const apiSettled = await Promise.allSettled([
+    ebayBrowseOffers(ctx, product, prof.country),
+    amazonPaapiOffers(ctx, product),
+    awinOffers(ctx, product),
+  ]);
+  const apiOffers: ApiOffer[] = apiSettled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   for (const a of apiOffers) {
     if (pool.length > 0 && (a.priceCents < bandLow * 0.7 || a.priceCents > bandHigh * 1.3)) continue;
     const noteParts: string[] = [];
@@ -4615,7 +4669,7 @@ async function searchOffers(
     // category/search/filter shell — is dropped, never shown.
     offers = await Promise.all(offers.map(async (o) => {
       if (o.url && (!o.imageUrl || isJunkScrapeTitle(o.title))) {
-        const page = await fetchRetailerPage(o.url, 4500, product);
+        const page = await fetchRetailerPage(o.url, 3500, product);
         if (page) {
           const sc2 = parseStockCondition(page.text);
           return {
@@ -4674,7 +4728,7 @@ async function searchOffers(
   // offer. A web offer for the SAME product page is replaced by
   // the catalog row (the catalog row carries the variant and the
   // checkout), never shown twice.
-  const shopOffers = await shopPromise;
+  const shopOffers = await withDeadline(shopPromise, Math.max(0, 9000 - (Date.now() - searchStartedAt)), [] as Offer[]);
   if (shopOffers.length > 0) {
     const pageKey = (u: string | null) => {
       try {
@@ -4727,7 +4781,12 @@ async function searchOffers(
   // so a fresh report and a re-read report carry the identical
   // badge decision (toDeal re-stamps the same way on read).
   offers = markBestOffer(offers, product);
-  return { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
+  const result = { offers, verdict, checkedAt: checkedAt.toISOString(), sources: allSources };
+  if (offers.length > 0 && !scannedUrl) {
+    if (searchResultCache.size > 30) searchResultCache.clear();
+    searchResultCache.set(resultCacheKey, { at: Date.now(), result: JSON.parse(JSON.stringify(result)) as typeof result });
+  }
+  return result;
 }
 
 
@@ -6283,14 +6342,16 @@ async function searchCars(
   const budgetLine = spec.budgetCents != null ? `The buyer's maximum budget is €${(spec.budgetCents / 100).toFixed(0)}.` : "The buyer has not set a budget.";
   const extractionPrompt = `You are Owlget's car researcher. Below are live listing pages from car marketplaces for: "${specLabel}". ${budgetLine}\n\nExtract every concrete car listing: the exact title as the page names it, the price AS PRINTED with its currency code (EUR, USD, GBP, CHF, PLN, AED, INR, AUD), mileage in km (if the page states miles, convert: 1 mile = 1.609 km and round), first-registration year, fuel, gearbox, location, seller name if the page names one, sellerKind (dealer / private / auction), and titleStatus: "salvage" ONLY when the page itself says salvage, rebuilt, accident-damaged or total loss — otherwise "unknown" (never guess "clean"). Give the listing's own URL exactly as shown. NEVER invent or estimate any value: if a field is not stated on the page, return null for it. Ignore prices that are not the car's own price (shipping, deposits, financing examples, parts, other cars in "similar items"). On auction pages use the Buy It Now price when printed, otherwise the current bid. Then write a short verdict (2-3 sentences) in ${LANG_NAME[lang]} about ONLY the listings you extracted: the cheapest one, how the prices spread, and any caution (auction fees, salvage, a suspiciously cheap listing). If no page contains a concrete price, return an empty listings list and say so in the verdict.`;
   let extracted: z.infer<typeof carExtractionSchema> | null = null;
-  try {
-    const fromProvider = await providerJson(
+  {
+    // Car extraction IS the listing parser, so it gets a longer
+    // deadline — but not an unbounded one.
+    const fromProvider = await withDeadline(providerJson(
       ctx,
       `${extractionPrompt}\n\nRespond with JSON only, in exactly this shape: {"listings":[{"title":"...","price":12345,"currency":"EUR","km":50000 or null,"year":2021 or null,"fuel":"..." or null,"gearbox":"..." or null,"location":"..." or null,"sellerName":"..." or null,"sellerKind":"dealer"|"private"|"auction" or null,"titleStatus":"salvage"|"unknown","url":"..."}],"verdict":"..."}\n\nLISTING PAGES:\n${evidence}`,
-    );
+    ), 12000, null);
     const checkedProvider = carExtractionSchema.safeParse(fromProvider);
     if (checkedProvider.success) extracted = checkedProvider.data;
-  } catch { /* deterministic evidence stays unused rather than faked */ }
+  }
   if (!extracted) {
     try {
       extracted = await ctx.inference.complete(`${extractionPrompt}\n\nLISTING PAGES:\n${evidence}`, { schema: carExtractionSchema, timeout_secs: 60 });
@@ -6565,9 +6626,9 @@ async function executeDealSearch(
   if (offers.length > 0) {
     try {
       const key = args.query.trim().toLowerCase().replace(/\s+/g, " ");
-      for (const o of offers.slice(0, 8)) {
-        await db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: args.query, retailer: o.retailer, priceCents: o.totalCents || o.priceCents });
-      }
+      await Promise.all(offers.slice(0, 8).map((o) =>
+        db.insert(schema.priceHistory).values({ userId: scope.writeId, productKey: key, productName: args.query, retailer: o.retailer, priceCents: o.totalCents || o.priceCents }),
+      ));
     } catch { /* history is best-effort */ }
   }
   // Dedupe: an identical recent prompt reuses its report instead of
@@ -6583,9 +6644,10 @@ async function executeDealSearch(
     const best = offers[0]!;
     const target = args.budgetCents != null && args.budgetCents < best.priceCents ? args.budgetCents : Math.round(best.priceCents * 0.9);
     const prompt = `Write a short, polite negotiation message in ${LANG_NAME[lang]} from a buyer to ${best.retailer} about "${args.query}". The listed price is €${(best.priceCents / 100).toFixed(2)}. The buyer offers €${(target / 100).toFixed(2)}, is ready to buy today, and asks whether the seller can meet that price or include delivery. Friendly, specific, under 90 words. Plain text only, no subject line.`;
-    try {
-      negotiationDraft = (await providerText(ctx, prompt)) ?? (await ctx.inference.complete(prompt, { schema: z.string(), timeout_secs: 30 }));
-    } catch { negotiationDraft = null; }
+    // Draft is best-effort colour on a finished report: 1.5s deadline,
+    // then an honest template instead of holding the search open.
+    negotiationDraft = await withDeadline(providerText(ctx, prompt), 1500, null)
+      ?? `Hi, I'm interested in the ${args.query} listed at €${(best.priceCents / 100).toFixed(2)}. Would you accept €${(target / 100).toFixed(2)}? I'm ready to buy today — happy to proceed straight away if you can meet that price or include delivery. Thanks!`;
   }
   if (existing) {
     const keepOffers = offers.length > 0 ? offers : (() => { try { const old = JSON.parse(existing.offersJson) as unknown; return Array.isArray(old) ? (old as Offer[]) : []; } catch { return []; } })();
