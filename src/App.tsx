@@ -1027,7 +1027,7 @@ function DealCard({ deal }: { deal: Deal }) {
             {displayTitle}
           </h3>
           <p className="text-xs text-[var(--dim)]">
-            {new Date(deal.createdAt).toLocaleDateString(localeOf(getLang()), {
+            {new Date(deal.lastCheckedAt ?? deal.createdAt).toLocaleDateString(localeOf(getLang()), {
               day: "numeric",
               month: "short",
             })}
@@ -12804,13 +12804,13 @@ export function App() {
             {([
               { id: "home" as Tab, label: t("nav.home"), icon: <Home className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
               { id: "deals" as Tab, label: t("sec.shop"), icon: <Bot className="h-5 w-5" aria-hidden />, activeCls: "text-[#7cb518]" },
-              { id: "chat" as Tab, label: t("nav.chat"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, activeCls: "text-[var(--text)]" },
+              { id: "chat" as Tab, label: t("nav.chat"), icon: <MessageCircle className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
               { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, activeCls: "text-[#7c5cd6]" },
-              { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
+              { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[#e14e2b]" },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
-                {b.id === "chat" ? <span className="flex h-9 w-12 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : b.icon}
-                <span className="max-w-full truncate px-0.5">{b.label}</span>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[56px] flex-col items-center justify-center gap-1 py-1.5 text-[10px] font-bold leading-none transition-transform active:scale-95 ${b.id === "chat" ? "text-[var(--text)]" : tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
+                {b.id === "chat" ? <span className="flex h-8 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black ring-1 ring-black/10">{b.icon}</span> : tab === b.id ? <span className="nav-active-pill flex h-8 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] ring-1 ring-[var(--border)]">{b.icon}</span> : <span className="flex h-8 w-11 shrink-0 items-center justify-center">{b.icon}</span>}
+                <span className="max-w-full truncate px-0.5 leading-none">{b.label}</span>
               </button>
             ))}
           </div>
