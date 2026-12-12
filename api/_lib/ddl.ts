@@ -68,5 +68,7 @@ export const DDL_STATEMENTS: string[] = [
   "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_key text;",
   "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_state text;",
   "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_json text;",
-  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_at text;"
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS prepared_checkout_at text;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS search_cache_key text;",
+  "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS last_checked_at text;"
 ];
