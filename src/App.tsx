@@ -510,10 +510,12 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
         query: (vars.q ?? query).trim(),
         language: localeOf(getLang()),
         paymentMode: payMode,
-        // Every explicit search from this form is a fresh live run —
-        // the server bypasses its evidence cache, so "Search again"
-        // can never just re-show the previous (possibly empty) result.
-        forceFresh: vars.forceFresh ?? true,
+        // Repeat of the same ask is INSTANT from the saved report
+        // (server durable cache, 10 min). Only the explicit
+        // "Search again" retry passes forceFresh and re-runs live —
+        // defaulting every submit to forceFresh made every repeat
+        // take the full 6-9s pipeline despite the cache existing.
+        forceFresh: vars.forceFresh ?? false,
         ...(payMode === "installments" && payTerm != null ? { termMonths: payTerm } : {}),
         ...(link ? { inputUrl: link } : {}),
         ...(budgetCents != null ? { budgetCents } : {}),
@@ -524,7 +526,9 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
       setQuery("");
       setUrl("");
       setBudget("");
-      queryClient.invalidateQueries();
+      // Only the deals list changed — invalidating EVERY query
+      // refetched profile/dashboard/etc. behind the result.
+      queryClient.invalidateQueries({ queryKey: ["deals"] });
       onDone(res.deal);
     },
     onError: (e) => setError(e instanceof Error ? e.message : t("deals.ask.errSearch")),
@@ -2358,23 +2362,30 @@ function DealsView() {
   // the just-run search shows, and past reports stay preserved
   // behind the History toggle until explicitly cleared.
   const [showHistory, setShowHistory] = useState(false);
-  const [freshId, setFreshId] = useState<number | null>(null);
+  const [freshDeal, setFreshDeal] = useState<Deal | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const pickMode = (m: "products" | "cars") => {
     setMode(m);
     setShowHistory(false);
-    setFreshId(null);
+    setFreshDeal(null);
     setConfirmClear(false);
     try { window.localStorage.removeItem("owlget-deals-mode"); } catch { /* private mode */ }
   };
   const onFresh = (d: Deal) => {
-    setFreshId(d.id > 0 ? d.id : null);
+    // Render the response itself instantly — waiting for the deals
+    // list refetch to find it by id added a round trip (and showed
+    // nothing) after the search had already answered.
+    setFreshDeal(d.id > 0 ? d : null);
     setShowHistory(false);
     setConfirmClear(false);
   };
   const all = deals.data?.deals ?? [];
-  const history = all.filter((d) => (mode === "cars" ? isCarDeal(d) : !isCarDeal(d)));
-  const fresh = freshId != null ? all.find((d) => d.id === freshId) : undefined;
+  const fresh = freshDeal ?? undefined;
+  // History = PAST reports only: the just-run result is shown as
+  // Latest above, so counting/listing it in History too was the
+  // count mismatch (History (n) included the card already on screen,
+  // and opening History duplicated it).
+  const history = all.filter((d) => (mode === "cars" ? isCarDeal(d) : !isCarDeal(d)) && d.id !== freshDeal?.id);
   const clearHistory = useMutation({
     mutationFn: async () => {
       for (const d of history) await api.deleteDealRequest({ dealId: d.id });
@@ -2382,7 +2393,7 @@ function DealsView() {
     onSuccess: () => {
       setConfirmClear(false);
       setShowHistory(false);
-      if (fresh && history.some((d) => d.id === fresh.id)) setFreshId(null);
+      if (fresh && history.some((d) => d.id === fresh.id)) setFreshDeal(null);
       queryClient.invalidateQueries({ queryKey: ["deals"] });
     },
   });
@@ -7988,7 +7999,6 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         const { deal } = await api.runDealSearch({
           query: plan.product,
           language: localeOf(getLang()),
-          forceFresh: true,
           ...(plan.paymentMode ? { paymentMode: plan.paymentMode } : {}),
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
         });
@@ -10535,7 +10545,7 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const search = useMutation({
-    mutationFn: async (args: { q: string; url?: string }) => api.runDealSearch({ query: args.q, language: localeOf(getLang()), forceFresh: true, ...(args.url ? { inputUrl: args.url } : {}) }),
+    mutationFn: async (args: { q: string; url?: string }) => api.runDealSearch({ query: args.q, language: localeOf(getLang()), ...(args.url ? { inputUrl: args.url } : {}) }),
     onSuccess: () => { queryClient.invalidateQueries(); setMsg(null); go("deals"); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
