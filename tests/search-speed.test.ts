@@ -75,7 +75,7 @@ beforeAll(async () => {
     await sleep(50);
     return new Response("<html><head><title>Sony WH-1000XM5 Wireless Headphones</title></head><body>199,99 €</body></html>", { status: 200, headers: { "content-type": "text/html" } });
   }) as typeof fetch;
-});
+}, 30000);
 afterAll(() => { globalThis.fetch = realFetch; });
 
 describe("search speed", () => {
@@ -93,8 +93,10 @@ describe("search speed", () => {
     console.log(`fresh search ${elapsed}ms tavilySearch=${tavilySearchCalls} extract=${tavilyExtractCalls} gemini=${geminiCalls} maxInFlight=${maxInFlight} offers=${res.deal.offers.length}`);
     expect(res.deal.offers.length).toBeGreaterThanOrEqual(4);
     expect(maxInFlight).toBeGreaterThanOrEqual(2); // parallel, not sequential
-    // Gemini only for the negotiation draft (2s mock), never extraction.
-    expect(geminiCalls).toBe(1);
+    // No Gemini at all: extraction skipped with enough offers, and the
+    // negotiation draft is only written for seller-chat marketplace
+    // offers (none headline here) — never for corporate retailers.
+    expect(geminiCalls).toBe(0);
     expect(elapsed).toBeLessThan(4500);
   });
 
