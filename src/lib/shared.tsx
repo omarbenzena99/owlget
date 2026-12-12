@@ -13,15 +13,26 @@ export function fmt(cents: number | null | undefined): string {
   return fmtMoney(cents);
 }
 
+// Design system (Omar, 2026-12-12): one control language everywhere.
+// Primary buttons 52px, secondary/ghost 48px, radius 16/14px (never
+// pill, never circle except orb/swipe/avatar), inputs 52px with a
+// VISIBLE border and readable placeholder. theme.css carries the same
+// rules for one-off controls that don't use these primitives.
 export const inputCls =
-  "w-full rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:italic placeholder:text-[var(--dim)] shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
-export const labelCls = "block text-sm font-medium text-[var(--text)] mb-1";
+  "ds-input w-full min-w-0 max-w-full rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:border-[#7cb518] focus:outline-none focus:ring-2 focus:ring-[#cdf463]/60";
+export const labelCls = "block text-sm font-semibold text-[var(--text)] mb-1.5";
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_10px_25px_rgba(23,18,33,0.18)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12";
+  "ds-btn-primary inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-6 py-3 text-[15px] font-bold tracking-tight text-[var(--on-accent)] shadow-[0_10px_25px_rgba(23,18,33,0.18)] transition-transform active:scale-[0.98] disabled:opacity-50";
 export const btnLime =
-  "inline-flex items-center justify-center gap-2 rounded-full bg-[#cdf463] px-7 py-3.5 text-[15px] font-bold tracking-tight text-black shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12 w-full sm:w-auto";
+  "ds-btn-primary inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#cdf463] px-7 py-3.5 text-[15px] font-bold tracking-tight text-black shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 w-full sm:w-auto";
 export const btnGhost =
-  "inline-flex items-center justify-center gap-2 rounded-full border-0 bg-[var(--surface-2)] px-5 py-2.5 text-sm font-semibold text-[var(--text)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-11";
+  "ds-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] px-5 py-2.5 text-sm font-semibold text-[var(--text)] transition-transform active:scale-[0.98] disabled:opacity-50";
+// Icon-only actions (trash/delete/copy/close): one square 48px size,
+// never a wide oval from text-button padding.
+export const btnIcon =
+  "ds-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] text-[var(--text)] transition-transform active:scale-95 disabled:opacity-50";
+export const btnDangerIcon =
+  "ds-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] text-[var(--danger)] transition-transform active:scale-95 disabled:opacity-50";
 
 export function Field({
   label,
