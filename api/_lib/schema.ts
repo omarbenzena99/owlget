@@ -43,6 +43,8 @@ export const dealRequests = pgTable("deal_requests", {
   preparedCheckoutState: text("prepared_checkout_state"),
   preparedCheckoutJson: text("prepared_checkout_json"),
   preparedCheckoutAt: text("prepared_checkout_at"),
+  searchCacheKey: text("search_cache_key"),
+  lastCheckedAt: text("last_checked_at"),
   createdAt: createdAt(),
 });
 
