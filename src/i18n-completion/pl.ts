@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Tylko prawdziwe połączenia. Platforma jest uznawana za połączoną dopiero, gdy potwierdzi to jej własny proces logowania — nigdy wcześniej. Dane logowania i tokeny są przechowywane na serwerze Owlget i nigdy nie są wyświetlane.",
   "conn.title": "Połączone konta",
   "consent.accept": "Akceptuj wszystko",
-  "consent.body": "Owlget przechowuje kilka rzeczy na tym urządzeniu, aby aplikacja działała. Twoje logowanie, motyw i język są niezbędne — bez nich aplikacja nie może działać. Historia czatu, postępy w talii ofert i dziennik błędów na urządzeniu to opcjonalne dodatki przechowywane tylko na tym urządzeniu, abyś mógł kontynuować od miejsca, w którym skończyłeś. Owlget nigdy nie używa trackerów reklamowych ani analitycznych.",
+  "consent.body": "Opcjonalnie: czat i postępy na tym urządzeniu. Bez trackerów.",
   "consent.choices": "Wybory dotyczące prywatności",
   "consent.essential": "Tylko niezbędne",
   "consent.statusEssential": "Tylko niezbędne — na tym urządzeniu nie są przechowywane żadne opcjonalne dane.",

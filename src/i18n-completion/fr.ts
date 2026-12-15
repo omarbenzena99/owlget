@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Uniquement de vraies connexions. Une plateforme n’est considérée comme connectée que lorsque son propre processus de connexion le confirme — jamais avant. Les identifiants et les jetons sont conservés sur le serveur d’Owlget et ne sont jamais affichés.",
   "conn.title": "Comptes connectés",
   "consent.accept": "Tout accepter",
-  "consent.body": "Owlget conserve quelques éléments sur cet appareil pour que l’application fonctionne. Votre connexion, votre thème et votre langue sont essentiels — l’application ne peut pas fonctionner sans eux. Votre historique de discussion, votre progression dans le paquet d’offres et le journal d’erreurs sur l’appareil sont des options facultatives conservées uniquement sur cet appareil pour vous permettre de reprendre où vous vous étiez arrêté. Owlget n’utilise jamais de traceurs publicitaires ou d’analyse.",
+  "consent.body": "Optionnel : discussion et progression sur cet appareil. Aucun traceur.",
   "consent.choices": "Choix de confidentialité",
   "consent.essential": "Essentiels uniquement",
   "consent.statusEssential": "Essentiels uniquement — aucun stockage facultatif n’est conservé sur cet appareil.",

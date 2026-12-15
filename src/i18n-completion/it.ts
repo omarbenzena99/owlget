@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Solo collegamenti reali. Un marketplace risulta collegato solo quando lo conferma il suo processo di accesso, mai prima. Credenziali e token sono conservati sul server di Owlget e non vengono mai mostrati.",
   "conn.title": "Account collegati",
   "consent.accept": "Accetta tutto",
-  "consent.body": "Owlget conserva alcune informazioni su questo dispositivo per far funzionare l’app. Accesso, tema e lingua sono essenziali: l’app non può funzionare senza. La cronologia delle chat, i progressi nel mazzo di offerte e il registro degli errori sul dispositivo sono extra facoltativi conservati solo su questo dispositivo, così puoi riprendere da dove avevi lasciato. Owlget non usa mai tracker pubblicitari o di analisi.",
+  "consent.body": "Facoltativo: chat e progressi su questo dispositivo. Nessun tracker.",
   "consent.choices": "Scelte sulla privacy",
   "consent.essential": "Solo essenziali",
   "consent.statusEssential": "Solo essenziali: nessun dato facoltativo viene conservato su questo dispositivo.",

@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Yalnızca gerçek bağlantılar. Bir pazar yeri, ancak kendi giriş akışı bunu doğruladığında bağlı sayılır — asla daha önce değil. Kimlik bilgileri ve tokenlar Owlget'in sunucusunda saklanır ve asla gösterilmez.",
   "conn.title": "Bağlı hesaplar",
   "consent.accept": "Tümünü kabul et",
-  "consent.body": "Owlget, uygulamanın çalışması için bu cihazda birkaç şey saklar. Girişin, teman ve dilin zorunludur — uygulama bunlar olmadan çalışamaz. Sohbet geçmişin, fırsat destesi ilerlemen ve cihazdaki hata günlüğü, kaldığın yerden devam edebilmen için yalnızca bu cihazda saklanan isteğe bağlı eklerdir. Owlget hiçbir zaman reklam veya analiz izleyicileri kullanmaz.",
+  "consent.body": "İsteğe bağlı: sohbet ve ilerleme bu cihazda. Takipçi yok.",
   "consent.choices": "Gizlilik seçimleri",
   "consent.essential": "Yalnızca zorunlu olanlar",
   "consent.statusEssential": "Yalnızca zorunlu olanlar — bu cihazda isteğe bağlı hiçbir depolama tutulmaz.",

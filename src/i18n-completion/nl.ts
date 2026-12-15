@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Alleen echte verbindingen. Een marktplaats geldt pas als verbonden wanneer het eigen aanmeldproces dat aangeeft — nooit eerder. Inloggegevens en tokens worden op de server van Owlget bewaard en nooit getoond.",
   "conn.title": "Verbonden accounts",
   "consent.accept": "Alles accepteren",
-  "consent.body": "Owlget bewaart een paar dingen op dit apparaat zodat de app werkt. Je aanmelding, thema en taal zijn essentieel — de app kan niet zonder. Je chatgeschiedenis, voortgang in het aanbiedingendeck en het foutenlogboek op het apparaat zijn optionele extra’s die alleen op dit apparaat worden bewaard, zodat je verder kunt waar je was gebleven. Owlget gebruikt nooit advertentie- of analysetrackers.",
+  "consent.body": "Optioneel: chat en voortgang op dit apparaat. Geen trackers.",
   "consent.choices": "Privacykeuzes",
   "consent.essential": "Alleen essentieel",
   "consent.statusEssential": "Alleen essentieel — er wordt geen optionele opslag op dit apparaat bewaard.",

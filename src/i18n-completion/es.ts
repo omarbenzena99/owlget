@@ -124,7 +124,7 @@ const dict: Record<string, string> = {
   "conn.sub": "Solo conexiones reales. Un marketplace cuenta como conectado cuando su propio proceso de inicio de sesión lo indica, nunca antes. Las credenciales y los tokens se guardan en el servidor de Owlget y nunca se muestran.",
   "conn.title": "Cuentas conectadas",
   "consent.accept": "Aceptar todo",
-  "consent.body": "Owlget guarda algunas cosas en este dispositivo para que la app funcione. Tu inicio de sesión, tema e idioma son esenciales: la app no puede funcionar sin ellos. Tu historial de chat, el progreso del mazo de ofertas y el registro de errores del dispositivo son extras opcionales que se guardan solo en este dispositivo para que puedas continuar donde lo dejaste. Owlget nunca usa rastreadores de publicidad ni de analítica.",
+  "consent.body": "Opcional: chat y progreso guardados en este dispositivo. Sin rastreadores.",
   "consent.choices": "Opciones de privacidad",
   "consent.essential": "Solo esenciales",
   "consent.statusEssential": "Solo esenciales: no se guarda ningún almacenamiento opcional en este dispositivo.",
