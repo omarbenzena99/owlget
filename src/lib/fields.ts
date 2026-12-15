@@ -2,16 +2,16 @@
 //
 // In Muse, `actionFields<typeof Actions>()` reads each action's Zod
 // request schema at build time and spreads matching HTML constraints
-// (maxLength, min/max, required…) onto the inputs. Outside Muse there is
-// no schema to read at build time, so this returns an empty attribute set
-// for every action/field pair: inputs keep the app's own client-side
-// validation and inline error messages, and the standalone stub applies
-// no length limits. When the real backend is ported, restore server-side
-// validation in the Vercel Functions — never rely on these attributes.
+// (maxLength, min/max, required…) onto the inputs. Outside Muse there
+// is no macro, so this returns an empty attribute set for every
+// action/field pair: inputs keep the app's own client-side validation
+// and inline error messages. The limits themselves are NOT lost — the
+// real backend (api/actions.ts) validates every request against the
+// same Zod schemas server-side, which is the enforcement that matters.
 
 type FieldAttrs = Record<string, never>;
 
-export function actionFields<_TActions>(): Record<string, Record<string, FieldAttrs>> {
+export function actionFields<TActions>(): { [K in keyof TActions]: Record<string, FieldAttrs> } {
   const fieldCache: Record<string, FieldAttrs> = {};
   return new Proxy(
     {},
@@ -26,5 +26,5 @@ export function actionFields<_TActions>(): Record<string, Record<string, FieldAt
         });
       },
     },
-  ) as Record<string, Record<string, FieldAttrs>>;
+  ) as { [K in keyof TActions]: Record<string, FieldAttrs> };
 }

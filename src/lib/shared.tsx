@@ -13,26 +13,15 @@ export function fmt(cents: number | null | undefined): string {
   return fmtMoney(cents);
 }
 
-// Design system (Omar, 2026-12-12): one control language everywhere.
-// Primary buttons 52px, secondary/ghost 48px, radius 16/14px (never
-// pill, never circle except orb/swipe/avatar), inputs 52px with a
-// VISIBLE border and readable placeholder. theme.css carries the same
-// rules for one-off controls that don't use these primitives.
 export const inputCls =
-  "ds-input w-full min-w-0 max-w-full rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 py-3 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:border-[#7cb518] focus:outline-none focus:ring-2 focus:ring-[#cdf463]/60";
-export const labelCls = "block text-sm font-semibold text-[var(--text)] mb-1.5";
+  "min-h-12 w-full min-w-0 rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:text-[var(--dim)] ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
+export const labelCls = "mb-1.5 block text-sm font-semibold text-[var(--text)]";
 export const btnPrimary =
-  "ds-btn-primary inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[var(--accent)] px-6 py-3 text-[15px] font-bold tracking-tight text-[var(--on-accent)] shadow-[0_10px_25px_rgba(23,18,33,0.18)] transition-transform active:scale-[0.98] disabled:opacity-50";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_8px_20px_rgba(23,18,33,0.22)] ring-1 ring-black/10 transition-transform active:scale-[0.98] disabled:opacity-50";
 export const btnLime =
-  "ds-btn-primary inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#cdf463] px-7 py-3.5 text-[15px] font-bold tracking-tight text-black shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 w-full sm:w-auto";
+  "inline-flex items-center justify-center gap-2 rounded-full bg-[#cdf463] px-7 py-3.5 text-[15px] font-bold tracking-tight text-black shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12 w-full sm:w-auto";
 export const btnGhost =
-  "ds-btn inline-flex min-h-[48px] items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] px-5 py-2.5 text-sm font-semibold text-[var(--text)] transition-transform active:scale-[0.98] disabled:opacity-50";
-// Icon-only actions (trash/delete/copy/close): one square 48px size,
-// never a wide oval from text-button padding.
-export const btnIcon =
-  "ds-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] text-[var(--text)] transition-transform active:scale-95 disabled:opacity-50";
-export const btnDangerIcon =
-  "ds-btn inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--surface-2)] text-[var(--danger)] transition-transform active:scale-95 disabled:opacity-50";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border-0 bg-[var(--surface-2)] px-5 py-2.5 text-sm font-semibold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.98] disabled:opacity-50";
 
 export function Field({
   label,
@@ -124,13 +113,24 @@ function optionalStoreKeys(): string[] {
   return ["modo-chat-v1", "owlget-deck-v1", "owlget-deck-streak", ERROR_LOG_KEY, "modo-onboarding-dismissed"];
 }
 export function readConsent(): ConsentChoice {
+  // Read from every store the choice was written to: localStorage is
+  // partitioned/reset in some webviews (viewport or language switch
+  // remounting in a fresh storage partition re-showed the banner),
+  // so the cookie + session copies keep a decided choice decided.
+  const raws: (string | null)[] = [];
+  try { raws.push(window.localStorage.getItem(CONSENT_KEY)); } catch { /* ignore */ }
+  try { raws.push(window.sessionStorage.getItem(CONSENT_KEY)); } catch { /* ignore */ }
   try {
-    const raw = window.localStorage.getItem(CONSENT_KEY);
-    if (raw) {
+    const m = document.cookie.match(new RegExp(`(?:^|; )${CONSENT_KEY}=([^;]*)`));
+    raws.push(m?.[1] ? decodeURIComponent(m[1]) : null);
+  } catch { /* ignore */ }
+  for (const raw of raws) {
+    if (!raw) continue;
+    try {
       const p = JSON.parse(raw) as { optional?: unknown };
       if (typeof p.optional === "boolean") return { decided: true, optional: p.optional };
-    }
-  } catch { /* private mode — treat as undecided */ }
+    } catch { /* try next store */ }
+  }
   return { decided: false, optional: true };
 }
 export function optionalStorageAllowed(): boolean {
@@ -138,7 +138,10 @@ export function optionalStorageAllowed(): boolean {
   return !c.decided || c.optional;
 }
 export function saveConsentChoice(optional: boolean) {
-  try { window.localStorage.setItem(CONSENT_KEY, JSON.stringify({ optional, at: Date.now() })); } catch { /* ignore */ }
+  const raw = JSON.stringify({ optional, at: Date.now() });
+  try { window.localStorage.setItem(CONSENT_KEY, raw); } catch { /* ignore */ }
+  try { window.sessionStorage.setItem(CONSENT_KEY, raw); } catch { /* ignore */ }
+  try { document.cookie = `${CONSENT_KEY}=${encodeURIComponent(raw)}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`; } catch { /* ignore */ }
   if (!optional) {
     for (const k of optionalStoreKeys()) { try { window.localStorage.removeItem(k); } catch { /* ignore */ } }
   }
