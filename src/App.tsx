@@ -21,7 +21,6 @@ Heart,
 Home,
 Camera,
 Captions,
-LibraryBig,
 ListChecks,
 MapPin,
 LifeBuoy,
@@ -78,35 +77,46 @@ Baby,
 Car,
 Armchair,
 Calculator,
-Ship
+Ship,
+BadgePercent,
+Handshake,
+Store,
+ScanBarcode, ReceiptText,
+BellRing
 } from "lucide-react";
 // Web Push service worker, shipped as a real same-origin .js asset
 // (a service worker cannot be a blob/data URL). Scope "./" keeps it
 // controlling the app page wherever Owlget is deployed.
-const pushWorkerAsset = "/owlget-sw.js"; // Vercel: real file in public/ (Muse build imports the .cjs asset)
-const pushWorkerUrl = pushWorkerAsset as unknown as string;
+import * as pushWorkerAsset from "./assets/owlget-sw.worker.cjs" with { type: "file" };
 import headphonesImg from "./assets/headphones.webp";
 import earbudsImg from "./assets/earbuds.jpg";
 import espressoImg from "./assets/espresso.webp";
 import sneakersImg from "./assets/sneakers.webp";
 import laptopImg from "./assets/laptop.webp";
-// Transparent cut-outs of the same four product photos (white studio
-// background flood-keyed out at build time) — these are what float
-// around the hero phone and sit on the savings cards, as in Omar's
-// reference; the opaque originals stay for thumbnails and the deck.
+const pushWorkerUrl = pushWorkerAsset as unknown as string;
+// Transparent cut-outs of the same product photos (white studio
+// background flood-keyed out at build time, no white floor/shadow
+// under any item) — these frame the hero phone and sit on the
+// savings cards; the opaque originals stay for thumbnails and the
+// deck. Categories live in Find deals, not the hero (Omar,
+// 2026-12-14: "add categories rather than products/cars … in find
+// deals").
 import headphonesCut from "./assets/headphones-cut.webp";
 import espressoCut from "./assets/espresso-cut.webp";
 import sneakersCut from "./assets/sneakers-cut.webp";
 import laptopCut from "./assets/laptop-cut.webp";
+import carCut from "./assets/car-cut.webp";
+import controllerCut from "./assets/controller-cut.webp";
+import watchCut from "./assets/watch-cut.webp";
+import airpodsCut from "./assets/airpods-cut.webp";
 import consoleImg from "./assets/console.webp";
 import phoneImg from "./assets/phone.webp";
 import watchImg from "./assets/watch.webp";
 import washerImg from "./assets/washer.webp";
-import companionImg from "./assets/companion.webp";
+import companionImg from "./assets/companion-woman.jpg";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
-import saturnMonoLogo from "./assets/logos/saturn-mono.svg";
 import ottoLogo from "./assets/logos/otto.svg";
 import ebayLogo from "./assets/logos/ebay.svg";
 import zalandoLogo from "./assets/logos/zalando.svg";
@@ -191,10 +201,10 @@ import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
 import { api, type ApiResponse } from "./api";
 import { LANGS, displayMajorToEurCents, eurCentsToDisplayMajor, fmtDateLoc, fmtEurOriginal, getCurrency, getLang, initLang, isRtl, langFromLocale, localeOf, setCurrency, setFxRates, setLang, t, useLang, type Lang } from "./i18n";
 import {
-  FIELDS, Field, HERO_PASTELS, OwlMark, Toggle, btnDangerIcon, btnGhost, btnLime, btnPrimary, fmt,
-  inputCls, labelCls,
-  installErrorCapture, optionalStorageAllowed, readConsent,
-  saveConsentChoice, useAdminData, type ConsentChoice,
+FIELDS, Field, HERO_PASTELS, OwlMark, Toggle, btnGhost, btnLime, btnPrimary, fmt,
+inputCls, labelCls,
+installErrorCapture, optionalStorageAllowed, readConsent,
+saveConsentChoice, type ConsentChoice
 } from "./lib/shared";
 export { fmt, HERO_PASTELS };
 
@@ -301,23 +311,16 @@ const CLIENT_REFURB_QUERY_RE =
   /\b(refurbished|refurb|renewed|gebraucht|generalüberholt|second[-\s]?hand|pre[-\s]?owned|b[-\s]?ware|used)\b/i;
 const CLIENT_REFURB_RETAILER_RE = /back\s?market|refurbed/i;
 const CLIENT_REFURB_TEXT_RE =
-  /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt|open[-\s]?box|like[-\s]?new|neuwertig)\b/i;
-function clientIsRefurbConditionText(text: string | null | undefined): boolean {
-  const t = (text ?? "").trim().toLowerCase();
-  if (!t || /^(new|neu|brand[-\s]?new|neuware)$/.test(t)) return false;
-  if (/refurb|renewed|used|second|pre[-\s]?owned|open[-\s]?box|like[-\s]?new|gebraucht|generalüberholt|b[-\s]?ware|neuwertig|damaged|for[_\s-]?parts|ex[_\s-]?display|customer[_\s-]?return|b[_\s-]?stock|reacondicionado|reconditionné|ricondizionato|gebruikt|używany|yenilenmiş/.test(t)) return true;
-  if (/^(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)$/.test(t)) return true;
-  return /(zustand|condition|grade|état|estado)\s*[:\-]?\s*(exzellent|excellent|sehr gut|very good|gut|good|akzeptabel|acceptable|fair|wie neu)/.test(t);
-}
+  /\b(refurbished|renewed|pre[-\s]?owned|second[-\s]?hand|b[-\s]?ware|gebraucht|generalüberholt)\b/i;
 function clientWantsRefurbished(text: string | null | undefined): boolean {
   return CLIENT_REFURB_QUERY_RE.test(text ?? "");
 }
 function clientIsRefurbOffer(o: ClientOffer): boolean {
-  if (clientIsRefurbConditionText(o.condition)) return true;
+  const cond = (o.condition ?? "").trim().toLowerCase();
+  if (cond === "refurbished" || cond === "used") return true;
   if (CLIENT_REFURB_RETAILER_RE.test(o.retailer)) return true;
-  return CLIENT_REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""} ${o.note ?? ""}`) || clientIsRefurbConditionText(o.title) || clientIsRefurbConditionText(o.note);
+  return CLIENT_REFURB_TEXT_RE.test(`${o.title ?? ""} ${o.url ?? ""}`);
 }
-const CLIENT_CAR_QUERY_RE = /\b(car|cars|auto|fahrzeug|gebrauchtwagen|vw|volkswagen|golf|passat|toyota|ford|bmw|mercedes|audi)\b/i;
 function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
   if (o.stock === "out") return false;
   if (!allowRefurb && clientIsRefurbOffer(o)) return false;
@@ -330,7 +333,7 @@ function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
 export function clientBestOfferIndex(offers: ClientOffer[], query: string): number {
   const flagged = offers.findIndex((o) => o.isBestPrice);
   if (flagged >= 0) return flagged;
-  const allowRefurb = clientWantsRefurbished(query) || CLIENT_CAR_QUERY_RE.test(query);
+  const allowRefurb = clientWantsRefurbished(query);
   let best = -1;
   for (let i = 0; i < offers.length; i++) {
     const o = offers[i]!;
@@ -434,18 +437,19 @@ function EmptyState({
   icon,
   title,
   body,
+  color = "var(--sec-wishlist)",
 }: {
   icon: ReactNode;
   title: string;
   body: string;
+  color?: string;
 }) {
   return (
-    <div className="rounded-[32px] bg-[var(--surface)] px-6 py-10 text-center shadow-[0_20px_50px_rgba(23,18,33,0.06)]">
-      <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#FFB3C7] text-black shadow-sm">
+    <div className="rounded-[24px] bg-[var(--surface)] px-6 py-9 text-center shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
+      <div className="icon-disc mx-auto mb-4 h-14 w-14 text-[var(--on-sec)] ring-1 ring-black/10" style={{ backgroundColor: color }}>
         {icon}
       </div>
-      <p className="owlget-logo mb-1 flex items-center justify-center gap-1.5 text-sm text-[var(--dim)]" aria-hidden><OwlMark size={17} /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-      <p className="font-display text-[17px] font-bold tracking-tight text-[var(--text)]">
+      <p className="font-display text-lg font-extrabold tracking-tight text-[var(--text)]">
         {title}
       </p>
       <p className="mx-auto mt-1 max-w-sm text-sm text-[var(--dim)]">{body}</p>
@@ -496,17 +500,11 @@ function CategorySelect({
 }
 
 // ---------------------------------------------------------------- Deal Agent
-function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
+function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal: Deal) => void; category?: string | null; onClearCategory?: () => void }) {
   useLang();
   const queryClient = useQueryClient();
   const [lastDeal, setLastDeal] = useState<Deal | null>(null);
-  const [query, setQuery] = useState(() => {
-    try {
-      const once = window.sessionStorage.getItem("owlget-deal-query-once");
-      if (once) { window.sessionStorage.removeItem("owlget-deal-query-once"); return once; }
-    } catch { /* private mode */ }
-    return "";
-  });
+  const [query, setQuery] = useState("");
   const [url, setUrl] = useState("");
   const [budget, setBudget] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -519,8 +517,15 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
     mutationFn: async (vars: { q?: string; link?: string; budgetCents?: number | null; forceFresh?: boolean }) => {
       const budgetCents = vars.budgetCents !== undefined ? vars.budgetCents : budget.trim() ? parseEurToCents(budget) : null;
       const link = (vars.link !== undefined ? vars.link : url).trim();
+      // A picked Find-deals category scopes the hunt: the category
+      // rides along in the search words (unless the user already
+      // named it, or this is a retry of an already-scoped report).
+      const rawQuery = (vars.q ?? query).trim();
+      const scopedQuery = category && vars.q === undefined && !rawQuery.toLowerCase().includes(category.toLowerCase())
+        ? `${rawQuery} (${catLabel(category)})`
+        : rawQuery;
       return api.runDealSearch({
-        query: (vars.q ?? query).trim(),
+        query: scopedQuery,
         language: localeOf(getLang()),
         paymentMode: payMode,
         // Repeat of the same ask is INSTANT from the saved report
@@ -568,18 +573,29 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
   return (
     <section
       aria-label={t("deal.askAria")}
-      className="relative overflow-hidden rounded-[20px] bg-[var(--deal-hero-bg)] p-4 text-[var(--hero-text)] sm:p-5"
+      className="flat-top sec-top rounded-[24px] p-3.5 text-[var(--hero-text)] sm:p-5"
+      style={{ "--sec-accent": "var(--sec-deals)" } as CSSProperties}
     >
       <div className="relative">
-      <div className="inline-flex items-center gap-2 rounded-[10px] bg-[#fdeeda] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
+      <div className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-[11px] font-bold tracking-wide text-black ring-1 ring-black/5">
         <Sparkles className="h-3.5 w-3.5" aria-hidden /> {t("deals.ask.badge")}
       </div>
-      <h2 className="font-display mt-2 max-w-lg text-[22px] font-black leading-[1.05] tracking-tight sm:text-[28px]">
-        {t("deals.ask.title").split("\n").map((line, i) => (<span key={i}>{line}{i === 0 && <br />}</span>))}
+      <h2 className="font-display mt-1.5 max-w-2xl text-[20px] font-black leading-[1.05] tracking-tight sm:mt-2 sm:text-[28px]">
+        {t("deals.ask.title").replace("\n", " ")}
       </h2>
-      <p className="mt-1.5 max-w-md text-[13.5px] font-medium leading-snug text-[var(--hero-sub)]">
+      <p className="mt-1.5 max-w-xl text-[13.5px] font-medium leading-snug text-[var(--hero-sub)]">
         {t("deals.ask.sub")}
       </p>
+      {category && (
+        <p className="mt-2.5">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white py-1 pe-1.5 ps-3 text-[13px] font-extrabold text-[#171321] shadow ring-1 ring-black/5">
+            {t("deals.cat.in", { name: catLabel(category) })}
+            <button type="button" onClick={onClearCategory} aria-label={t("deals.cat.clear", { name: catLabel(category) })} className="icon-disc h-6 w-6 bg-[var(--surface-2)] text-[#171321] transition-transform active:scale-90">
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          </span>
+        </p>
+      )}
       <form onSubmit={submit} className="mt-3 grid gap-2.5">
         <div>
           <label htmlFor="deal-query" className="mb-1.5 block pl-2 text-[13px] font-bold uppercase tracking-wide text-[var(--hero-sub)]">
@@ -588,7 +604,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
           <input
             id="deal-query"
             {...FIELDS.runDealSearch.query}
-            className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+            className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
             placeholder={t("deal.queryPh")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -602,7 +618,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
             <input
               id="deal-url"
               {...FIELDS.runDealSearch.inputUrl}
-              className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
               placeholder={t("deals.ask.linkPh")}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
@@ -614,7 +630,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
             </label>
             <input
               id="deal-budget"
-              className="min-h-[52px] w-full rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/35 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+              className="w-full rounded-full border-0 bg-white px-5 py-3.5 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
               placeholder="e.g. 250"
               inputMode="decimal"
               value={budget}
@@ -622,12 +638,12 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
             />
           </div>
         </div>
-        <div className="rounded-[20px] bg-white/10 p-3">
+        <div className="rounded-[20px] bg-[var(--surface)] p-3 ring-1 ring-[var(--border)]">
           <PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); }} />
           <p className="mt-1.5 text-xs font-medium text-[var(--hero-sub)]">{payMode === "cash" ? t("pay.hintCash") : t("pay.hintInst")}</p>
         </div>
         <FormError message={error} />
-        <button type="submit" className={btnLime} disabled={run.isPending}>
+        <button type="submit" className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#171321] px-7 py-3.5 text-[15px] font-bold tracking-tight text-white shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 sm:w-auto" disabled={run.isPending}>
           {run.isPending ? (
             <>
               <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />
@@ -647,7 +663,7 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
         )}
       </form>
       {lastDeal && lastDeal.offers.length === 0 && (
-        <div className="mt-4 rounded-[24px] bg-white/10 p-4" role="status">
+        <div className="mt-4 rounded-[24px] bg-[var(--surface)] p-4 ring-1 ring-[var(--border)]" role="status">
           <p className="text-sm leading-relaxed">{lastDeal.verdict}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button type="button" className={btnGhost} disabled={run.isPending} onClick={() => run.mutate({ q: lastDeal.query, link: lastDeal.inputUrl ?? "", budgetCents: lastDeal.budgetCents, forceFresh: true })}>
@@ -668,17 +684,17 @@ function AskOwlget({ onDone }: { onDone: (deal: Deal) => void }) {
 
 
 // ---------------------------------------------------------------- Countries
-// Choosing a country sets currency + search market ONLY, never language, and
+// Choosing a country sets the currency, suggests the language, and
 // points deal search at that market's shops (server-side domains).
-export const COUNTRIES: { code: string; currency: string }[] = [
-  { code: "DE", currency: "EUR" }, { code: "AT", currency: "EUR" },
-  { code: "CH", currency: "CHF" }, { code: "NL", currency: "EUR" },
-  { code: "BE", currency: "EUR" }, { code: "FR", currency: "EUR" },
-  { code: "ES", currency: "EUR" }, { code: "IT", currency: "EUR" },
-  { code: "PL", currency: "PLN" }, { code: "GB", currency: "GBP" },
-  { code: "IE", currency: "EUR" }, { code: "US", currency: "USD" },
-  { code: "TR", currency: "TRY" }, { code: "AE", currency: "AED" },
-  { code: "SA", currency: "SAR" }, { code: "EG", currency: "EGP" },
+export const COUNTRIES: { code: string; currency: string; lang: Lang }[] = [
+  { code: "DE", currency: "EUR", lang: "de" }, { code: "AT", currency: "EUR", lang: "de" },
+  { code: "CH", currency: "CHF", lang: "de" }, { code: "NL", currency: "EUR", lang: "nl" },
+  { code: "BE", currency: "EUR", lang: "nl" }, { code: "FR", currency: "EUR", lang: "fr" },
+  { code: "ES", currency: "EUR", lang: "es" }, { code: "IT", currency: "EUR", lang: "it" },
+  { code: "PL", currency: "PLN", lang: "pl" }, { code: "GB", currency: "GBP", lang: "en" },
+  { code: "IE", currency: "EUR", lang: "en" }, { code: "US", currency: "USD", lang: "en" },
+  { code: "TR", currency: "TRY", lang: "tr" }, { code: "AE", currency: "AED", lang: "en" },
+  { code: "SA", currency: "SAR", lang: "en" }, { code: "EG", currency: "EGP", lang: "en" },
 ];
 export const CURRENCIES = ["EUR", "CHF", "PLN", "GBP", "USD", "TRY", "AED", "SAR", "EGP"];
 export function countryName(code: string): string {
@@ -707,7 +723,7 @@ export function PayToggle({ mode, term, onChange }: { mode: "cash" | "installmen
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{t("pay.choose")}</span>
-      <div className="ds-segmented inline-flex bg-[var(--surface-2)] p-1" role="radiogroup" aria-label={t("pay.choose")}>
+      <div className="inline-flex rounded-full bg-[var(--surface-2)] p-1" role="radiogroup" aria-label={t("pay.choose")}>
         <button type="button" role="radio" aria-checked={mode === "cash"} onClick={() => onChange("cash", term)} className={`min-h-9 rounded-full px-3.5 text-sm font-bold ${mode === "cash" ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--text)]"}`}>{t("pay.cash")}</button>
         <button type="button" role="radio" aria-checked={mode === "installments"} onClick={() => onChange("installments", term ?? 12)} className={`min-h-9 rounded-full px-3.5 text-sm font-bold ${mode === "installments" ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--text)]"}`}>{t("pay.inst")}</button>
       </div>
@@ -1038,7 +1054,7 @@ function DealCard({ deal }: { deal: Deal }) {
             {displayTitle}
           </h3>
           <p className="text-xs text-[var(--dim)]">
-            {new Date(deal.lastCheckedAt ?? deal.createdAt).toLocaleDateString(localeOf(getLang()), {
+            {new Date(deal.createdAt).toLocaleDateString(localeOf(getLang()), {
               day: "numeric",
               month: "short",
             })}
@@ -1190,7 +1206,7 @@ function DealCard({ deal }: { deal: Deal }) {
                           ("Stock not confirmed") instead of showing
                           no badge and implying availability. */}
                       {(!o.stock || o.stock === "unknown") && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
-                      {clientIsRefurbOffer(o) && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.refurbished")}</span>}
+                      {o.condition === "refurbished" && <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.refurbished")}</span>}
                     </span>
                     {(o.sellerName || o.sellerRatingPct != null || o.sellerVerified || o.sellerTopRated) && (
                       <span className="mt-1 block text-[11px] leading-relaxed">
@@ -1235,11 +1251,10 @@ function DealCard({ deal }: { deal: Deal }) {
                   <td className="px-2 py-2 text-right align-top font-semibold text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
                     {payMode === "installments" && o.monthlyCents != null ? (
                       <>
-                        {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
+                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? payTerm ?? 12) })}
                         <span className="block text-[11px] font-medium text-[var(--dim)]">
                           {o.totalPayableCents != null ? t("pay.totalPayable", { total: fmt(o.totalPayableCents) }) : ""}
                           {o.totalPayableCents != null && o.totalPayableCents > o.totalCents ? ` · ${t("pay.extraVsCash", { amount: fmt(o.totalPayableCents - o.totalCents) })}` : ""}
-                          {o.depositCents ? ` · ${t("pay.deposit", { amount: fmt(o.depositCents) })}` : ""}
                           {o.financeProvider ? ` · ${t("pay.via", { name: o.financeProvider })}` : ""}
                           {o.aprPercent != null ? ` · ${t("pay.apr", { n: String(o.aprPercent) })}` : ""}
                         </span>
@@ -1256,7 +1271,7 @@ function DealCard({ deal }: { deal: Deal }) {
                         </span>
                         {o.monthlyCents != null && (
                           <span className="block text-[11px] font-medium text-[var(--dim)]">
-                            {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
+                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
                             {o.totalPayableCents != null ? ` · ${t("pay.totalPayable", { total: fmt(o.totalPayableCents) })}` : ""}
                           </span>
                         )}
@@ -1421,7 +1436,7 @@ function DealCard({ deal }: { deal: Deal }) {
         )}
         <button
           type="button"
-          className={btnDangerIcon}
+          className={btnGhost}
           aria-label={t("deal.delete", { name: deal.query })}
           onClick={() => remove.mutate()}
           disabled={remove.isPending}
@@ -1521,7 +1536,7 @@ function BuyForm({ deal, onClose }: { deal: Deal; onClose: () => void }) {
           {offerIdx < 0 && <option value="" disabled>{t("err.pickOffer")}</option>}
           {deal.offers.map((o, i) => (
             <option key={i} value={i} disabled={o.stock === "out"}>
-              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : o.stock === "in_stock" ? ` — ${t("offer.inStock")}` : ` — ${t("offer.stockUnknown")}`}{clientIsRefurbOffer(o) ? ` — ${t("offer.refurbished")}` : ""}
+              {o.retailer} — {fmt(o.totalCents || o.priceCents)}{o.stock === "out" ? ` — ${t("offer.outStock")}` : o.stock === "low" ? ` — ${t("offer.lowStock")}` : o.stock === "in_stock" ? ` — ${t("offer.inStock")}` : ` — ${t("offer.stockUnknown")}`}{o.condition === "refurbished" ? ` — ${t("offer.refurbished")}` : ""}
             </option>
           ))}
         </select>
@@ -2047,20 +2062,16 @@ function fmtForeign(cents: number, currency: string): string {
 }
 
 function CopyBlock({ label, text, copyKey, copied, onCopy }: { label: string; text: string; copyKey: string; copied: string | null; onCopy: (key: string, text: string) => void }) {
-  // Collapsed by default: five open code dumps buried the checkout
-  // actions. Label row expands; copy stays one 48px tap inside.
   return (
-    <details className="mt-2 rounded-2xl bg-[var(--surface)] ring-1 ring-[var(--border)]">
-      <summary className="flex cursor-pointer items-center justify-between gap-2 px-3.5 text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">
-        {label}
-      </summary>
-      <div className="px-3.5 pb-3.5">
-        <button type="button" onClick={() => onCopy(copyKey, text)} className="inline-flex min-h-[48px] items-center gap-1.5 rounded-[14px] bg-[var(--surface-2)] px-4 text-sm font-bold ring-1 ring-[var(--input-border)] transition-transform active:scale-95">
-          <Copy className="h-4 w-4" aria-hidden /> {copied === copyKey ? t("agent.copied") : t("agent.copy")}
+    <div className="mt-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{label}</p>
+        <button type="button" onClick={() => onCopy(copyKey, text)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 text-xs font-bold ring-1 ring-[var(--border)] transition-transform active:scale-95">
+          <Copy className="h-3.5 w-3.5" aria-hidden /> {copied === copyKey ? t("agent.copied") : t("agent.copy")}
         </button>
-        <pre className="msg-scroll mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface-2)] p-3 text-[11.5px] leading-relaxed ring-1 ring-[var(--border)]">{text}</pre>
       </div>
-    </details>
+      <pre className="msg-scroll mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-2xl bg-[var(--surface)] p-3 text-[11.5px] leading-relaxed ring-1 ring-[var(--border)]">{text}</pre>
+    </div>
   );
 }
 
@@ -2135,16 +2146,14 @@ function OnePromptAgent() {
     runMut.mutate();
   };
 
-  const [agentPopupBlocked, setAgentPopupBlocked] = useState(false);
   const onApprove = () => {
-    setErr(null); setAgentPopupBlocked(false);
+    setErr(null);
     // Popup-safe, same rule as the Buy card: the tab opens inside
     // the tap and navigates once the server prepared the checkout;
     // a self-handle (in-app webview) counts as blocked and the
     // ready panel's real link below is the way out.
     const win = window.open("about:blank", "_blank");
     const openedNewTab = !!win && win !== window;
-    if (!openedNewTab) setAgentPopupBlocked(true);
     approveMut.mutate(undefined, {
       onSuccess: (r) => {
         setCheckout(r);
@@ -2161,33 +2170,29 @@ function OnePromptAgent() {
   const st = statusQ.data;
 
   return (
-    <section aria-label={t("agent.badge")} className="relative overflow-hidden rounded-[22px] bg-[var(--surface)] p-4 shadow-[0_16px_40px_rgba(23,18,33,0.10)] sm:p-5">
-      <div aria-hidden className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-[#cdf463]/25" />
+    <section aria-label={t("agent.badge")} className="relative overflow-hidden rounded-[24px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-5">
       <div className="relative">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="inline-flex items-center gap-2 rounded-full bg-[#cdf463] px-3 py-1 text-[11px] font-bold tracking-wide text-black">
             <Bot className="h-3.5 w-3.5" aria-hidden /> {t("agent.badge")}
           </span>
           {st && (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--dim)]" role="status">
-              <span className={`h-2 w-2 rounded-full ${st.shopMcpLive ? "bg-[#7cb518]" : "bg-[#ff8a9a]"}`} aria-hidden />
-              {st.shopMcpLive ? t("agent.shopLive") : t("agent.shopDown")}
-              <span aria-hidden>·</span> Gemini {st.geminiConnected ? t("agent.brainOn") : t("agent.brainOff")}
-              <span aria-hidden>·</span> Groq {st.groqConnected ? t("agent.brainOn") : t("agent.brainOff")}
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-[var(--dim)]" role="status">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><span className={`h-2 w-2 shrink-0 rounded-full ${st.shopMcpLive ? "bg-[#7cb518]" : "bg-[#ff8a9a]"}`} aria-hidden />{st.shopMcpLive ? t("agent.shopLive") : t("agent.shopDown")}</span>
             </span>
           )}
         </div>
-        <h2 className="font-display mt-2 text-[22px] font-black leading-[1.05] tracking-tight sm:text-[28px]">{t("agent.title")}</h2>
+        <h2 className="font-display mt-2.5 text-[20px] font-black leading-[1.08] tracking-tight sm:text-[24px]">{t("agent.title")}</h2>
         <p className="mt-1.5 max-w-xl text-[13.5px] font-medium leading-snug text-[var(--dim)]">{t("agent.sub")}</p>
 
         <form onSubmit={submit} className="mt-3 grid gap-2.5">
           <div>
-            <label htmlFor="agent-prompt" className="mb-1.5 block pl-2 text-[13px] font-bold uppercase tracking-wide text-[var(--dim)]">{t("agent.promptLabel")}</label>
+            <label htmlFor="agent-prompt" className="mb-1.5 block pl-2 text-sm font-semibold text-[var(--dim)]">{t("agent.promptLabel")}</label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="agent-prompt"
                 {...FIELDS.runOnePromptAgent.prompt}
-                className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
                 placeholder={t("agent.promptPh")}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -2201,7 +2206,6 @@ function OnePromptAgent() {
           </div>
         </form>
         {err && <p className="mt-2 text-sm font-bold text-[var(--danger)]" role="alert">{err}</p>}
-        {agentPopupBlocked && checkout && <p role="alert" className="text-sm font-bold text-[var(--accent)]">{t("buy.popupBlocked")}</p>}
 
         {run && (
           <div className="mt-4 grid gap-3">
@@ -2236,7 +2240,7 @@ function OnePromptAgent() {
                   {quoteOffer?.imageUrl ? (
                     <img src={quoteOffer.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
                   ) : (
-                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+                    <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
                   )}
                   <div className="min-w-0">
                     <p className="font-display text-[15px] font-extrabold leading-snug">{run.parsed.quantity > 1 ? `${run.parsed.quantity} × ` : ""}{run.quote.productTitle}</p>
@@ -2319,9 +2323,8 @@ function OnePromptAgent() {
           </div>
         )}
 
-        <div className="mt-4 border-t border-[var(--border)] pt-3.5">
-          <p className="font-display text-sm font-extrabold">{t("agent.ucpTitle")}</p>
-          <p className="mt-0.5 text-[13px] leading-relaxed text-[var(--dim)]">{t("agent.ucpSub")}</p>
+        <details className="mt-4 border-t border-[var(--border)] pt-3.5">
+          <summary className="flex min-h-11 cursor-pointer items-center font-display text-sm font-extrabold">{t("agent.ucpTitle")}</summary>
           <form
             className="mt-2 flex flex-col gap-2 sm:flex-row"
             onSubmit={(e) => {
@@ -2354,7 +2357,7 @@ function OnePromptAgent() {
                 : t("agent.ucpNo", { host: ucpRes.host })}
             </p>
           )}
-        </div>
+        </details>
       </div>
     </section>
   );
@@ -2367,17 +2370,21 @@ function DealsView() {
     queryKey: ["deals"],
     queryFn: () => api.listDealRequests({ limit: 30 }),
   });
-  // Products is ALWAYS the Find deals default. Cars opens only from
-  // the homepage Cars band's one-shot intent (consumed on mount);
-  // a remembered Cars choice must never hijack later visits.
-  const [mode, setMode] = useState<"products" | "cars">(() => {
+  // Find deals opens on CATEGORIES, not a Products/Cars toggle
+  // (Omar, 2026-12-14). No category picked ("All") is the default;
+  // Motors opens the car search, every other category scopes the
+  // product hunt. The homepage Cars band's one-shot intent lands
+  // straight on Motors (consumed on mount); a remembered choice
+  // must never hijack later visits.
+  const [category, setCategory] = useState<string | null>(() => {
     try {
       const once = window.sessionStorage.getItem("owlget-deals-mode-once");
       window.sessionStorage.removeItem("owlget-deals-mode-once");
       window.localStorage.removeItem("owlget-deals-mode");
-      return once === "cars" ? "cars" : "products";
-    } catch { return "products"; }
+      return once === "cars" ? "Motors" : null;
+    } catch { return null; }
   });
+  const isMotors = category === "Motors";
   // Saved reports are HISTORY, not the default view (Omar,
   // 2026-12-11): Find deals opens clean on the search forms, only
   // the just-run search shows, and past reports stay preserved
@@ -2385,8 +2392,8 @@ function DealsView() {
   const [showHistory, setShowHistory] = useState(false);
   const [freshDeal, setFreshDeal] = useState<Deal | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const pickMode = (m: "products" | "cars") => {
-    setMode(m);
+  const pickCategory = (c: string | null) => {
+    setCategory(c);
     setShowHistory(false);
     setFreshDeal(null);
     setConfirmClear(false);
@@ -2406,7 +2413,7 @@ function DealsView() {
   // Latest above, so counting/listing it in History too was the
   // count mismatch (History (n) included the card already on screen,
   // and opening History duplicated it).
-  const history = all.filter((d) => (mode === "cars" ? isCarDeal(d) : !isCarDeal(d)) && d.id !== freshDeal?.id);
+  const history = all.filter((d) => (isMotors ? isCarDeal(d) : !isCarDeal(d)) && d.id !== freshDeal?.id);
   const clearHistory = useMutation({
     mutationFn: async () => {
       for (const d of history) await api.deleteDealRequest({ dealId: d.id });
@@ -2420,15 +2427,34 @@ function DealsView() {
   });
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
-      <div className="ds-segmented flex w-full max-w-full bg-[var(--surface)] p-1 shadow-[0_8px_24px_rgba(23,18,33,0.06)] sm:w-fit" role="group" aria-label={`${t("car.mode.products")} / ${t("car.mode.cars")}`}>
-        <button type="button" aria-pressed={mode === "products"} onClick={() => pickMode("products")} className={`inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-transform active:scale-95 sm:flex-none ${mode === "products" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
-          <Tag className="h-4 w-4" aria-hidden /> {t("car.mode.products")}
-        </button>
-        <button type="button" aria-pressed={mode === "cars"} onClick={() => pickMode("cars")} className={`inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-bold transition-transform active:scale-95 sm:flex-none ${mode === "cars" ? "bg-[var(--lime)] text-[var(--on-lime)]" : "text-[var(--text)]"}`}>
-          <Car className="h-4 w-4" aria-hidden /> {t("car.mode.cars")}
-        </button>
+      {/* Categories, not Products/Cars: one flat tile per category —
+          the same round icon disc + colour the library uses per
+          category (CAT_ART) — wrapping in a tidy grid (5 across on
+          phones, one row of 10 on desktop), never a sideways scroll.
+          The picked tile fills with the Find-deals lime; Motors
+          swaps in the car search, the rest scope the hunt below. */}
+      <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10 sm:gap-2" role="group" aria-label={t("deals.cat.aria")}>
+        {([null, ...CATEGORIES] as (string | null)[]).map((c) => {
+          const picked = category === c;
+          const art = c ? (CAT_ART[c] ?? CAT_ART.Other!) : null;
+          return (
+            <button
+              key={c ?? "all"}
+              type="button"
+              aria-pressed={picked}
+              aria-label={c ? t("hero.catAria", { name: catLabel(c) }) : t("deals.cat.all")}
+              onClick={() => pickCategory(c)}
+              className={`flex h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-[18px] px-0.5 py-1.5 text-center ring-1 transition-transform active:scale-95 sm:h-[72px] ${picked ? "bg-[var(--sec-deals)] text-[var(--on-sec)] shadow-[var(--shadow-card)] ring-black/10" : "bg-[var(--surface)] text-[var(--text)] ring-[var(--border)]"}`}
+            >
+              <span aria-hidden className={`icon-disc h-9 w-9 text-[#171321] ring-1 ring-black/10 sm:h-10 sm:w-10 ${picked ? "bg-white/80" : (art?.cls ?? "bg-[var(--sec-deals)]")}`}>
+                {art ? art.icon : <Tag className="h-5 w-5" aria-hidden />}
+              </span>
+              <span className="w-full truncate text-[11px] font-extrabold leading-[1.05] sm:text-xs">{c ? catLabel(c) : t("deals.cat.all")}</span>
+            </button>
+          );
+        })}
       </div>
-      {mode === "cars" ? <CarSearchForm onResult={onFresh} /> : <><OnePromptAgent /><AskOwlget onDone={onFresh} /></>}
+      {isMotors ? <CarSearchForm onResult={onFresh} /> : <><AskOwlget onDone={onFresh} category={category} onClearCategory={() => pickCategory(null)} /><OnePromptAgent /></>}
       {fresh && !showHistory && (
         <>
           <p className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("deal.latestResult")}</p>
@@ -2650,7 +2676,7 @@ function WishCard({
   const [category, setCategory] = useState(item.category);
   const [url, setUrl] = useState(item.productUrl ?? "");
   const [target, setTarget] = useState(
-    item.targetPriceCents != null ? dispMajor(item.targetPriceCents) : "",
+    item.targetPriceCents != null ? String(item.targetPriceCents / 100) : "",
   );
   const [note, setNote] = useState(item.note ?? "");
   const atTarget =
@@ -2658,33 +2684,20 @@ function WishCard({
     item.currentPriceCents != null &&
     item.currentPriceCents <= item.targetPriceCents;
 
-  const [editMsg, setEditMsg] = useState<string | null>(null);
-  const openEdit = () => {
-    // Re-sync from the latest item (a price check may have updated
-    // link/price since mount) so saving never overwrites newer data.
-    setName(item.name); setCategory(item.category); setUrl(item.productUrl ?? "");
-    setTarget(item.targetPriceCents != null ? dispMajor(item.targetPriceCents) : "");
-    setNote(item.note ?? ""); setEditMsg(null); setEditing(true);
-  };
   const save = useMutation({
-    mutationFn: async () => {
-      const targetCents = target.trim() ? parseEurToCents(target) : null;
-      if (!name.trim() || (target.trim() && (targetCents == null || targetCents <= 0))) throw new Error(t("wish.editInvalid"));
-      if (url.trim() && !/^https:\/\//i.test(url.trim())) throw new Error(t("wish.editInvalid"));
-      return api.updateWishlistItem({
+    mutationFn: async () =>
+      api.updateWishlistItem({
         id: item.id,
         name: name.trim(),
         category,
         productUrl: url.trim() ? url.trim() : null,
-        targetPriceCents: targetCents,
+        targetPriceCents: target.trim() ? parseEurToCents(target) : null,
         note: note.trim() ? note.trim() : null,
-      });
-    },
+      }),
     onSuccess: () => {
-      setEditing(false); setEditMsg(null);
+      setEditing(false);
       queryClient.invalidateQueries();
     },
-    onError: (e) => setEditMsg(t("wish.editFailed", { msg: e instanceof Error ? e.message : t("common.error") })),
   });
 
   return (
@@ -2765,7 +2778,6 @@ function WishCard({
           <Field label={t("form.notes")}>
             <input aria-label={t("form.notes")} {...FIELDS.updateWishlistItem.note} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
           </Field>
-          {editMsg && <p role="status" className="text-sm font-medium text-[var(--accent)]">{editMsg}</p>}
           <div className="flex gap-2">
             <button type="submit" className={btnPrimary} disabled={save.isPending}>
               {t("wish.save")}
@@ -2781,12 +2793,12 @@ function WishCard({
             <RefreshCw className={`h-4 w-4 ${checking ? "animate-spin" : ""}`} aria-hidden />
             {checking ? t("wish.checking") : t("wish.check")}
           </button>
-          <button type="button" className={btnGhost} onClick={openEdit}>
+          <button type="button" className={btnGhost} onClick={() => setEditing(true)}>
             {t("wish.edit")}
           </button>
           <button
             type="button"
-            className={btnDangerIcon}
+            className={btnGhost}
             aria-label={t("wish.remove", { name: item.name })}
             onClick={onRemove}
           >
@@ -2887,20 +2899,19 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
   });
 
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
       <SectionHero
         badge={t("sec.own")}
         title={t("feat.products.t")}
         sub={t("feat.products.c")}
-        gradient="bg-[#e3d7ff]"
-        darkText
-        icon={<LibraryBig className="h-6 w-6" aria-hidden />}
+        accent="var(--sec-library)"
+        icon={<PackageCheck className="h-5 w-5" aria-hidden />}
         panel="library"
         ask={ask}
         chips={[
           { label: t("lib.add"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => setShowForm(true) },
           { label: t("chat.chip3"), icon: <ShieldCheck className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip3")) },
-          { label: t("chat.chip6"), icon: <LibraryBig className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip6")) },
+          { label: t("chat.chip6"), icon: <PackageCheck className="h-3.5 w-3.5" aria-hidden />, onClick: () => ask(t("chat.chip6")) },
         ]}
       />
       {/* Library at a glance: ONE compact strip with the honest
@@ -2911,11 +2922,11 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         const underWarranty = list.filter((i) => i.warrantyEndDate && i.warrantyEndDate >= todayStr()).length;
         const watchingN = list.filter((i) => i.protectionStatus === "watching" || i.protectionStatus === "drop_found").length;
         return (
-          <section aria-label={t("own.statValue")} className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-[18px] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow-card)]">
-            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><Package className="h-4 w-4" aria-hidden /> <strong className="font-display text-base font-black text-[var(--text)]">{list.length}</strong> {t("prof.statOwned")}</span>
-            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><Wallet className="h-4 w-4" aria-hidden /> <strong className="font-display text-base font-black text-[var(--text)]">{fmt(totalValue)}</strong> {t("own.statValue")}</span>
-            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><ShieldCheck className="h-4 w-4" aria-hidden /> <strong className="font-display text-base font-black text-[var(--text)]">{underWarranty}</strong> {t("own.statWarranty")}</span>
-            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><TrendingDown className="h-4 w-4" aria-hidden /> <strong className="font-display text-base font-black text-[var(--text)]">{watchingN}</strong> {t("wid.protection")}</span>
+          <section aria-label={t("own.statValue")} className="grid grid-cols-2 items-center gap-x-3 gap-y-2.5 rounded-[20px] bg-[var(--surface)] px-4 py-3.5 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:flex sm:flex-wrap sm:gap-x-5">
+            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><span aria-hidden className="icon-disc h-7 w-7 bg-[var(--sec-library)] text-[var(--on-sec)]"><PackageCheck className="h-4 w-4" /></span> <strong className="font-display text-base font-black text-[var(--text)]">{list.length}</strong> {t("prof.statOwned")}</span>
+            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><span aria-hidden className="icon-disc h-7 w-7 bg-[var(--sec-profile)] text-[var(--on-sec)]"><Wallet className="h-4 w-4" /></span> <strong className="font-display text-base font-black text-[var(--text)]">{fmt(totalValue)}</strong> {t("own.statValue")}</span>
+            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><span aria-hidden className="icon-disc h-7 w-7 bg-[var(--sec-scan)] text-[var(--on-sec)]"><ShieldCheck className="h-4 w-4" /></span> <strong className="font-display text-base font-black text-[var(--text)]">{underWarranty}</strong> {t("own.statWarranty")}</span>
+            <span className="inline-flex items-center gap-1.5 text-sm text-[var(--dim)]"><span aria-hidden className="icon-disc h-7 w-7 bg-[var(--sec-wishlist)] text-[var(--on-sec)]"><BellRing className="h-4 w-4" /></span> <strong className="font-display text-base font-black text-[var(--text)]">{watchingN}</strong> {t("wid.protection")}</span>
           </section>
         );
       })()}
@@ -2923,8 +2934,8 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
       {/* Slim add toolbar: scan a photo or open the add form — two
           small buttons, no giant card. Pasting a receipt lives in
           the Receipt tab below the products. */}
-      <div className="flex flex-wrap items-center gap-2">
-        <label className={`${btnGhost} cursor-pointer`}>
+      <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <label className={`${btnGhost} min-w-0 cursor-pointer px-3 text-center`}>
           <Camera className="h-4 w-4" aria-hidden /> {scanning ? t("lib.reading") : t("lib.choosePhoto")}
           <input
             type="file"
@@ -2937,7 +2948,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         </label>
         <button
           type="button"
-          className={btnPrimary}
+          className={`${btnPrimary} min-w-0 px-3`}
           aria-expanded={showForm}
           onClick={() => setShowForm((s) => !s)}
         >
@@ -2989,7 +3000,7 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
             <input aria-label={t("lib.model")} {...FIELDS.addOwnedItem.modelNumber} className={inputCls} value={modelNumber} onChange={(e) => setModelNumber(e.target.value)} />
           </Field>
           <Field label={t("lib.ean")}>
-            <input aria-label={t("lib.ean")} {...FIELDS.addOwnedItem.ean} inputMode="numeric" className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
+            <input aria-label={t("lib.ean")} {...FIELDS.addOwnedItem.ean} className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
           </Field>
           <Field label={t("lib.mpn")}>
             <input aria-label={t("lib.mpn")} {...FIELDS.addOwnedItem.mpn} className={inputCls} value={mpn} onChange={(e) => setMpn(e.target.value)} />
@@ -3026,7 +3037,8 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
       {items.isPending && <p className="text-sm text-[var(--dim)]">{t("lib.loading")}</p>}
       {items.data && items.data.items.length === 0 && !showForm && (
         <EmptyState
-          icon={<LibraryBig className="h-5 w-5" aria-hidden />}
+          icon={<PackageCheck className="h-5 w-5" aria-hidden />}
+          color="var(--sec-library)"
           title={t("lib.emptyTitle")}
           body={t("lib.emptyBody")}
         />
@@ -3045,11 +3057,12 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
         <SubTabs
           value={tool}
           onChange={setTool}
+          activeCls="bg-[var(--sec-library)] text-[var(--on-sec)]"
           tabs={[
-            { id: "receipt", label: t("receipt.title") },
-            { id: "reminders", label: t("rem.title") },
-            { id: "gift", label: t("gift.cards") },
-            { id: "coupons", label: t("gift.coupons") },
+            { id: "receipt", label: t("receipt.title"), icon: <ReceiptText className="h-4 w-4" aria-hidden />, color: "var(--sec-library)" },
+            { id: "reminders", label: t("rem.title"), icon: <BellRing className="h-4 w-4" aria-hidden />, color: "var(--sec-chat)" },
+            { id: "gift", label: t("gift.cards"), icon: <Gift className="h-4 w-4" aria-hidden />, color: "var(--sec-together)" },
+            { id: "coupons", label: t("gift.coupons"), icon: <Ticket className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
           ]}
         />
         {tool === "receipt" && <ReceiptInbox />}
@@ -3140,7 +3153,7 @@ function GiftWallet({ part }: { part: "cards" | "coupons" }) {
         <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!cTitle.trim()) { setGErr(t("gift.emptyCoupons")); return; } setGErr(null); saveCoupon.mutate(); }}>
           <Field label={t("gift.couponTitle")}><input aria-label={t("gift.couponTitle")} {...FIELDS.saveCoupon.title} className={inputCls} value={cTitle} onChange={(e) => setCTitle(e.target.value)} /></Field>
           <Field label={t("gift.store")}><input aria-label={t("gift.store")} className={inputCls} value={cStore} onChange={(e) => setCStore(e.target.value)} /></Field>
-          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} inputMode="decimal" className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
+          <Field label={t("gift.discount")}><input aria-label={t("gift.discount")} className={inputCls} value={cDisc} onChange={(e) => setCDisc(e.target.value)} /></Field>
           <Field label={t("gift.code")}><input aria-label={t("gift.code")} className={inputCls} value={cCode} onChange={(e) => setCCode(e.target.value)} /></Field>
           <Field label={t("loy.expiry")}><input aria-label={t("loy.expiry")} type="date" className={inputCls} value={cExpiry} onChange={(e) => setCExpiry(e.target.value)} /></Field>
           <div className="flex items-end gap-2"><button type="submit" className={btnPrimary} disabled={saveCoupon.isPending}>{t("gift.addCoupon")}</button><button type="button" className={btnGhost} onClick={() => setShowCouponForm(false)}>{t("common.cancel")}</button></div>
@@ -3880,24 +3893,24 @@ function ReceiptInbox() {
 }
 
 // Category artwork for an owned item: no product photos at all —
-// each category gets its own Owlget-palette gradient tile with a
+// each category gets its own flat Owlget-palette round disc with a
 // line icon, so the library reads as one designed system and never
 // shows a photo of a product the user doesn't own.
 const CAT_ART: Record<string, { cls: string; icon: ReactNode }> = {
-  Tech: { cls: "bg-[#e3d7ff]", icon: <Cpu className="h-6 w-6" aria-hidden /> },
-  Home: { cls: "bg-[#fdeeda]", icon: <Armchair className="h-6 w-6" aria-hidden /> },
-  Fashion: { cls: "bg-[#ffb59d]", icon: <Shirt className="h-6 w-6" aria-hidden /> },
-  Sports: { cls: "bg-[#e9fbc8]", icon: <Dumbbell className="h-6 w-6" aria-hidden /> },
-  Gaming: { cls: "bg-[#e3d7ff]", icon: <Gamepad2 className="h-6 w-6" aria-hidden /> },
-  Beauty: { cls: "bg-[#ffe9a8]", icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  Kids: { cls: "bg-[#e3d7ff]", icon: <Baby className="h-6 w-6" aria-hidden /> },
-  Motors: { cls: "bg-[#ece9f7]", icon: <Car className="h-6 w-6" aria-hidden /> },
-  Other: { cls: "bg-[#f3e7dd]", icon: <Package className="h-6 w-6" aria-hidden /> },
+  Tech: { cls: "bg-[var(--sec-library)]", icon: <Cpu className="h-5 w-5" aria-hidden /> },
+  Home: { cls: "bg-[var(--sec-home)]", icon: <Armchair className="h-5 w-5" aria-hidden /> },
+  Fashion: { cls: "bg-[var(--sec-together)]", icon: <Shirt className="h-5 w-5" aria-hidden /> },
+  Sports: { cls: "bg-[var(--sec-deals)]", icon: <Dumbbell className="h-5 w-5" aria-hidden /> },
+  Gaming: { cls: "bg-[var(--sec-negotiate)]", icon: <Gamepad2 className="h-5 w-5" aria-hidden /> },
+  Beauty: { cls: "bg-[var(--sec-wishlist)]", icon: <Sparkles className="h-5 w-5" aria-hidden /> },
+  Kids: { cls: "bg-[var(--sec-scan)]", icon: <Baby className="h-5 w-5" aria-hidden /> },
+  Motors: { cls: "bg-[var(--sec-chat)]", icon: <Car className="h-5 w-5" aria-hidden /> },
+  Other: { cls: "bg-[var(--sec-profile)]", icon: <Package className="h-5 w-5" aria-hidden /> },
 };
-function CatTile({ category, sizeCls = "h-14 w-14 rounded-[18px]" }: { category: string; sizeCls?: string }) {
+function CatTile({ category, sizeCls = "h-12 w-12" }: { category: string; sizeCls?: string }) {
   const art = CAT_ART[category] ?? CAT_ART.Other!;
   return (
-    <span aria-hidden className={`flex shrink-0 items-center justify-center text-[#171321] ${art.cls} ${sizeCls}`}>
+    <span aria-hidden className={`icon-disc text-[#171321] ring-1 ring-black/10 ${art.cls} ${sizeCls}`}>
       {art.icon}
     </span>
   );
@@ -4046,7 +4059,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
           : "active";
 
   return (
-    <article className="rounded-[28px] bg-[var(--surface)] shadow-[0_16px_40px_rgba(23,18,33,0.06)] border border-black/[0.03] p-4">
+    <article className="min-w-0 overflow-hidden rounded-[24px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
       {/* Clean card: photo + name only. One tap opens the full
           detail — passport (warranty, manual, serial, receipt
           facts), price protection, delivery, repair and resale. */}
@@ -4066,7 +4079,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
           );
         })()}
         <span className="min-w-0 flex-1">
-          <span className="font-display block truncate text-[17px] font-bold tracking-tight text-[var(--text)]">{item.name}</span>
+          <span className="font-display block text-[17px] font-bold leading-snug tracking-tight text-[var(--text)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">{item.name}</span>
           <span className="block truncate text-xs text-[var(--dim)]">
             {catLabel(item.category)} · {fmt(item.pricePaidCents)}
           </span>
@@ -4207,7 +4220,7 @@ function OwnedCard({ item }: { item: OwnedItem }) {
             </button>
             <button
               type="button"
-              className={btnDangerIcon}
+              className={btnGhost}
               aria-label={t("lib.removeAria", { name: item.name })}
               onClick={() => remove.mutate()}
               disabled={remove.isPending}
@@ -4331,7 +4344,7 @@ function OwnedEditForm({ item, onDone }: { item: OwnedItem; onDone: () => void }
         <input aria-label={t("lib.model")} {...FIELDS.updateOwnedItem.modelNumber} className={inputCls} value={modelNumber} onChange={(e) => setModelNumber(e.target.value)} />
       </Field>
       <Field label={t("lib.ean")}>
-        <input aria-label={t("lib.ean")} {...FIELDS.updateOwnedItem.ean} inputMode="numeric" className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
+        <input aria-label={t("lib.ean")} {...FIELDS.updateOwnedItem.ean} className={inputCls} value={ean} onChange={(e) => setEan(e.target.value)} />
       </Field>
       <Field label={t("lib.mpn")}>
         <input aria-label={t("lib.mpn")} {...FIELDS.updateOwnedItem.mpn} className={inputCls} value={mpn} onChange={(e) => setMpn(e.target.value)} />
@@ -4451,6 +4464,7 @@ function ListsView() {
       {lists.data && data.length === 0 && (
         <EmptyState
           icon={<ListChecks className="h-5 w-5" aria-hidden />}
+          color="var(--sec-together)"
           title={t("lists.emptyTitle")}
           body={t("lists.emptyBody")}
         />
@@ -4513,7 +4527,7 @@ function SharedListCard({
           </span>
           <button
             type="button"
-            className={btnDangerIcon}
+            className={btnGhost}
             aria-label={t("lists.deleteAria", { name: list.name })}
             onClick={onDelete}
           >
@@ -4572,7 +4586,7 @@ function SharedListCard({
             )}
             <button
               type="button"
-              className={btnDangerIcon}
+              className={btnGhost}
               aria-label={t("lists.removeItemAria", { name: item.name, list: list.name })}
               onClick={() => removeItem.mutate(item.id)}
             >
@@ -4608,8 +4622,7 @@ function SharedListCard({
           <input
             id={`list-qty-${list.id}`}
             className={inputCls}
-            inputMode="numeric"
-            placeholder="2"
+            placeholder="x2"
             value={qty}
             onChange={(e) => setQty(e.target.value)}
           />
@@ -4773,7 +4786,7 @@ function RemindersSection({ compact }: { compact?: boolean }) {
               {manualId != null && (
                 <button
                   type="button"
-                  className={btnDangerIcon}
+                  className={btnGhost}
                   aria-label={t("rem.deleteAria", { title: r.title })}
                   onClick={() => remove.mutate(manualId)}
                 >
@@ -5166,7 +5179,7 @@ export async function speakSmart(
 const RETAILER_LOGOS: { name: string; src: string }[] = [
   { name: "Amazon", src: amazonLogo },
   { name: "MediaMarkt", src: mediamarktLogo },
-  { name: "Saturn", src: saturnMonoLogo },
+  { name: "Saturn", src: saturnLogo },
   { name: "OTTO", src: ottoLogo },
   { name: "eBay", src: ebayLogo },
   { name: "Zalando", src: zalandoLogo },
@@ -5197,7 +5210,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
             <img
               src={src}
               alt=""
-              className="h-6 w-auto max-w-none object-contain"
+              className="h-7 w-auto max-w-none object-contain"
               loading="eager"
               draggable={false}
             />
@@ -5207,7 +5220,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
             <img
               src={src}
               alt=""
-              className="h-6 w-auto max-w-none object-contain"
+              className="h-7 w-auto max-w-none object-contain"
               loading="eager"
               draggable={false}
             />
@@ -5218,7 +5231,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
   );
   return (
     <div
-      className="marquee overflow-x-auto py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="marquee overflow-x-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       dir="ltr"
       aria-label={t("retailers.aria")}
     >
@@ -5501,29 +5514,44 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
 const EXAMPLE_SAVED_CENTS = 28640;
 function PhoneMockup() {
   return (
-    <figure className="relative mx-auto w-[236px] max-w-[72vw] shrink-0 sm:w-[262px] lg:w-[280px]">
+    <figure className="relative mx-auto w-[232px] max-w-[72vw] shrink-0 sm:w-[268px] lg:w-[288px]">
         <IPhoneFrame>
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-[6cqw] pb-[4cqw] pt-[3.5cqw]">
+          {/* Complete app screenshot: header, greeting, ask bar, saved
+              card, price drop, tracked items, negotiation, alerts and
+              the full bottom tab bar with labels + home indicator —
+              nothing cropped, nothing covered by the floating items. */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-[5.5cqw] pb-[3cqw] pt-[2.5cqw]">
             <div className="flex items-center justify-between">
-              <p className="owlget-logo font-display flex items-center gap-[1.8cqw] text-[6.4cqw] tracking-tight">
+              <p className="owlget-logo font-display flex items-center gap-[1.8cqw] text-[6.2cqw] tracking-tight">
                 <span className="block h-[7cqw] w-[7cqw] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
                 <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
               </p>
-              <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[#ff9d87] font-display text-[4.2cqw] font-black text-black">O</span>
+              <span className="flex items-center gap-[2.4cqw]">
+                <span aria-hidden className="relative flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]">
+                  <BellRing className="h-[4.6cqw] w-[4.6cqw]" />
+                  <span className="absolute right-[1.2cqw] top-[1.2cqw] h-[2cqw] w-[2cqw] rounded-full bg-[#ff7a59]" />
+                </span>
+                <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[#ff9d87] font-display text-[4.2cqw] font-black text-black">O</span>
+              </span>
             </div>
-            <p className="font-display mt-[4.5cqw] text-[5.9cqw] font-extrabold leading-[1.12]">{t("home.greeting")}</p>
-            <div className="mt-[4cqw] rounded-[5.5cqw] bg-[#cdf463] p-[4.5cqw] text-[#171321]">
+            <p className="font-display mt-[3cqw] text-[5.8cqw] font-extrabold leading-[1.12]">{t("home.greeting")}</p>
+            <div aria-hidden className="mt-[2.6cqw] flex items-center gap-[2.4cqw] rounded-full bg-[var(--surface-2)] px-[3.8cqw] py-[2.2cqw] text-[var(--dim)] ring-1 ring-[var(--border)]">
+              <Search className="h-[4.4cqw] w-[4.4cqw] shrink-0" />
+              <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium">{t("hero.ask")}</span>
+              <span className="flex h-[7cqw] w-[7cqw] shrink-0 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[#171321]"><MessageCircle className="h-[4cqw] w-[4cqw]" /></span>
+            </div>
+            <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[3.6cqw] text-[#171321]">
               <p className="flex items-center justify-between gap-[2cqw]">
                 <span className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</span>
                 <span className="shrink-0 rounded-full bg-[#171321] px-[2.4cqw] py-[0.9cqw] text-[3cqw] font-black uppercase tracking-[0.14em] text-[#cdf463]">{t("show.example")}</span>
               </p>
-              <p className="font-display mt-[1cqw] text-[9.2cqw] font-black leading-none">
+              <p className="font-display mt-[1cqw] text-[8.8cqw] font-black leading-none">
                 <CountUpMoney cents={EXAMPLE_SAVED_CENTS} />
               </p>
               <p className="mt-[1.2cqw] text-[3.9cqw]">{t("hero.savedMonth")}</p>
             </div>
-            <div className="mt-[5cqw] flex items-center gap-[2.8cqw]">
-              <img src={espressoImg} alt="" className="h-[11.5cqw] w-[11.5cqw] shrink-0 rounded-[3.2cqw] object-cover" />
+            <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw]">
+              <img src={espressoImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3.2cqw] object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
                 <p className="truncate text-[3.5cqw] text-[var(--dim)]">{t("home.coffee")} · {fmt(44900)}</p>
@@ -5531,63 +5559,62 @@ function PhoneMockup() {
               <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[var(--danger)]">-18%</span>
               <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-[var(--dim)]" aria-hidden />
             </div>
-            <div className="mt-[5cqw] border-t border-[var(--border)] pt-[4cqw]">
+            <div className="mt-[3.2cqw] border-t border-[var(--border)] pt-[2.8cqw]">
               <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-[var(--dim)]">{t("hero.trackedForYou")}</p>
-              <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
-                <img src={headphonesImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
-                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.headphones")}</span>
+              <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
+                <img src={headphonesImg} alt="" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Sony WH-1000XM5</span>
                 <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[var(--danger)]">−15%</span></span>
               </div>
-              <div className="mt-[2.8cqw] flex items-center gap-[2.2cqw]">
-                <img src={laptopImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3cqw] object-cover" />
-                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">{t("prod.laptop")}</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(119900)} <span className="text-[var(--danger)]">−10%</span></span>
+              <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
+                <img src={sneakersImg} alt="" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Nike Dunk</span>
+                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(8999)} <span className="text-[var(--danger)]">−20%</span></span>
               </div>
             </div>
-            <div className="mt-[5cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.8cqw]">
-              <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black" aria-hidden><MessagesSquare className="h-[4.8cqw] w-[4.8cqw]" /></span>
+            <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.2cqw]">
+              <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[var(--sec-negotiate)] text-black" aria-hidden><Handshake className="h-[4.8cqw] w-[4.8cqw]" /></span>
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("pillar.negotiate")}</p>
-                <p className="text-[3.5cqw] leading-snug text-[var(--dim)]">{t("prod.headphones")} · {fmt(21200)}</p>
-
+                <p className="truncate text-[3.5cqw] leading-snug text-[var(--dim)]">Sony WH-1000XM5</p>
               </div>
               <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
             </div>
-            <div className="mt-[4cqw] grid gap-[2.6cqw]">
+            <div className="mt-[3cqw] grid grid-cols-2 gap-[2.6cqw]">
               {[
-                { icon: <Truck className="h-[4.6cqw] w-[4.6cqw]" aria-hidden />, bg: "bg-[#cdf463]", text: t("home.notifDelivery") },
-                { icon: <ShieldCheck className="h-[4.6cqw] w-[4.6cqw]" aria-hidden />, bg: "bg-[#e3d7ff]", text: t("home.notifWarranty") },
+                { icon: <Truck className="h-[4.4cqw] w-[4.4cqw]" aria-hidden />, bg: "bg-[var(--sec-deals)]", text: t("home.notifDelivery") },
+                { icon: <ShieldCheck className="h-[4.4cqw] w-[4.4cqw]" aria-hidden />, bg: "bg-[var(--sec-library)]", text: t("home.notifWarranty") },
               ].map((n) => (
-                <div key={n.text} className="flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.4cqw]">
-                  <span className={`flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full text-[#171321] ${n.bg}`}>{n.icon}</span>
-                  <span className="min-w-0 flex-1 text-[3.9cqw] font-bold leading-snug">{n.text}</span>
+                <div key={n.text} className="rounded-[4.5cqw] bg-[var(--surface-2)] p-[2.8cqw]">
+                  <span className={`flex h-[7cqw] w-[7cqw] items-center justify-center rounded-full text-[#171321] ${n.bg}`}>{n.icon}</span>
+                  <span className="mt-[1.6cqw] block text-[3.5cqw] font-bold leading-snug">{n.text}</span>
                 </div>
               ))}
             </div>
             <div className="flex-1" />
-            <div aria-hidden className="mt-[4cqw] border-t border-[var(--border)] pt-[2.8cqw]">
+            <div aria-hidden className="mt-[2.6cqw] border-t border-[var(--border)] pt-[2.6cqw]">
               <div className="flex items-start justify-around text-[var(--dim)]">
-                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw] text-[var(--text)]">
-                  <Home className="h-[5.6cqw] w-[5.6cqw]" />
-                  <span className="text-[2.7cqw] font-semibold leading-none">{t("nav.home")}</span>
+                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw] text-[var(--text)]">
+                  <Home className="h-[5.8cqw] w-[5.8cqw]" />
+                  <span className="whitespace-nowrap text-[2.7cqw] font-bold leading-none">{t("nav.home")}</span>
                 </span>
-                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
-                  <Tag className="h-[5.6cqw] w-[5.6cqw]" />
-                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.shop")}</span>
+                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
+                  <Tag className="h-[5.8cqw] w-[5.8cqw]" />
+                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("sec.shop")}</span>
                 </span>
-                <span className="flex h-[11.5cqw] w-[11.5cqw] shrink-0 -translate-y-[1.2cqw] items-center justify-center rounded-full bg-[#ff7a59] text-white shadow-md">
+                <span className="flex h-[11.5cqw] w-[11.5cqw] shrink-0 -translate-y-[1.4cqw] items-center justify-center rounded-full bg-[#ff7a59] text-white shadow-md">
                   <Plus className="h-[6cqw] w-[6cqw]" />
                 </span>
-                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
-                  <Wallet className="h-[5.6cqw] w-[5.6cqw]" />
-                  <span className="text-[2.7cqw] font-semibold leading-none">{t("shop.tab.hub")}</span>
+                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
+                  <Wallet className="h-[5.8cqw] w-[5.8cqw]" />
+                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("shop.tab.hub")}</span>
                 </span>
-                <span className="flex w-[13cqw] flex-col items-center gap-[0.9cqw]">
-                  <Package className="h-[5.6cqw] w-[5.6cqw]" />
-                  <span className="text-[2.7cqw] font-semibold leading-none">{t("sec.own")}</span>
+                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
+                  <Package className="h-[5.8cqw] w-[5.8cqw]" />
+                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("sec.own")}</span>
                 </span>
               </div>
-              <span className="mx-auto mt-[2.6cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-[var(--text)]" />
+              <span className="mx-auto mt-[2.4cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-[var(--text)]" />
             </div>
           </div>
         </IPhoneFrame>
@@ -5599,7 +5626,7 @@ function PhoneMockup() {
 // from the user's actual data (dashboard counts, connected keys,
 // saved country). Dismissal is remembered on this device; the card
 // also disappears on its own once every step is done.
-function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: (text: string) => void; profile: Profile }) {
+function OnboardingChecklist({ go, ask, profile, onApi }: { go: (t: Tab) => void; ask: (text: string) => void; profile: Profile; onApi?: () => void }) {
   useLang();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const conns = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
@@ -5609,14 +5636,14 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
   });
   if (dismissed || !dash.data) return null;
   const anyKey = (conns.data?.providers ?? []).some((p) => p.connected);
-  const items: { label: string; optional?: boolean; ownerOnly?: boolean; done: boolean; action: () => void }[] = [
+  const items: { label: string; optional?: boolean; ownerOnly?: boolean; done: boolean; action: () => void; icon: ReactNode; color: string }[] = [
     // Connecting the owner's AI keys is an owner-admin step, never a
     // customer onboarding step.
-    { label: t("onboard.key"), optional: true, ownerOnly: true, done: anyKey, action: () => go("admin") },
-    { label: t("onboard.deal"), done: dash.data.dealCount > 0, action: () => ask("") },
-    { label: t("onboard.track"), done: dash.data.wishlistCount > 0, action: () => go("wishlist") },
-    { label: t("onboard.receipt"), done: dash.data.ownedCount > 0, action: () => go("deals") },
-    { label: t("onboard.country"), done: profile.country.trim() !== "", action: () => go("profile") },
+    { label: t("onboard.key"), optional: true, ownerOnly: true, done: anyKey, action: () => (onApi ? onApi() : go("profile")), icon: <Plug className="h-4 w-4" aria-hidden />, color: "var(--sec-premium)" },
+    { label: t("onboard.deal"), done: dash.data.dealCount > 0, action: () => ask(""), icon: <BadgePercent className="h-4 w-4" aria-hidden />, color: "var(--sec-deals)" },
+    { label: t("onboard.track"), done: dash.data.wishlistCount > 0, action: () => go("wishlist"), icon: <BellRing className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
+    { label: t("onboard.receipt"), done: dash.data.ownedCount > 0, action: () => go("library"), icon: <ReceiptText className="h-4 w-4" aria-hidden />, color: "var(--sec-library)" },
+    { label: t("onboard.country"), done: profile.country.trim() !== "", action: () => go("profile"), icon: <Globe className="h-4 w-4" aria-hidden />, color: "var(--sec-profile)" },
   ].filter((i) => !i.ownerOnly || (accessQ.data?.signedIn === true && accessQ.data?.isOwner === true));
   const doneCount = items.filter((i) => i.done).length;
   if (doneCount === items.length) return null;
@@ -5649,7 +5676,7 @@ function OnboardingChecklist({ go, ask, profile }: { go: (t: Tab) => void; ask: 
               </p>
             ) : (
               <button type="button" onClick={item.action} className="flex min-h-11 w-full items-center gap-3 rounded-[16px] px-3 text-left text-sm font-bold text-[var(--text)] transition-colors hover:bg-[var(--surface-2)]" aria-label={item.label}>
-                <span className="h-5 w-5 shrink-0 rounded-full border-2 border-[var(--dim)]" aria-hidden />
+                <span aria-hidden className="icon-disc h-8 w-8 shrink-0 text-[var(--on-sec)] ring-1 ring-black/10" style={{ backgroundColor: item.color }}>{item.icon}</span>
                 <span className="flex-1">{item.label}</span>
                 {item.optional && <span className="rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-bold text-[var(--dim)]">{t("onboard.optional")}</span>}
                 <ChevronRight className="h-4 w-4 shrink-0 text-[var(--dim)] rtl:rotate-180" aria-hidden />
@@ -6090,7 +6117,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
       {current && (
         <div className="mx-auto mt-5 flex w-full max-w-3xl items-center justify-center gap-5 sm:gap-7">
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="ds-round flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[68px] sm:w-[68px]">
+            <button type="button" onClick={() => decide(-1)} aria-label={t("swipe.noAria", { name: current.title })} className="flex h-[60px] w-[60px] items-center justify-center rounded-full bg-[var(--surface)] shadow-[0_16px_36px_rgba(229,72,77,0.28)] ring-1 ring-black/5 transition-transform hover:scale-105 active:scale-95 sm:h-[68px] sm:w-[68px]">
               <X className="h-7 w-7 text-[#e5484d]" strokeWidth={2.75} aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--dim)]">{t("swipe.no")}</span>
@@ -6102,7 +6129,7 @@ function SwipeDeck({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => v
             <span className="text-[11px] font-bold text-[var(--dim)]">{t("swipe.undo")}</span>
           </div>
           <div className="flex flex-col items-center gap-1.5">
-            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="ds-round flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[80px] sm:w-[80px]">
+            <button type="button" onClick={() => decide(1)} aria-label={t("swipe.yesAria", { name: current.title })} className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#cdf463] shadow-[0_20px_44px_rgba(163,204,40,0.5)] ring-1 ring-black/10 transition-transform hover:scale-105 active:scale-95 sm:h-[80px] sm:w-[80px]">
               <Heart className="h-9 w-9 fill-black text-black" aria-hidden />
             </button>
             <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text)]">{t("swipe.yes")}</span>
@@ -6159,9 +6186,9 @@ function TourScene({ i }: { i: number }) {
   if (i === 1) {
     // Compare honestly: three price bars racing, cash vs installments.
     const bars = [
-      { w: "92%", price: fmt(25900), cls: "bg-white/25" },
-      { w: "74%", price: fmt(21200), cls: "bg-[#ff9d87]" },
-      { w: "58%", price: fmt(18900), cls: "bg-[#cdf463]" },
+      { w: "100%", price: fmt(24900), cls: "bg-white/25" },
+      { w: "92%", price: fmt(22900), cls: "bg-[#ff9d87]" },
+      { w: "85%", price: fmt(21200), cls: "bg-[#cdf463]" },
     ];
     return (
       <div className="flex h-full flex-col justify-center gap-3 p-5 sm:p-8" aria-hidden>
@@ -6175,7 +6202,7 @@ function TourScene({ i }: { i: number }) {
         ))}
         <div className="mt-1 flex flex-wrap gap-2">
           <span className="rounded-full bg-white px-3 py-1.5 text-xs font-black text-black">{t("pay.cash")}</span>
-          <span className="rounded-full bg-[#e3d7ff] px-3 py-1.5 text-xs font-black text-black">{t("pay.perMonth", { amount: fmt(1575), n: "12" })} · {t("pay.inst")}</span>
+          <span className="rounded-full bg-[#e3d7ff] px-3 py-1.5 text-xs font-black text-black">{t("pay.perMonth", { amount: fmt(1610), n: "14" })} · {t("pay.inst")} · {t("pay.totalPayable", { total: fmt(22540) })}</span>
         </div>
       </div>
     );
@@ -6186,14 +6213,14 @@ function TourScene({ i }: { i: number }) {
       <div className="flex h-full flex-col justify-center gap-3 p-5 sm:p-8" aria-hidden>
         <div className="msg-in ms-auto max-w-[70%] rounded-[20px] rounded-br-md bg-[#5a342e] px-4 py-3 text-white shadow-lg ring-1 ring-[#cdf463]/30">
           <span className="block text-[10px] font-black uppercase tracking-[0.12em] text-white/60">{t("hub.makeOffer")}</span>
-          <span className="font-display text-xl font-black">{fmt(17000)}</span>
+          <span className="font-display text-xl font-black">{fmt(19900)}</span>
         </div>
         <div className="msg-in max-w-[70%] rounded-[20px] rounded-bl-md bg-white px-4 py-3 text-[#171321] shadow-lg" style={{ animationDelay: "600ms" }}>
           <span className="block text-[10px] font-black uppercase tracking-[0.12em] text-black/45">{t("hub.counter")}</span>
-          <span className="font-display text-xl font-black">{fmt(18500)}</span>
+          <span className="font-display text-xl font-black">{fmt(21200)}</span>
         </div>
         <span className="msg-in inline-flex w-fit items-center gap-1.5 rounded-full bg-[#cdf463] px-3 py-1.5 text-xs font-black text-black shadow" style={{ animationDelay: "1100ms" }}>
-          <TrendingDown className="h-3.5 w-3.5" /> {fmt(7400)}
+          <TrendingDown className="h-3.5 w-3.5" /> −{fmt(3700)}
         </span>
       </div>
     );
@@ -6299,7 +6326,7 @@ function SiteTour({ onClose }: { onClose: () => void }) {
           ))}
         </div>
         {/* Stage */}
-        <div className="relative mx-5 mt-4 h-64 overflow-hidden rounded-[22px] bg-gradient-to-br from-[#3d2320] via-[#2b1e35] to-[#150e18] ring-1 ring-white/10 sm:h-72">
+        <div className="relative mx-5 mt-4 h-64 overflow-hidden rounded-[22px] bg-[#37232d] ring-1 ring-white/10 sm:h-72">
           <TourScene key={chapter} i={chapter} />
           <span className="absolute end-3 top-3 rounded-full bg-black/45 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-white/85">{t("tour.chapter")} {chapter + 1}/{TOUR_CHAPTERS}</span>
         </div>
@@ -6425,75 +6452,111 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
   // "Everything for smarter shopping": exactly the reference's five
   // compact pastel cards — compare, track, money, products, together.
-  const features: { title: string; copy: string; bg: string; icon: ReactNode; img: string; tab: Tab }[] = [
-    { title: t("feat.compare.t"), copy: t("feat.compare.c"), bg: "bg-[#ffb59d]", icon: <Tag className="h-5 w-5" aria-hidden />, img: headphonesImg, tab: "deals" },
-    { title: t("feat.track.t"), copy: t("feat.track.c"), bg: "bg-[#e3d7ff]", icon: <TrendingUp className="h-5 w-5" aria-hidden />, img: watchImg, tab: "wishlist" },
-    { title: t("feat.money.t"), copy: t("feat.money.c"), bg: "bg-[#cdf463]", icon: <Wallet className="h-5 w-5" aria-hidden />, img: laptopImg, tab: "profile" },
-    { title: t("feat.products.t"), copy: t("feat.products.c"), bg: "bg-[#fdeeda]", icon: <Package className="h-5 w-5" aria-hidden />, img: espressoImg, tab: "library" },
-    { title: t("feat.together.t"), copy: t("feat.together.c"), bg: "bg-[#ff9d87]", icon: <Users className="h-5 w-5" aria-hidden />, img: sneakersImg, tab: "lists" },
+  const features: { title: string; copy: string; color: string; icon: ReactNode; tab: Tab; img: string }[] = [
+    { title: t("sec.shop"), copy: t("feat.compare.c"), color: "var(--sec-deals)", icon: <BadgePercent className="h-5 w-5" aria-hidden />, tab: "deals", img: headphonesCut },
+    { title: t("shop.tab.hub"), copy: t("feat.negotiate.card"), color: "var(--sec-negotiate)", icon: <Handshake className="h-5 w-5" aria-hidden />, tab: "messages", img: espressoCut },
+    { title: t("sec.own"), copy: t("feat.products.c"), color: "var(--sec-library)", icon: <PackageCheck className="h-5 w-5" aria-hidden />, tab: "library", img: laptopCut },
+    { title: t("sec.sell"), copy: t("feat.sell.c"), color: "var(--sec-sell)", icon: <Store className="h-5 w-5" aria-hidden />, tab: "sell", img: sneakersCut },
+    { title: t("sec.together"), copy: t("feat.together.c"), color: "var(--sec-together)", icon: <Users className="h-5 w-5" aria-hidden />, tab: "lists", img: watchCut },
   ];
 
   return (
     <div className="min-w-0 bg-[var(--bg)] text-[var(--text)]">
       {/* ---------------------------------------------------------- Hero */}
       {/* Omar's reference template layout, in Owlget's own colours:
-          a full-bleed brown-plum band (themed — deep brown-plum in
-          dark mode, warm tan in light mode) with a white pill badge,
+          a full-bleed band in the home section's cream, as a clean
+          gradient of that colour (.sec-top — cream in light mode,
+          deep warm brown-plum in dark mode, so the hero changes with
+          the theme), with a white pill badge,
           the three-line headline, subcopy, black pill + outlined pill
           buttons and three trust points on the left; on the right the
           phone (slightly tilted, as in the reference) standing on a
-          lime blob, with the product photos floating cut-out style
-          around it and a coral % tag. No pink anywhere. */}
-      <section aria-label={t("home.heroAria")} className="hero-surface relative overflow-hidden text-[var(--hero-text)]">
-        <div className="mx-auto grid w-full max-w-7xl items-center gap-10 px-4 pb-12 pt-9 sm:px-6 sm:pt-11 lg:grid-cols-2 lg:gap-6 lg:px-10 lg:pb-16 lg:pt-14">
+          lime blob, with cool items (headphones, controller,
+          espresso machine, sports car, sneaker) floating around it
+          and a coral % tag. No pink anywhere. */}
+      <section aria-label={t("home.heroAria")} className="hero-taste relative overflow-hidden">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:px-6 sm:pt-12 lg:min-h-[calc(100svh-9rem)] lg:grid-cols-2 lg:gap-12 lg:px-10 lg:pb-16 lg:pt-14">
           <div className="min-w-0">
-            <span className="hero-in inline-flex items-center gap-2 rounded-[10px] bg-white px-3 py-1.5 text-[13px] font-bold text-[#171321]">
+            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[12px] font-bold text-[#171321] shadow ring-1 ring-black/5 sm:px-3.5 sm:py-1.5 sm:text-[13px]">
+              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[#ff7a59] ring-2 ring-[#cdf463]" />
               {t("hero.badge")}
             </span>
-            <h1 className="font-display mt-5 text-[40px] font-black leading-[1.03] tracking-tight text-[var(--hero-text)] sm:text-[54px] lg:text-[62px]">
-              {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${90 + i * 90}ms` } as CSSProperties}>{line}</span>))}
+            <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-[-0.035em] text-[var(--hero-text)] sm:text-[58px] lg:text-[68px]">
+              {t("hero.title").split("\n").map((line, i, lines) => (<span key={i} className={`hero-in block ${i === lines.length - 1 ? "hero-accent" : ""}`} style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
             </h1>
-            <p className="hero-in mt-4 line-clamp-2 max-w-md text-[15px] leading-relaxed text-[var(--hero-sub)] sm:text-base" style={{ "--hero-delay": "380ms" } as CSSProperties}>
+            <p className="hero-in mt-5 max-w-md text-base font-medium leading-[1.6] text-[var(--hero-sub)] sm:text-[17px]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
               {t("hero.sub")}
             </p>
-            <div className="hero-in mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3" style={{ "--hero-delay": "470ms" } as CSSProperties}>
-              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-full bg-black px-6 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98] sm:w-auto">
-                {t("hero.start")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+            <div className="hero-in mt-6 flex items-stretch gap-2.5 sm:mt-7 sm:flex-wrap sm:items-center sm:gap-3" style={{ "--hero-delay": "330ms" } as CSSProperties}>
+              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#cdf463] px-3 text-[14px] font-extrabold text-[#171321] shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10 transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2 sm:px-7 sm:text-[15px]">
+                <MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> {t("hero.start")} <ArrowRight className="hidden h-5 w-5 rtl:rotate-180 sm:block" aria-hidden />
               </button>
-              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-full px-5 text-[15px] font-bold text-[var(--hero-text)] shadow-[inset_0_0_0_2px_currentColor] transition-transform active:scale-[0.98] sm:w-auto" aria-label={t("tour.open")}>
+              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[14px] font-extrabold text-[var(--hero-text)] shadow-[inset_0_0_0_1.5px_currentColor] transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2.5 sm:px-6 sm:text-[15px]" aria-label={t("tour.open")}>
                 <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
               </button>
             </div>
-            <ul className="hero-in mt-7 flex flex-wrap gap-x-6 gap-y-2 text-sm font-semibold text-[var(--hero-sub)]" style={{ "--hero-delay": "560ms" } as CSSProperties}>
-              <li className="inline-flex items-center gap-2"><Tag className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.better")}</li>
-              <li className="inline-flex items-center gap-2"><TrendingDown className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.track")}</li>
-              <li className="inline-flex items-center gap-2"><Package className="h-[18px] w-[18px] shrink-0" aria-hidden /> {t("hero.manage")}</li>
+            <ul className="hero-in mt-6 grid grid-cols-3 items-start gap-2 text-[11.5px] font-bold leading-tight text-[var(--hero-sub)] sm:mt-7 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2 sm:text-sm sm:leading-normal" style={{ "--hero-delay": "400ms" } as CSSProperties}>
+              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-deals)] text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("hero.free")}</li>
+              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-wishlist)] text-[var(--on-sec)] ring-1 ring-black/10"><BellRing className="h-4 w-4" /></span> {t("hero.noCard")}</li>
+              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("hero.approveNote")}</li>
             </ul>
           </div>
 
-          {/* Floating phone composition: lime blob, tilted phone,
-              cut-out products and the coral % tag, as in the reference. */}
+          {/* Phone composition: lime blob, upright complete phone,
+              eight items around it and the coral % tag. */}
           {/* No hero-in on the phone composition: its 560ms delay +
               fill-both held the whole phone at opacity 0, so on
               mobile (and in screenshot retests) the hero phone
               rendered blank. The phone is visible immediately;
               the text column keeps the staggered entrance. */}
-          <div className="relative mx-auto w-full max-w-[430px] pt-10 sm:pt-0 sm:max-w-[480px] lg:max-w-[540px]">
-            <div aria-hidden className="absolute left-[56%] top-1/2 h-[116%] w-[54%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
-            <div className="relative z-10 rotate-[3deg] py-4">
+          <div className="phone-settle relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:max-w-[560px]">
+            <div aria-hidden className="absolute left-[54%] top-1/2 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
+            {/* Eight real items frame the phone — Sony headphones,
+                espresso machine, laptop and a newer Mercedes-Benz CLE
+                coupé on the left; Apple Watch, PS5 DualSense, AirPods
+                Pro and Nike Dunk sneakers on the right. Transparent
+                cut-outs, no white floor under any of them. The two
+                bottom items sit BEHIND the phone so the complete
+                screenshot (tab bar + home indicator) is never covered;
+                the rest float in the side gutters, clear of the
+                screen. Each item is a real tap: it asks Owlget to
+                find it for less. (Categories live in Find deals.) */}
+            {([
+              { name: t("prod.car"), src: carCut, pos: "left-0 bottom-1 z-0 w-28 sm:w-48 lg:w-56" },
+              { name: t("save.sneakers"), src: sneakersCut, pos: "right-0 bottom-3 z-0 w-20 -rotate-3 sm:w-36 lg:w-40" },
+            ] as const).map(({ name, src, pos }) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => ask(t("hero.findPrompt", { name }))}
+                aria-label={t("hero.findAria", { name })}
+                className={`absolute transition-transform active:scale-95 ${pos}`}
+              >
+                <img src={src} alt="" className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+              </button>
+            ))}
+            <div className="relative z-10 py-3">
               <PhoneMockup />
             </div>
-            {/* Decorative cut-outs frame the phone, never cover it:
-                on phones they are smaller and parked in the clear
-                space above/beside the device (the composition's top
-                padding is their parking spot), so the phone's own
-                wordmark, greeting and saved card always stay fully
-                readable — a full-size cut-out used to sit on top of
-                "OWLGET." / "Good morning" at 390px. */}
-            <img src={headphonesCut} alt="" aria-hidden className="pointer-events-none absolute -top-2 left-0 z-20 w-[72px] -rotate-[6deg] min-[480px]:w-[128px] sm:-top-3 sm:left-0 sm:w-[190px] lg:-left-5" />
-            <img src={espressoCut} alt="" aria-hidden className="pointer-events-none absolute -left-2 bottom-32 z-20 w-[64px] min-[480px]:w-[112px] sm:-left-2 sm:bottom-14 sm:w-[160px] lg:-left-4" />
-            <img src={sneakersCut} alt="" aria-hidden className="pointer-events-none absolute -right-2 bottom-2 z-20 w-[76px] rotate-[5deg] min-[480px]:w-[132px] sm:-right-2 sm:w-[188px] lg:-right-4" />
-            <span aria-hidden className="absolute right-1 top-9 z-30 rounded-[14px] bg-[#ff7a59] px-3.5 py-2 font-display text-[26px] font-black leading-none text-[#171321] sm:right-3">%</span>
+            {([
+              { name: "Sony WH-1000XM5", src: headphonesCut, pos: "left-0 top-1 w-16 -rotate-6 sm:top-3 sm:w-24 lg:w-28" },
+              { name: "Apple Watch", src: watchCut, pos: "right-0 top-5 w-14 rotate-6 sm:top-7 sm:w-20 lg:w-24" },
+              { name: t("prod.espresso"), src: espressoCut, pos: "left-0 top-[27%] w-14 -rotate-3 sm:w-20 lg:w-24" },
+              { name: t("prod.controller"), src: controllerCut, pos: "right-0 top-[30%] w-[4.5rem] rotate-3 sm:w-28 lg:w-32" },
+              { name: t("save.laptop"), src: laptopCut, pos: "left-0 top-[54%] w-20 -rotate-2 sm:w-32 lg:w-36" },
+              { name: "AirPods Pro", src: airpodsCut, pos: "right-0 top-[56%] w-16 rotate-3 sm:w-24 lg:w-28" },
+            ] as const).map(({ name, src, pos }) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => ask(t("hero.findPrompt", { name }))}
+                aria-label={t("hero.findAria", { name })}
+                className={`absolute z-20 transition-transform active:scale-95 ${pos}`}
+              >
+                <img src={src} alt="" className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+              </button>
+            ))}
+            <span aria-hidden className="absolute right-2 top-0 z-30 rotate-[8deg] rounded-2xl bg-[#ff7a59] px-3 py-1.5 font-display text-[18px] font-black leading-none tracking-tight text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-6 sm:px-3.5 sm:py-2 sm:text-[22px]">−15%</span>
           </div>
         </div>
       </section>
@@ -6509,44 +6572,8 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
-      {/* Cars entry: one slim band under the retailer strip — the
-          whole Motors category (find, true cost, auctions, sell,
-          passport) behind two taps, no extra clutter on the page. */}
-      <section aria-label={t("car.home.t")} className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
-        <Reveal>
-          <div className="mt-8 flex flex-col gap-4 rounded-[28px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] lg:flex-row lg:items-center">
-            <span className="flat-icon !h-12 !w-12 bg-[var(--lime)] text-[var(--on-lime)]" aria-hidden>
-              <Car className="h-6 w-6" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-display text-xl font-black tracking-tight text-[var(--text)] sm:text-2xl">{t("car.home.t")}</h2>
-              <p className="mt-0.5 line-clamp-1 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-hidden>
-                <ChannelLogo name="mobile.de" tile="h-7 w-12" />
-                <ChannelLogo name="AutoScout24" tile="h-7 w-12" />
-                <ChannelLogo name="Kleinanzeigen" tile="h-7 w-12" />
-                <ChannelLogo name="eBay" tile="h-7 w-12" />
-                <ChannelLogo name="Copart" tile="h-7 w-12" />
-              </div>
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <button
-                type="button"
-                className={btnPrimary}
-                onClick={() => { try { window.sessionStorage.setItem("owlget-deals-mode-once", "cars"); } catch { /* private mode */ } go("deals"); }}
-              >
-                <Search className="h-4 w-4" aria-hidden /> {t("car.home.find")}
-              </button>
-              <button type="button" className={btnGhost} onClick={() => go("sell")}>
-                <Tag className="h-4 w-4" aria-hidden /> {t("car.home.sell")}
-              </button>
-            </div>
-          </div>
-        </Reveal>
-      </section>
-
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
-        <div className="grid min-w-0 gap-10 py-10 sm:gap-12 sm:py-12 [&>*]:min-w-0">
+        <div className="grid min-w-0 gap-12 py-12 sm:gap-16 sm:py-16 [&>*]:min-w-0">
 
       {/* ------------------------------------------- Everything (5 cards) */}
       <section id="features" aria-label={t("features.title")} className="scroll-mt-24 lg:scroll-mt-[136px]">
@@ -6558,55 +6585,17 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
             </button>
           </div>
         </Reveal>
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className={`lift group flex h-full w-full flex-col rounded-[20px] p-3 text-left text-[#171321] sm:p-3.5 ${f.bg}`} aria-label={f.title}>
-                <span className="flat-media block">
-                  <img src={f.img} alt="" className="h-24 w-full object-cover sm:h-28" loading="lazy" />
-                </span>
-                <span className="mt-3 flex items-center gap-2">
-                  <span className="flat-icon !h-8 !w-8 !rounded-[10px] bg-white/70" aria-hidden>{f.icon}</span>
-                  <span className="font-display text-[16px] font-extrabold leading-tight">{f.title}</span>
-                  <ArrowRight className="ms-auto h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden />
-                </span>
-                <span className="mt-1.5 line-clamp-2 block text-[13px] leading-snug opacity-75">{f.copy}</span>
-              </button>
-            </Reveal>
-          ))}
-        </div>
-      </section>
-
-      {/* Categories: picture + one word. One tap = Find deals,
-          prefilled with that category. No writing to read. */}
-      <section aria-label={t("home.categories")}>
-        <Reveal>
-          <h2 className="font-display text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("home.categories")}</h2>
-        </Reveal>
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-          {[
-            { label: t("prod.headphones"), q: t("prod.headphones"), img: headphonesImg, bg: "bg-[#ffb59d]" },
-            { label: t("home.catPhones"), q: t("home.qPhones"), img: phoneImg, bg: "bg-[#e3d7ff]" },
-            { label: t("prod.espresso"), q: t("prod.espresso"), img: espressoImg, bg: "bg-[#fdeeda]" },
-            { label: t("home.catSneakers"), q: t("home.catSneakers"), img: sneakersImg, bg: "bg-[#cdf463]" },
-            { label: t("home.catGaming"), q: t("home.qGaming"), img: consoleImg, bg: "bg-[#e3d7ff]" },
-            { label: t("home.catWearables"), q: t("home.qWearables"), img: watchImg, bg: "bg-[#ffb59d]" },
-            { label: t("prod.laptop"), q: t("prod.laptop"), img: laptopImg, bg: "bg-[#cdf463]" },
-            { label: t("home.catAppliances"), q: t("home.qAppliances"), img: washerImg, bg: "bg-[#fdeeda]" },
-          ].map((c, i) => (
-            <Reveal key={c.label} delay={i * 50}>
-              <button
-                type="button"
-                aria-label={`${t("sec.shop")}: ${c.label}`}
-                onClick={() => { try { window.sessionStorage.setItem("owlget-deal-query-once", c.q); window.sessionStorage.setItem("owlget-deals-mode-once", "products"); } catch { /* private mode */ } go("deals"); }}
-                className={`lift group block h-full w-full rounded-[20px] p-3 text-left text-[#171321] ${c.bg}`}
-              >
-                <span className="flat-media block">
-                  <img src={c.img} alt="" className="h-24 w-full object-cover sm:h-28" loading="lazy" />
-                </span>
-                <span className="mt-2.5 flex items-center gap-2">
-                  <span className="font-display text-[15px] font-extrabold leading-tight">{c.label}</span>
-                  <ArrowRight className="ms-auto h-5 w-5 shrink-0 rtl:rotate-180" aria-hidden />
+              <button type="button" onClick={() => go(f.tab)} className="lift group flex h-full min-h-[168px] w-full flex-col rounded-[20px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:min-h-[188px] sm:p-5" style={{ backgroundColor: f.color }} aria-label={f.title}>
+                <span className="icon-disc h-11 w-11 shrink-0 bg-white/75 text-[#171321] ring-1 ring-black/5">{f.icon}</span>
+                <span className="font-display mt-4 block text-[17px] font-extrabold leading-tight">{f.title}</span>
+                <span className="mt-1.5 line-clamp-3 block text-[13px] font-medium leading-snug opacity-80">{f.copy}</span>
+                <span className="mt-auto flex pt-4">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
+                    <ArrowRight className="h-4 w-4 rtl:rotate-180" />
+                  </span>
                 </span>
               </button>
             </Reveal>
@@ -6616,26 +6605,25 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
 
       {/* ------------------------------------------------ Companion (lime) */}
       <Reveal>
-        <section aria-label={t("companion.title")} className="relative rounded-[28px] bg-[var(--lime)] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+        <section aria-label={t("companion.title")} className="group relative rounded-[24px] bg-[var(--lime)] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
           <div className="grid items-stretch md:grid-cols-2">
-            {/* The reference shot: a young man with curly hair, seen
-                from a low angle, holding a pink phone, photographed
-                against the same lime as the panel so he sits in the
-                colour. On md+ the photo breaks out of the panel's top
-                edge (rounded corners + shadow) — the pop-out Omar
-                asked for — while staying cropped at the left. */}
-            <div className="relative min-h-[280px] sm:min-h-[320px] md:min-h-full">
-              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[42%_25%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[20px]" loading="lazy" />
+            {/* A real photo (Pexels, Gustavo Fring): a woman in her
+                twenties smiling at her phone, shopping bags in her
+                other hand, on a warm cream studio background that
+                sits cleanly in the lime panel. On md+ the photo
+                breaks out of the panel's top edge (rounded corners
+                + shadow) — the pop-out Omar asked for. */}
+            <div className="taste-zoom relative min-h-[280px] rounded-t-[24px] sm:min-h-[320px] md:min-h-full md:rounded-[24px]">
+              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[50%_18%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
             </div>
-            <div className="flex flex-col justify-center p-6 sm:p-9 lg:p-11">
-              <span className="inline-flex w-fit items-center rounded-[10px] bg-white px-3 py-1.5 text-xs font-bold">{t("companion.badge")}</span>
-              <h2 className="font-display mt-4 text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
-              <ul className="mt-5 grid gap-2.5 text-[15px] font-semibold">
-                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.1")}</li>
-                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.2")}</li>
-                <li className="flex items-center gap-2.5"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden /> {t("companion.3")}</li>
+            <div className="flex flex-col justify-center p-6 sm:p-10 lg:p-12">
+<h2 className="font-display text-[28px] font-black leading-[1.08] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
+              <ul className="mt-6 grid gap-3 text-[15px] font-semibold">
+                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-white/80 text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("companion.1")}</li>
+                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-negotiate)] text-[var(--on-sec)] ring-1 ring-black/10"><Handshake className="h-4 w-4" /></span> {t("companion.2")}</li>
+                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("companion.3")}</li>
               </ul>
-              <button type="button" onClick={() => go("profile")} className="ds-btn-primary mt-6 inline-flex min-h-[52px] w-fit items-center gap-2 rounded-[16px] bg-black px-6 text-[15px] font-bold text-white transition-transform active:scale-[0.98]">
+              <button type="button" onClick={() => go("profile")} className="mt-7 inline-flex min-h-[52px] w-fit items-center gap-2 rounded-full bg-black px-7 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
                 {t("companion.cta")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
             </div>
@@ -6656,31 +6644,31 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           <Reveal className="lg:w-72 lg:shrink-0">
             <div className="min-w-0">
               <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
-              <p className="mt-2 line-clamp-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
+              <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
             </div>
           </Reveal>
           <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
-            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift block w-full overflow-hidden rounded-[22px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={t("save.cardAria", { name: t("prod.headphones"), discount: "-24%" })}>
+            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift group block w-full overflow-hidden rounded-[20px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={t("save.cardAria", { name: t("prod.headphones"), discount: "-15%" })}>
               <span className="grid sm:grid-cols-[240px_1fr]">
-                <span className="relative block">
+                <span className="taste-zoom relative block">
                   <img src={headphonesCut} alt={t("prod.headphonesAlt")} className="h-48 w-full object-contain p-4 sm:h-full" loading="lazy" />
-                  <span className="absolute right-3 top-3 rounded-full bg-[#ff7a59] px-2.5 py-1 font-display text-sm font-black text-[#171321] shadow ring-1 ring-black/10">-24%</span>
+                  <span className="absolute right-3 top-3 rounded-full bg-[#ff7a59] px-2.5 py-1 font-display text-sm font-black text-[#171321] shadow ring-1 ring-black/10">-15%</span>
                   <span className="absolute left-3 top-3 rounded-full bg-[#171321] px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow">{t("swipe.example")}</span>
                 </span>
-                <span className="block px-4 py-4 sm:px-5">
+                <span className="block px-4 py-5 sm:px-6">
                   <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <span className="font-display text-lg font-black">{t("prod.headphones")}</span>
-                    <span className="text-sm font-semibold text-[var(--dim)] line-through">{fmt(32900)}</span>
-                    <span className="font-display text-xl font-black text-[var(--accent)]">{fmt(24900)}</span>
+                    <span className="text-sm font-semibold text-[var(--dim)] line-through">{fmt(24900)}</span>
+                    <span className="font-display text-xl font-black text-[var(--accent)]">{fmt(21200)}</span>
                   </span>
-                  <span className="mt-3 grid gap-1.5">
+                  <span className="mt-4 grid gap-1">
                     {[
-                      { retailer: "Amazon", price: 24900, best: true },
-                      { retailer: "MediaMarkt", price: 25900, best: false },
-                      { retailer: "Saturn", price: 26900, best: false },
-                      { retailer: "OTTO", price: 27900, best: false },
+                      { retailer: "MediaMarkt", price: 21200, best: true },
+                      { retailer: "Amazon", price: 22900, best: false },
+                      { retailer: "Saturn", price: 23900, best: false },
+                      { retailer: "OTTO", price: 24900, best: false },
                     ].map((r) => (
-                      <span key={r.retailer} className="flex items-center gap-2.5">
+                      <span key={r.retailer} className="flex min-h-10 items-center gap-2.5 rounded-2xl bg-[var(--surface-2)] px-3 py-1.5">
                         <CompanyChip name={r.retailer} />
                         {r.best && <span className="rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-black text-black">{t("deal.cheapest")}</span>}
                         <span className={`ms-auto font-display text-[15px] ${r.best ? "font-black" : "font-bold text-[var(--dim)]"}`}>{fmt(r.price)}</span>
@@ -6688,7 +6676,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                     ))}
                   </span>
                   <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--accent)]">
-                    {t("savings.title")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                    {t("savings.cta")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </span>
                 </span>
               </span>
@@ -6697,19 +6685,55 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         </div>
       </section>
 
+      {/* Cars entry: one slim band under the retailer strip — the
+          whole Motors category (find, true cost, auctions, sell,
+          passport) behind two taps, no extra clutter on the page. */}
+      <section aria-label={t("car.home.t")}>
+        <Reveal>
+          <div className="flex flex-col gap-4 rounded-[24px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-6 lg:flex-row lg:items-center">
+            <span className="icon-disc h-11 w-11 bg-[var(--lime)] text-[var(--on-lime)] ring-1 ring-black/10" aria-hidden>
+              <Car className="h-6 w-6" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-xl font-black tracking-tight text-[var(--text)] sm:text-2xl">{t("car.home.t")}</h2>
+              <p className="mt-0.5 max-w-2xl text-sm leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-hidden>
+                <ChannelLogo name="mobile.de" tile="h-7 w-12" />
+                <ChannelLogo name="AutoScout24" tile="h-7 w-12" />
+                <ChannelLogo name="Kleinanzeigen" tile="h-7 w-12" />
+                <ChannelLogo name="eBay" tile="h-7 w-12" />
+                <ChannelLogo name="Copart" tile="h-7 w-12" />
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button
+                type="button"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--sec-deals)] px-6 py-3 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]"
+                onClick={() => { try { window.sessionStorage.setItem("owlget-deals-mode-once", "cars"); } catch { /* private mode */ } go("deals"); }}
+              >
+                <Car className="h-4 w-4" aria-hidden /> {t("car.home.find")}
+              </button>
+              <button type="button" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--sec-sell)] px-6 py-3 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => go("sell")}>
+                <Store className="h-4 w-4" aria-hidden /> {t("car.home.sell")}
+              </button>
+            </div>
+          </div>
+        </Reveal>
+      </section>
+
       {/* ------------------------------------------------ App banner */}
       {/* Reference layout: a band — headline left, a tilted phone in
           the middle showing a lock-screen price-drop notification,
           the store badges on the right — in Owlget's brown app
           colours (themed tokens, both modes). */}
       <Reveal>
-        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[28px] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
+        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[24px] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
           <div className="grid items-center gap-6 px-6 pb-0 pt-9 sm:px-10 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-12">
             <div className="min-w-0 pb-2 lg:pb-12">
               <h2 className="font-display text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">
                 {t("app.title").split("\n").map((line, i) => (<span key={i} className="block">{line}</span>))}
               </h2>
-              <p className="mt-3 line-clamp-2 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
+              <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
               <div className="mt-6 flex flex-wrap items-center gap-3 lg:hidden">
                 <StoreBadges onClick={() => info("app")} heightCls="h-12" />
               </div>
@@ -6731,9 +6755,9 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                       lock-screen treatment: negotiation reply,
                       warranty ending, delivery update. */}
                   {[
-                    { icon: <MessagesSquare className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[#ffb59d]", text: t("home.notifNeg"), time: "1h" },
-                    { icon: <ShieldCheck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[#e3d7ff]", text: t("home.notifWarranty"), time: "3h" },
-                    { icon: <Truck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[#cdf463]", text: t("home.notifDelivery"), time: "5h" },
+                    { icon: <Handshake className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-negotiate)]", text: t("home.notifNeg"), time: "1h" },
+                    { icon: <ShieldCheck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-library)]", text: t("home.notifWarranty"), time: "3h" },
+                    { icon: <Truck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-deals)]", text: t("home.notifDelivery"), time: "5h" },
                   ].map((n) => (
                     <div key={n.text} className="mt-[3cqw] flex w-full items-center gap-[2.6cqw] rounded-[5.5cqw] bg-[var(--surface-2)] p-[3.2cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.12)]">
                       <span className={`flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] text-[#171321] ${n.bg}`}>{n.icon}</span>
@@ -6931,7 +6955,7 @@ function ChatDealActions({ deal }: { deal: Deal }) {
   });
   return (
     <>
-      <button type="button" className={btnGhost} disabled={track.isPending} onClick={() => track.mutate()}>{t("chat.track")}</button>
+      <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-wishlist)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98] disabled:opacity-50" disabled={track.isPending} onClick={() => track.mutate()}><BellRing className="h-4 w-4" aria-hidden /> {t("chat.track")}</button>
       {msg && <span className="text-xs font-bold text-[var(--dim)]" role="status">{msg}</span>}
     </>
   );
@@ -7066,7 +7090,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
         {photo ? (
           <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
         ) : (
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+          <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
         )}
         <div className="min-w-0">
           <p className="font-display text-[15px] font-extrabold leading-snug">{q.productTitle}</p>
@@ -7122,15 +7146,11 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
             ))}
           </ol>
 
-          {phase === "quote" && (q.checkoutUrl ? (
-            <a href={safeHref(q.checkoutUrl) ?? undefined} target="_blank" rel="noreferrer" className={`${btnPrimary} mt-3 w-full justify-center`} aria-disabled={approveMut.isPending} onClick={() => { setErr(null); setPopupBlocked(false); setPageOpened(true); approveMut.mutate(undefined, { onSuccess: () => { setLocalPhase("pending"); queryClient.invalidateQueries(); } }); }}>
-              <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("chat.buyWorking") : t("buy.approve")}
-            </a>
-          ) : (
+          {phase === "quote" && (
             <button type="button" className={`${btnPrimary} mt-3 w-full justify-center`} disabled={approveMut.isPending} onClick={onApprove}>
               <CreditCard className="h-4 w-4" aria-hidden /> {approveMut.isPending ? t("chat.buyWorking") : t("buy.approve")}
             </button>
-          ))}
+          )}
           {phase === "pending" && (
             <div className="mt-3 rounded-2xl bg-[#cdf463]/20 px-3 py-3">
               <p className="flex items-center gap-2 font-display text-sm font-extrabold"><Clock className="h-4 w-4" aria-hidden /> {t("buy.pendingTitle")}</p>
@@ -7146,7 +7166,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
               )}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {q.checkoutUrl && (
-                  <a href={safeHref(q.checkoutUrl) ?? undefined} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
+                  <a href={q.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
                     {t("buy.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </a>
                 )}
@@ -7689,7 +7709,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
               {photo ? (
                 <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
               ) : (
-                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black"><OwlMark size={26} beak="#3d2320" /></span>
+                <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
               )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-display text-[15px] font-extrabold leading-snug text-[var(--text)]">{leadOffer.title}</span>
@@ -8244,7 +8264,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> <span className="hidden sm:inline">{t("chat.back")}</span>
           </button>
           <div className="flex min-w-0 flex-1 items-center gap-2 px-0.5 sm:gap-2.5 sm:px-1">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><OwlMark size={21} beak="#3d2320" /></span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--sec-chat)] text-black ring-1 ring-black/10"><MessageCircle className="h-5 w-5" aria-hidden /></span>
             <div className="min-w-0">
               <p className="font-display text-[15px] font-extrabold leading-tight text-[var(--text)] sm:text-base"><span className="owlget-logo">OWLGET<span className="text-[#ff7a59]">.</span></span> · {t("chat.title")}</p>
               <p className="text-[11px] leading-snug text-[var(--dim)] sm:text-xs">{t("chat.sub")}</p>
@@ -8253,7 +8273,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           <button type="button" onClick={newChat} aria-label={t("chat.new")} className="inline-flex h-11 w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-2)] text-sm font-bold text-[var(--text)] sm:w-auto sm:px-4">
             <Plus className="h-4 w-4" aria-hidden /> <span className="hidden sm:inline">{t("chat.new")}</span>
           </button>
-          <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${voiceOn ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+          <button type="button" onClick={() => { onPrefs({ ...prefs, voiceOn: !voiceOn }); stopSpeaking(); }} aria-pressed={voiceOn} aria-label={voiceOn ? t("chat.voiceOffAria") : t("chat.voiceOnAria")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${voiceOn ? "bg-[var(--sec-chat)] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             {voiceOn ? <Volume2 className="h-5 w-5" aria-hidden /> : <VolumeX className="h-5 w-5" aria-hidden />}
           </button>
           {speaking && (
@@ -8261,7 +8281,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
               <Square className="h-4 w-4 fill-black" aria-hidden />
             </button>
           )}
-          <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-label={t("chat.settings")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${settingsOpen ? "bg-[#cdf463] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+          <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-label={t("chat.settings")} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${settingsOpen ? "bg-[var(--sec-chat)] text-black" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
             <Settings className="h-5 w-5" aria-hidden />
           </button>
         </div>
@@ -8274,7 +8294,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                 <p className="text-sm font-bold text-[var(--text)]">{t("chat.aiTitle")}</p>
                 <p className="mt-0.5 text-sm text-[var(--dim)]">
                   {aiConnChat.data
-                    ? aiConnChat.data.providers.map((p) => `${p.id === "gemini" ? t("chat.aiGemini") : p.id === "google_tts" ? t("chat.aiChirp") : p.id === "groq" ? "Groq" : "Tavily"}: ${p.connected ? t("chat.aiConnected") : t("chat.aiNotConnected")}`).join(" · ")
+                    ? aiConnChat.data.providers.map((p) => `${{ gemini: "Gemini", google_tts: "Google voice", groq: "Groq", tavily: "Tavily", cartesia: "Cartesia", elevenlabs: "ElevenLabs", cloudflare: "Cloudflare", openrouter: "OpenRouter" }[p.id] ?? p.id}: ${p.connected ? t("chat.aiConnected") : t("chat.aiNotConnected")}`).join(" · ")
                     : t("chat.aiChecking")}
                 </p>
                 {accessQ.data?.signedIn && accessQ.data?.isOwner && (
@@ -8290,25 +8310,21 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
 
       <div ref={listRef} onScroll={(e) => { try { window.sessionStorage.setItem("modo-chat-scroll", String(e.currentTarget.scrollTop)); } catch { /* ignore */ } }} className="mx-auto w-full max-w-3xl flex-1 space-y-3 overflow-y-auto px-4 py-5" aria-live="polite">
         {messages.length <= 1 && (
-          <div className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
-            <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/20" />
-            <div aria-hidden className="pointer-events-none absolute -bottom-14 right-24 h-32 w-32 rounded-full bg-[#ff9d87]/20" />
+          <div className="flat-top sec-top rounded-[24px] p-3.5 text-[var(--hero-text)] sm:p-4" style={{ "--sec-accent": "var(--sec-chat)" } as CSSProperties}>
             <div className="relative">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><OwlMark size={26} beak="#3d2320" /></span>
-              <p className="font-display mt-3 text-2xl font-black leading-tight">{t("chat.title")}</p>
-              <p className="mt-1 text-sm font-medium text-[var(--hero-sub)]">{t("chat.sub")}</p>
-              <div className="mt-4 grid grid-cols-2 gap-2" aria-label={t("chat.suggestAria")}>
+              <p className="sr-only">{t("chat.title")} — {t("chat.sub")}</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label={t("chat.suggestAria")}>
                 {[
-                  { text: t("chat.chip1"), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]", ask: true },
-                  { text: t("chat.chip2"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", ask: false },
-                  { text: t("chat.chip3"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]", ask: false },
-                  { text: t("chat.chip4"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]", ask: false },
-                  { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", ask: false },
-                  { text: t("chat.chip6"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]", ask: false },
+                  { text: t("chat.chip1"), icon: <BadgePercent className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-deals)]", ask: true },
+                  { text: t("chat.chip2"), icon: <BellRing className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-wishlist)]", ask: false },
+                  { text: t("chat.chip3"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-library)]", ask: false },
+                  { text: t("chat.chip4"), icon: <Handshake className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-negotiate)]", ask: false },
+                  { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-profile)]", ask: false },
+                  { text: t("chat.chip6"), icon: <PackageCheck className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-scan)]", ask: false },
                 ].map((c) => (
-                  <button key={c.text} type="button" disabled={busy} onClick={() => { if (c.ask) askWhichProduct(); else void send(c.text); }} className={`flex flex-col gap-2.5 rounded-[20px] p-3.5 text-left text-[#171321] shadow-md transition-transform active:scale-[0.97] disabled:opacity-50 ${c.bg}`}>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{c.icon}</span>
-                    <span className="text-[13px] font-bold leading-snug">{c.text}</span>
+                  <button key={c.text} type="button" disabled={busy} onClick={() => { if (c.ask) askWhichProduct(); else void send(c.text); }} className="flex min-h-[76px] flex-col gap-2 rounded-[18px] bg-white p-3 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-[0.97] disabled:opacity-50">
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-full ring-1 ring-black/10 [&>svg]:h-4 [&>svg]:w-4 ${c.bg}`}>{c.icon}</span>
+                    <span className="text-[12.5px] font-bold leading-snug">{c.text}</span>
                   </button>
                 ))}
               </div>
@@ -8342,13 +8358,13 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         {o.note && <span className="block max-w-full truncate text-xs text-[var(--dim)]">{o.note}</span>}
                       </span>
                       <span className="shrink-0 text-right">
-                        <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.totalCents || o.priceCents)}</span>
+                        <span className="font-display block text-base font-extrabold leading-tight">{fmt(o.priceCents)}</span>
                         {/* Every price says how it's paid: one-off
                             cash, or the installment plan next to it —
                             never a bare number that could be either. */}
                         {o.monthlyCents != null ? (
                           <span className="mt-0.5 inline-block rounded-full bg-[#e3d7ff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#171321]">
-                            {t("pay.inst")} · {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : t("pay.perMonthNoTerm", { amount: fmt(o.monthlyCents) })}
+                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
                           </span>
                         ) : (
                           <span className="mt-0.5 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-black">
@@ -8362,10 +8378,10 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
               )}
               {m.deal && m.deal.id > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className={btnGhost} onClick={() => go("deals")}>{t("chat.openDeals")}</button>
-                  <button type="button" className={btnGhost} onClick={() => void send(t("chat.chip4"))}>{t("chat.negotiate")}</button>
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-deals)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => go("deals")}><BadgePercent className="h-4 w-4" aria-hidden /> {t("chat.openDeals")}</button>
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-negotiate)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => void send(t("chat.chip4"))}><Handshake className="h-4 w-4" aria-hidden /> {t("chat.negotiate")}</button>
                   <ChatDealActions deal={m.deal} />
-                  <button type="button" className={btnGhost} onClick={() => {
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-chat)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => {
                     // No client-side cheapest math and no locally
                     // invented total: the card asks the server for the
                     // one buyable offer (prepareBuy) and quotes that.
@@ -8426,7 +8442,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
         )}
         <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
           <label htmlFor="chat-input" className="sr-only">{t("chat.placeholder")}</label>
-          <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
+          <input id="chat-input" {...FIELDS.modoChat.message} className="min-h-[52px] min-w-0 flex-1 rounded-full bg-[var(--surface-2)] px-5 text-base text-[var(--text)] placeholder:text-[var(--dim)] focus:outline-none focus:ring-2 focus:ring-[var(--sec-chat)]" placeholder={t("chat.placeholder")} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" />
           <button type="button" onClick={() => {
             // Orb open: unlock the shared audio element INSIDE this
             // tap (the gesture iOS requires), then speak the greeting
@@ -8439,11 +8455,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             liveRef.current = true;
             setLiveOn(true);
             speak(t("live.greeting"));
-          }} aria-label={t("live.open")} title={t("live.open")} className="ds-round relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
+          }} aria-label={t("live.open")} title={t("live.open")} className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_10px_28px_rgba(124,92,214,0.45)] ring-1 ring-white/30 transition-transform active:scale-95" style={{ background: "radial-gradient(circle at 32% 28%, #ffb59d 0%, #ff7a59 38%, #7c5cd6 85%)" }}>
             <span aria-hidden className="h-5 w-5 rounded-full bg-white/25 shadow-[inset_0_0_6px_rgba(255,255,255,0.7)]" />
             <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3 w-3 rounded-full bg-[#cdf463] ring-2 ring-[var(--surface)]" />
           </button>
-          <button type="submit" disabled={busy || !input.trim()} aria-label={t("chat.send")} className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black transition-transform active:scale-95 disabled:opacity-40">
+          <button type="submit" disabled={busy || !input.trim()} aria-label={t("chat.send")} className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--sec-chat)] text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40">
             <Send className="h-6 w-6" aria-hidden />
           </button>
         </form>
@@ -8934,20 +8950,7 @@ function NegotiationsSection() {
     onSuccess: () => { setProduct(""); setRetailer(""); setTarget(""); setMsg(null); setShowCreate(false); queryClient.invalidateQueries(); },
     onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
-  const rawList = negs.data?.negotiations ?? [];
-  // Marketplace-only + dedupe legacy duplicates (same product+seller):
-  // keep the richest thread (seller offer / longest log), hide the rest.
-  const list = (() => {
-    const byKey = new Map<string, (typeof rawList)[number]>();
-    for (const n of rawList) {
-      if (!n.groupBuyId && !MARKETPLACE_RE.test(n.retailer)) continue;
-      const key = `${n.productName.trim().toLowerCase()}|${n.retailer.trim().toLowerCase()}`;
-      const cur = byKey.get(key);
-      const score = (x: (typeof rawList)[number]) => (x.sellerOfferCents != null ? 1000 : 0) + (x.log?.length ?? 0);
-      if (!cur || score(n) > score(cur)) byKey.set(key, n);
-    }
-    return [...byKey.values()];
-  })();
+  const list = negs.data?.negotiations ?? [];
   // Best counter per product: the lowest seller offer wins the badge.
   const bestByProduct = new Map<string, number>();
   for (const n of list) {
@@ -9131,11 +9134,11 @@ function GroupBuysSection() {
           <Field label={t("group.joinCode")}><input aria-label={t("group.joinCode")} {...FIELDS.joinGroupBuy.code} className={inputCls} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} placeholder="ABC123" /></Field>
           <button type="button" className={btnGhost} onClick={() => join.mutate()} disabled={join.isPending || joinCode.trim().length < 4 || !name.trim()}>{t("group.join")}</button>
         </div>
-        {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0 && !/^\d{8,14}$/.test(d.query.trim())).length > 0 && (
+        {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0).length > 0 && (
           <div>
             <span className={labelCls}>{t("group.fromDeal")}</span>
             <div className="flex flex-wrap gap-2">
-              {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0 && !/^\d{8,14}$/.test(d.query.trim())).slice(0, 4).map((d) => (
+              {(deals.data?.deals ?? []).filter((d) => d.offers.length > 0).slice(0, 4).map((d) => (
                 <button key={d.id} type="button" className={btnGhost} disabled={!name.trim() || startFromDeal.isPending} onClick={() => startFromDeal.mutate(d)}>
                   <Users className="h-4 w-4" aria-hidden /> {dealTitle(d.query)}
                 </button>
@@ -9358,15 +9361,13 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
     { free: t("premium.f4f"), premium: t("premium.f4p") },
   ];
   return (
-    <div className="mx-auto grid w-full max-w-2xl gap-4">
+    <div className="mx-auto grid w-full max-w-3xl gap-4">
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
-      <section className="hero-surface relative overflow-hidden rounded-[28px] p-6 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
-        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
-        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+      <section className="flat-top sec-top rounded-[24px] p-4 text-[var(--hero-text)] sm:p-5" style={{ "--sec-accent": "var(--sec-premium)" } as CSSProperties}>
         <div className="relative">
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Crown className="h-6 w-6" aria-hidden /></span>
+          <span className="icon-disc h-11 w-11 bg-white/75 text-black ring-1 ring-black/10"><Crown className="h-6 w-6" aria-hidden /></span>
           <h2 className="font-display mt-3 text-3xl font-black tracking-tight">{t("premium.title")}</h2>
           <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-[var(--hero-sub)]">{t("premium.intro")}</p>
         </div>
@@ -9420,10 +9421,10 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
 // "Privacy choices" link. Choosing "Essential only" also deletes the
 // optional stores already on this device, and every optional write
 // (chat persist, deck persist, error log) checks the choice first.
-function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: boolean) => void; onPrivacy: () => void; status?: string }) {
+function ConsentNotice({ onChoose, onPrivacy, status, raised }: { onChoose: (optional: boolean) => void; onPrivacy: () => void; status?: string; raised?: boolean }) {
   useLang();
   return (
-    <div className="fixed inset-x-0 bottom-safe-offset-24 z-50 px-3 sm:px-6 lg:bottom-4" role="region" aria-label={t("consent.title")}>
+    <div className={`fixed inset-x-0 bottom-safe-offset-24 z-50 px-3 sm:px-6 ${raised ? "lg:bottom-32" : "lg:bottom-4"}`} role="region" aria-label={t("consent.title")}>
       {/* One slim bar, ~52px tall on every viewport: the body copy is
           a single truncated line (full text lives on the Privacy page),
           so the notice can never balloon into a card that swallows the
@@ -9433,9 +9434,9 @@ function ConsentNotice({ onChoose, onPrivacy, status }: { onChoose: (optional: b
           App only mounts it once the visitor has scrolled past the
           hero (or opened another page), so it never overlays the hero
           at all. */}
-      <div className="mx-auto flex h-[52px] w-full max-w-2xl flex-nowrap items-center gap-2 rounded-2xl bg-[var(--surface)] py-2 pe-2 ps-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)] sm:gap-3 sm:ps-4">
+      <div className="mx-auto flex min-h-[52px] w-full max-w-2xl flex-nowrap items-center gap-2 rounded-2xl bg-[var(--surface)] py-2 pe-2 ps-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] ring-1 ring-[var(--border)] sm:gap-3 sm:ps-4">
         <h2 className="font-display flex shrink-0 items-center gap-2 text-sm font-extrabold text-[var(--text)]"><ShieldCheck className="h-4 w-4 shrink-0" aria-hidden /> <span className="hidden min-[420px]:inline">{t("consent.title")}</span></h2>
-        <p className="hidden min-w-0 flex-1 truncate text-xs text-[var(--dim)] md:block">{status ?? t("consent.body")}</p>
+        <p className="hidden min-w-0 flex-1 text-xs leading-snug text-[var(--dim)] md:block">{status ?? t("consent.body")}</p>
         <div className="ms-auto flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
           <button type="button" onClick={() => onChoose(true)} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-[#cdf463] px-3.5 text-[13px] font-extrabold text-black shadow" aria-label={t("consent.accept")}>{t("consent.accept")}</button>
           <button type="button" onClick={() => onChoose(false)} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)]" aria-label={t("consent.essential")}>{t("consent.essential")}</button>
@@ -9616,23 +9617,19 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
       ) : (
         <div className="mt-3">
           <p className="text-sm leading-relaxed text-[var(--dim)]">{t("auth.sub")}</p>
-          {/* Social sign-in buttons render ONLY for providers whose
-              client ID is actually configured (saved by the owner or
-              provided as a server env var). Until then they stay
-              hidden — no dead buttons, no fake sign-in. */}
-          {(oauthCfg.data?.googleClientId || oauthCfg.data?.facebookAppId || oauthCfg.data?.appleClientId) ? (
+          {/* Google/Facebook always show first — never hidden behind
+              the email form. Until the owner's developer app ID is
+              configured, tapping one shows the honest setup note
+              (startOAuth) instead of a fake sign-in. */}
+          {(
             <>
               <div className="mt-4 grid gap-2.5">
-                {oauthCfg.data?.googleClientId && (
-                  <button type="button" className={socialBtn} onClick={() => startOAuth("google")}>
-                    <GoogleIcon className="h-5 w-5" /> {t("auth.google")}
-                  </button>
-                )}
-                {oauthCfg.data?.facebookAppId && (
-                  <button type="button" className={socialBtn} onClick={() => startOAuth("facebook")}>
-                    <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebook")}
-                  </button>
-                )}
+                <button type="button" className={socialBtn} onClick={() => startOAuth("google")}>
+                  <GoogleIcon className="h-5 w-5" /> {t("auth.google")}
+                </button>
+                <button type="button" className={socialBtn} onClick={() => startOAuth("facebook")}>
+                  <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebook")}
+                </button>
                 {oauthCfg.data?.appleClientId && (
                   <button type="button" className={socialBtn} onClick={() => startOAuth("apple")}>
                     <AppleIcon className="h-5 w-5" /> {t("auth.apple")}
@@ -9646,9 +9643,6 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
                 <span className="h-px flex-1 bg-[var(--border)]" />
               </div>
             </>
-          ) : null}
-          {!(oauthCfg.data?.googleClientId || oauthCfg.data?.facebookAppId || oauthCfg.data?.appleClientId) && (
-            <p className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--dim)]">{t("auth.socialPending")}</p>
           )}
           <form className="grid gap-3" onSubmit={submitEmail}>
             {mode === "signup" && (
@@ -9660,7 +9654,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
               <input {...FIELDS.signInWithEmail.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" aria-label={t("auth.email")} />
             </Field>
             <Field label={t("auth.password")}>
-              <input {...FIELDS.signInWithEmail.password} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} aria-label={t("auth.password")} />
+              <input {...FIELDS.signInWithEmail.password} type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} aria-label={t("auth.password")} />
             </Field>
             {mode === "signup" && <p className="-mt-1 text-xs text-[var(--dim)]">{t("auth.passwordHint")}</p>}
             {err && <p role="alert" className="text-sm font-semibold text-[var(--danger)]">{err}</p>}
@@ -9696,9 +9690,9 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
   }
   return (
     <>
-      <section aria-label={t("share.cardBtn")} className="hero-surface rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
+      <section aria-label={t("share.cardBtn")} className="flat-top sec-top rounded-[24px] p-4 text-[var(--hero-text)] sm:p-5" style={{ "--sec-accent": "var(--sec-profile)" } as CSSProperties}>
         <p className="owlget-logo font-display flex items-center gap-2 text-xl leading-none"><OwlMark size={22} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
-        <p className="font-display mt-4 text-4xl font-black tracking-tight text-[var(--accent)]">{savedCents != null ? fmt(savedCents) : "—"}</p>
+        <p className="font-display mt-4 text-4xl font-black tracking-tight">{savedCents != null ? fmt(savedCents) : "—"}</p>
         <p className="mt-1 text-sm font-semibold text-[var(--hero-sub)]">{t("share.cardBody")}</p>
         <button
           type="button"
@@ -9724,7 +9718,184 @@ function ShareInviteCard({ savedCents }: { savedCents: number | null }) {
   );
 }
 
-function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profile; onSaved: (p: Profile) => void; go: (t: Tab) => void; ask: (text: string) => void; onLanguage?: (locale: string) => void }) {
+// ------------------------------------------------------- API (in Profile)
+// One simple list: name + Connect. Tapping Connect opens just the
+// field(s) that service needs; Connect saves and tests in one tap.
+// No intro text, steps, usage meters or explanations.
+type ApiField = { key: string; label: string; type?: "password" | "select"; options?: string[]; optional?: boolean; props?: Record<string, unknown> };
+
+function ApiRow({ name, color, connected, canDisconnect, keyUrl, fields, onConnect, onDisconnect }: {
+  name: string; color: string; connected: boolean; canDisconnect: boolean; keyUrl: string; fields: ApiField[];
+  onConnect: (v: Record<string, string>) => Promise<string | null>;
+  onDisconnect: () => Promise<void>;
+}) {
+  useLang();
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const ready = fields.every((f) => f.optional || (values[f.key] ?? "").trim().length >= 4 || f.type === "select");
+  async function connect() {
+    setBusy(true); setMsg(null);
+    try {
+      const err = await onConnect(values);
+      if (err) setMsg(err); else { setValues({}); setOpen(false); }
+    } catch (e) { setMsg(e instanceof Error ? e.message : t("common.error")); }
+    setBusy(false);
+  }
+  async function disconnect() {
+    setBusy(true); setMsg(null);
+    try { await onDisconnect(); setOpen(false); } catch (e) { setMsg(e instanceof Error ? e.message : t("common.error")); }
+    setBusy(false);
+  }
+  return (
+    <div className="border-b border-[var(--border)] px-4 py-3 last:border-0">
+      <div className="flex min-h-11 items-center gap-3">
+        <span aria-hidden className="icon-disc h-10 w-10 font-display text-base font-black text-black ring-1 ring-black/10" style={{ backgroundColor: color }}>{name.charAt(0)}</span>
+        <span className="min-w-0 flex-1 truncate text-[15px] font-bold text-[var(--text)]">{name}</span>
+        {connected ? (
+          <button type="button" disabled={!canDisconnect} aria-expanded={open} aria-label={`${name} — ${t("api.connected")}`} onClick={() => setOpen((o) => !o)} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#cdf463] px-4 text-sm font-extrabold text-black disabled:opacity-100">
+            <Check className="h-4 w-4" aria-hidden /> {t("api.connected")}
+          </button>
+        ) : (
+          <button type="button" aria-expanded={open} aria-label={`${t("api.connect")} ${name}`} onClick={() => setOpen((o) => !o)} className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-[var(--text)] px-4 text-sm font-extrabold text-[var(--bg)]">
+            {t("api.connect")}
+          </button>
+        )}
+      </div>
+      {open && !connected && (
+        <form className="mt-3 grid gap-2" onSubmit={(e) => { e.preventDefault(); if (ready && !busy) void connect(); }}>
+          {fields.map((f) => f.type === "select" ? (
+            <select key={f.key} aria-label={f.label} className={inputCls} value={values[f.key] ?? f.options?.[0] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}>
+              {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : (
+            <input key={f.key} {...f.props} aria-label={f.label} placeholder={f.label} type={f.type === "password" ? "password" : "text"} autoComplete="off" className={inputCls} value={values[f.key] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))} />
+          ))}
+          <div className="flex items-center gap-2">
+            <button type="submit" disabled={!ready || busy} className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-[#cdf463] px-4 text-sm font-extrabold text-black disabled:opacity-50">
+              {busy ? "…" : t("api.connect")}
+            </button>
+            <a href={keyUrl} target="_blank" rel="noreferrer" aria-label={`${t("api.getKey")} — ${name}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)]">
+              <Globe className="h-4 w-4" aria-hidden /> {t("api.getKey")}
+            </a>
+          </div>
+        </form>
+      )}
+      {open && connected && canDisconnect && (
+        <button type="button" disabled={busy} onClick={() => void disconnect()} className="mt-3 inline-flex min-h-11 items-center rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--danger)] disabled:opacity-50">
+          {busy ? "…" : t("api.disconnect")}
+        </button>
+      )}
+      {msg && <p role="alert" className="mt-2 text-sm font-medium text-[var(--danger)]">{msg}</p>}
+    </div>
+  );
+}
+
+function ApiScreen({ onBack }: { onBack: () => void }) {
+  useLang();
+  const queryClient = useQueryClient();
+  const aiQ = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
+  const shopQ = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["ai-connections"] });
+    queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
+    queryClient.invalidateQueries({ queryKey: ["connected-accounts"] });
+  };
+  // Save already succeeded before the test runs: a slow provider must
+  // never leave Connect spinning — after 12s the row just shows
+  // Connected and the test result lands whenever it lands.
+  const testSoon = <T,>(run: Promise<T>): Promise<T | null> =>
+    Promise.race([run.catch(() => null), new Promise<null>((r) => window.setTimeout(() => r(null), 12000))]);
+  const aiRows: { id: "cartesia" | "elevenlabs" | "gemini" | "google_tts" | "groq" | "tavily" | "cloudflare" | "openrouter"; name: string; color: string; keyUrl: string }[] = [
+    { id: "gemini", name: "Gemini", color: "#cdf463", keyUrl: "https://aistudio.google.com/apikey" },
+    { id: "cartesia", name: "Cartesia", color: "#ffd166", keyUrl: "https://play.cartesia.ai/" },
+    { id: "elevenlabs", name: "ElevenLabs", color: "#ffc2d9", keyUrl: "https://elevenlabs.io/app/settings/api-keys" },
+    { id: "google_tts", name: "Google voice", color: "#a8dcff", keyUrl: "https://console.cloud.google.com/apis/credentials" },
+    { id: "groq", name: "Groq", color: "#ff9d87", keyUrl: "https://console.groq.com/keys" },
+    { id: "tavily", name: "Tavily", color: "#b8ecd4", keyUrl: "https://app.tavily.com" },
+    { id: "cloudflare", name: "Cloudflare", color: "#fdeeda", keyUrl: "https://dash.cloudflare.com" },
+    { id: "openrouter", name: "OpenRouter", color: "#cdb4ff", keyUrl: "https://openrouter.ai/keys" },
+  ];
+  const shop = shopQ.data;
+  return (
+    <div className="mx-auto grid w-full max-w-[430px] gap-3">
+      <div><button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4" aria-hidden /> {t("prof.back")}</button></div>
+      <section aria-label={t("api.title")} className="overflow-hidden rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+        <h2 className="font-display flex items-center gap-2 px-4 pb-1 pt-4 text-xl font-extrabold text-[var(--text)]">
+          <span className="icon-disc h-9 w-9 bg-[var(--sec-deals)] text-black ring-1 ring-black/10"><Plug className="h-5 w-5" aria-hidden /></span>
+          {t("api.title")}
+        </h2>
+        {(aiQ.isPending || shopQ.isPending) && <p className="px-4 py-3 text-sm text-[var(--dim)]" role="status">{t("common.loading")}</p>}
+        {(aiQ.isError || shopQ.isError) && <p className="px-4 py-3 text-sm font-medium text-[var(--danger)]" role="alert">{t("ai.loadErr")}</p>}
+        {aiRows.map((r) => {
+          const st = aiQ.data?.providers.find((p) => p.id === r.id);
+          return (
+            <ApiRow key={r.id} name={r.name} color={r.color} keyUrl={r.keyUrl}
+              connected={st?.connected === true} canDisconnect={st?.source !== "env"}
+              fields={[{ key: "apiKey", label: t("api.key"), type: "password", props: FIELDS.saveAiKey.apiKey }]}
+              onConnect={async (v) => {
+                await api.saveAiKey({ provider: r.id, apiKey: (v.apiKey ?? "").trim() });
+                const res = await testSoon(api.testAiConnection({ provider: r.id }));
+                refresh();
+                return res && !res.ok ? res.message : null;
+              }}
+              onDisconnect={async () => { await api.removeAiKey({ provider: r.id }); refresh(); }}
+            />
+          );
+        })}
+        <ApiRow name="eBay" color="#a8dcff" keyUrl="https://developer.ebay.com/my/keys"
+          connected={shop?.ebay.configured === true} canDisconnect
+          fields={[
+            { key: "clientId", label: t("conn.clientId"), props: FIELDS.saveEbayCredentials.clientId },
+            { key: "clientSecret", label: t("conn.clientSecret"), type: "password", props: FIELDS.saveEbayCredentials.clientSecret },
+            { key: "ruName", label: t("conn.ruName"), props: FIELDS.saveEbayCredentials.ruName },
+            { key: "campaignId", label: "Campaign ID", optional: true, props: FIELDS.saveEbayCredentials.campaignId },
+          ]}
+          onConnect={async (v) => {
+            await api.saveEbayCredentials({ clientId: (v.clientId ?? "").trim(), clientSecret: (v.clientSecret ?? "").trim(), ruName: (v.ruName ?? "").trim(), campaignId: (v.campaignId ?? "").trim() || undefined });
+            const res = await testSoon(api.testRetailerApi({ retailer: "ebay" }));
+            refresh();
+            return res && !res.ok ? res.message : null;
+          }}
+          onDisconnect={async () => { await api.removeEbayCredentials({}); refresh(); }}
+        />
+        <ApiRow name="Amazon" color="#ffd166" keyUrl="https://partnernet.amazon.de/gp/flex/advertising/api/sign-in.html"
+          connected={shop?.amazon.configured === true} canDisconnect
+          fields={[
+            { key: "accessKey", label: t("rapi.amazon.accessKey"), props: FIELDS.saveAmazonPaapiCredentials.accessKey },
+            { key: "secretKey", label: t("rapi.amazon.secretKey"), type: "password", props: FIELDS.saveAmazonPaapiCredentials.secretKey },
+            { key: "partnerTag", label: t("rapi.amazon.partnerTag"), props: FIELDS.saveAmazonPaapiCredentials.partnerTag },
+            { key: "marketplace", label: t("rapi.amazon.marketplace"), type: "select", options: ["www.amazon.de", "www.amazon.co.uk", "www.amazon.com", "www.amazon.fr", "www.amazon.es", "www.amazon.it", "www.amazon.nl", "www.amazon.pl"] },
+          ]}
+          onConnect={async (v) => {
+            await api.saveAmazonPaapiCredentials({ accessKey: (v.accessKey ?? "").trim(), secretKey: (v.secretKey ?? "").trim(), partnerTag: (v.partnerTag ?? "").trim(), marketplace: (v.marketplace || "www.amazon.de") as "www.amazon.de" });
+            const res = await testSoon(api.testRetailerApi({ retailer: "amazon" }));
+            refresh();
+            return res && !res.ok ? res.message : null;
+          }}
+          onDisconnect={async () => { await api.removeAmazonPaapiCredentials({}); refresh(); }}
+        />
+        <ApiRow name="Awin" color="#b8ecd4" keyUrl="https://help.awin.com/developers/docs/downloading-a-list-of-your-product-feeds"
+          connected={shop?.awin.configured === true} canDisconnect
+          fields={[
+            { key: "publisherId", label: "Publisher ID", props: FIELDS.saveAwinCredentials.publisherId },
+            { key: "feedApiKey", label: t("api.key"), type: "password", props: FIELDS.saveAwinCredentials.feedApiKey },
+          ]}
+          onConnect={async (v) => {
+            await api.saveAwinCredentials({ publisherId: (v.publisherId ?? "").trim(), feedApiKey: (v.feedApiKey ?? "").trim() });
+            const res = await testSoon(api.testRetailerApi({ retailer: "awin" }));
+            refresh();
+            return res && !res.ok ? res.message : null;
+          }}
+          onDisconnect={async () => { await api.removeAwinCredentials({}); refresh(); }}
+        />
+      </section>
+    </div>
+  );
+}
+
+function ProfileView({ profile, onSaved, go, ask, onLanguage, apiNonce = 0 }: { profile: Profile; onSaved: (p: Profile) => void; go: (t: Tab) => void; ask: (text: string) => void; onLanguage?: (locale: string) => void; apiNonce?: number }) {
   useLang();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Profile>(profile);
@@ -9751,7 +9922,21 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
   const initial = (form.name.trim() || "O").charAt(0).toUpperCase();
 
-  const [screen, setScreen] = useState<"hub" | "edit">("hub");
+  const [screen, setScreen] = useState<"hub" | "edit" | "api">("hub");
+  useEffect(() => { if (apiNonce > 0) setScreen("api"); }, [apiNonce]);
+  // Hub rows sit far down the page: opening Edit/API (or going back)
+  // must land at the top of the new screen, not mid-footer.
+  useEffect(() => {
+    const toTop = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+      const se = document.scrollingElement;
+      if (se && se.scrollTop !== 0) se.scrollTop = 0;
+      document.querySelector("main")?.scrollIntoView({ block: "start", behavior: "auto" });
+    };
+    const raf = requestAnimationFrame(() => requestAnimationFrame(toTop));
+    const timer = window.setTimeout(toTop, 90);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); };
+  }, [screen]);
   const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const dashQ = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
   const loyQ = useQuery({ queryKey: ["loyalty"], queryFn: () => api.listLoyalty({}) });
@@ -9785,22 +9970,11 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
   if (!signedIn) {
     return (
       <div className="mx-auto grid w-full max-w-[430px] gap-3">
-        <section className="rounded-[22px] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]" aria-label={t("auth.title")}>
-          <h2 className="font-display text-2xl font-extrabold tracking-tight text-[var(--text)]">{t("prof.guestTitle")}</h2>
-          <p className="mt-2 text-sm leading-relaxed text-[var(--dim)]">{t("prof.guestBody")}</p>
-          <ul className="mt-4 grid gap-2.5">
-            {[t("feat.compare.t"), t("feat.track.t"), t("feat.products.t"), t("feat.together.t")].map((label) => (
-              <li key={label} className="flex items-center gap-2.5 text-sm font-bold text-[var(--text)]">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><Check className="h-3.5 w-3.5" aria-hidden /></span>
-                {label}
-              </li>
-            ))}
-          </ul>
-        </section>
         <AccountSection profile={profile} onProfileSync={onSaved} />
       </div>
     );
   }
+  if (screen === "api") return <ApiScreen onBack={() => setScreen("hub")} />;
   if (screen === "hub") {
     const d = dashQ.data;
     const hour = new Date().getHours();
@@ -9822,31 +9996,34 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
     const watching = (ownedQ.data?.items ?? []).filter((o) => o.protectionStatus === "watching" || o.protectionStatus === "drop_found").length;
     const unread = (threadsQ.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
     const quick: { label: string; icon: ReactNode; action: () => void; bg: string }[] = [
-      { label: t("prof.qaAsk"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, action: () => ask(""), bg: "bg-[#cdf463]" },
-      { label: t("prof.qaScan"), icon: <Camera className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#e3d7ff]" },
-      { label: t("prof.qaDeals"), icon: <Tag className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[#fdeeda]" },
-      { label: t("prof.qaNego"), icon: <MessagesSquare className="h-6 w-6" aria-hidden />, action: () => go("messages"), bg: "bg-[#ff9d87]" },
+      { label: t("prof.qaAsk"), icon: <MessageCircle className="h-6 w-6" aria-hidden />, action: () => ask(""), bg: "bg-[var(--sec-chat)]" },
+      { label: t("prof.qaScan"), icon: <ScanBarcode className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[var(--sec-scan)]" },
+      { label: t("prof.qaDeals"), icon: <BadgePercent className="h-6 w-6" aria-hidden />, action: () => go("deals"), bg: "bg-[var(--sec-deals)]" },
+      { label: t("prof.qaNego"), icon: <Handshake className="h-6 w-6" aria-hidden />, action: () => go("messages"), bg: "bg-[var(--sec-negotiate)]" },
     ];
     const liveCards: { label: string; value: string; sub: string; icon: ReactNode; bg: string; action: () => void; badge?: string }[] = [
-      { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <TrendingDown className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]", action: () => go("wishlist") },
-      { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), sub: t("prof.watchingN", { n: String(watching) }), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]", action: () => go("library") },
-      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ffb59d]", action: () => go("messages"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
-      { label: t("wid.gift"), value: loyQ.data ? fmt(loyQ.data.giftTotalCents) : "—", sub: t("gift.title"), icon: <Gift className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]", action: () => go("library") },
+      { label: t("wid.drops"), value: drops.length ? String(drops.length) : "—", sub: drops.length ? drops.slice(0, 2).map((w) => w.name).join(", ") : t("wid.teach.wish"), icon: <BellRing className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-wishlist)]", action: () => go("wishlist") },
+      { label: t("wid.protection"), value: fmt(d?.protectionPendingCents ?? 0), sub: t("prof.watchingN", { n: String(watching) }), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-library)]", action: () => go("library") },
+      { label: t("wid.negotiations"), value: String(d?.activeNegotiations ?? 0), sub: t("wid.negotiationsBody"), icon: <Handshake className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-negotiate)]", action: () => go("messages"), ...(unread > 0 ? { badge: t("prof.unread", { n: String(unread) }) } : {}) },
+      { label: t("wid.gift"), value: loyQ.data ? fmt(loyQ.data.giftTotalCents) : "—", sub: t("gift.title"), icon: <Gift className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-together)]", action: () => go("library") },
     ];
     type Act = { icon: ReactNode; title: string; sub: string; at: number; action: () => void };
     const acts: Act[] = [
-      ...(dealsQ.data?.deals ?? []).map((dl): Act => ({ icon: <Tag className="h-4 w-4" aria-hidden />, title: dl.query, sub: fmtDate(new Date(dl.createdAt).toISOString().slice(0, 10)), at: new Date(dl.createdAt).getTime(), action: () => go("deals") })),
+      ...(dealsQ.data?.deals ?? []).map((dl): Act => ({ icon: <BadgePercent className="h-4 w-4" aria-hidden />, title: dl.query, sub: fmtDate(new Date(dl.createdAt).toISOString().slice(0, 10)), at: new Date(dl.createdAt).getTime(), action: () => go("deals") })),
       ...(ownedQ.data?.items ?? []).map((o): Act => ({ icon: <PackageCheck className="h-4 w-4" aria-hidden />, title: o.name, sub: fmtDate(o.purchaseDate), at: new Date(o.createdAt).getTime(), action: () => go("library") })),
       ...(wishQ.data?.items ?? []).map((w): Act => ({ icon: <Heart className="h-4 w-4" aria-hidden />, title: w.name, sub: fmtDate(new Date(w.createdAt).toISOString().slice(0, 10)), at: new Date(w.createdAt).getTime(), action: () => go("wishlist") })),
     ].sort((a, b) => b.at - a.at).slice(0, 6);
     const rows: { label: string; icon: ReactNode; action: () => void; bg: string }[] = [
-      { label: t("prof.edit"), icon: <Pencil className="h-5 w-5" aria-hidden />, action: () => setScreen("edit"), bg: "bg-[#e3d7ff]" },
-      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("library"), bg: "bg-[#fdeeda]" },
+      { label: t("prof.edit"), icon: <Pencil className="h-5 w-5" aria-hidden />, action: () => setScreen("edit"), bg: "bg-[var(--sec-profile)]" },
+      { label: t("prof.gift"), icon: <Gift className="h-5 w-5" aria-hidden />, action: () => go("library"), bg: "bg-[var(--sec-together)]" },
       // Owner admin (API keys, autopilot controls, roadmap, export
       // and stats) is offered to the owner only — a signed-in
       // customer never sees this row or the panel behind it.
-      ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [{ label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" }] : []),
-      { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[#ffe9a8]" },
+      ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [
+        { label: t("api.title"), icon: <Plug className="h-5 w-5" aria-hidden />, action: () => setScreen("api"), bg: "bg-[var(--sec-deals)]" },
+        { label: t("admin.title"), icon: <ShieldCheck className="h-5 w-5" aria-hidden />, action: () => go("admin"), bg: "bg-[#ffb59d]" },
+      ] : []),
+      { label: t("prof.premiumRow"), icon: <Crown className="h-5 w-5" aria-hidden />, action: () => go("premium"), bg: "bg-[var(--sec-premium)]" },
     ];
     const dropItem = drops[0] ?? null;
     const protDrop = (ownedQ.data?.items ?? []).find((o) => o.protectionStatus === "drop_found" && o.protectionBestCents != null) ?? null;
@@ -9884,7 +10061,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
           {(dropItem || protDrop) && (
             <button type="button" onClick={() => go(protDrop && !dropItem ? "library" : "wishlist")} className="mt-4 flex w-full items-center gap-2.5 text-left transition-transform active:scale-[0.99]" aria-label={t("hero.priceDrop")}>
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-[#ffe3e0] text-[#c93a22]"><TrendingDown className="h-5 w-5" aria-hidden /></span>
+              <span className="icon-disc h-11 w-11 bg-[#ffe3e0] text-[#c93a22]"><TrendingDown className="h-5 w-5" aria-hidden /></span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-bold leading-tight">{t("hero.priceDrop")}</span>
                 <span className="block truncate text-xs text-black/60">
@@ -9904,7 +10081,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
               <div className="mt-2 grid gap-2.5">
                 {tracked.map((w) => (
                   <button key={w.id} type="button" onClick={() => go("wishlist")} className="flex w-full items-center gap-2.5 text-left transition-transform active:scale-[0.99]" aria-label={w.name}>
-                    <CatTile category={w.category} sizeCls="h-10 w-10 rounded-[12px]" />
+                    <CatTile category={w.category} sizeCls="h-10 w-10" />
                     <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{w.name}</span>
                     <span className="shrink-0 text-[13px] font-bold tabular-nums">
                       {fmt(w.currentPriceCents ?? w.targetPriceCents)}
@@ -9916,8 +10093,8 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
             </div>
           )}
 
-          <button type="button" onClick={() => go("messages")} className="mt-4 flex w-full items-center gap-2.5 rounded-[18px] bg-[#f2f8d8] p-3 text-left transition-transform active:scale-[0.99]" aria-label={t("pillar.negotiate")}>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><MessagesSquare className="h-4.5 w-4.5" aria-hidden /></span>
+          <button type="button" onClick={() => go("messages")} className="mt-4 flex w-full items-center gap-2.5 rounded-[18px] bg-[var(--sec-negotiate)]/45 p-3 text-left transition-transform active:scale-[0.99]" aria-label={t("pillar.negotiate")}>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--sec-negotiate)] text-black ring-1 ring-black/10"><Handshake className="h-5 w-5" aria-hidden /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-bold leading-tight">{t("pillar.negotiate")}</span>
               <span className="block text-xs leading-snug text-black/60">{t("wid.negotiations")}: {d?.activeNegotiations ?? 0}{unread > 0 ? ` · ${t("prof.unread", { n: String(unread) })}` : ""}</span>
@@ -9927,14 +10104,14 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
           <nav className="mt-4 border-t border-black/5 pt-3" aria-label={t("nav.sections")}>
             <div className="flex items-center justify-around text-black/30">
-              <button type="button" onClick={() => go("home")} aria-label={t("nav.home")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><Home className="h-6 w-6" aria-hidden /></button>
-              <button type="button" onClick={() => go("deals")} aria-label={t("sec.shop")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><Tag className="h-6 w-6" aria-hidden /></button>
-              <button type="button" onClick={() => go("messages")} aria-label={t("shop.tab.hub")} className="relative flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95">
-                <MessagesSquare className="h-6 w-6" aria-hidden />
+              <button type="button" onClick={() => go("home")} aria-label={t("nav.home")} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--sec-home)] text-black ring-1 ring-black/10 transition-transform active:scale-95"><Home className="h-5 w-5" aria-hidden /></button>
+              <button type="button" onClick={() => go("deals")} aria-label={t("sec.shop")} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--sec-deals)] text-black ring-1 ring-black/10 transition-transform active:scale-95"><BadgePercent className="h-5 w-5" aria-hidden /></button>
+              <button type="button" onClick={() => go("messages")} aria-label={t("shop.tab.hub")} className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[var(--sec-negotiate)] text-black ring-1 ring-black/10 transition-transform active:scale-95">
+                <Handshake className="h-5 w-5" aria-hidden />
                 {unread > 0 && <span className="absolute -end-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e5484d] px-1 text-[9px] font-black text-white">{unread}</span>}
               </button>
-              <button type="button" onClick={() => go("library")} aria-label={t("sec.own")} className="flex h-10 w-10 items-center justify-center rounded-full transition-transform active:scale-95"><LibraryBig className="h-6 w-6" aria-hidden /></button>
-              <span className="flex h-10 w-10 items-center justify-center rounded-full text-black" aria-current="page" aria-label={t("nav.profile")}><User className="h-6 w-6" aria-hidden /></span>
+              <button type="button" onClick={() => go("library")} aria-label={t("sec.own")} className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--sec-library)] text-black ring-1 ring-black/10 transition-transform active:scale-95"><PackageCheck className="h-5 w-5" aria-hidden /></button>
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--sec-profile)] text-black ring-1 ring-black/10" aria-current="page" aria-label={t("nav.profile")}><User className="h-5 w-5" aria-hidden /></span>
             </div>
             <span className="mx-auto mt-2 block h-[5px] w-32 rounded-full bg-black/85" aria-hidden />
           </nav>
@@ -9942,16 +10119,13 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
         {/* Get-started checklist lives here now, not on the homepage —
             it renders nothing once every step is done or dismissed. */}
-        <OnboardingChecklist go={go} ask={ask} profile={profile} />
-
-        {/* One share/invite card only (ShareInviteCard below) — the
-            savings + referral duplicates were removed 2026-12-12. */}
+        <OnboardingChecklist go={go} ask={ask} profile={profile} onApi={() => setScreen("api")} />
 
         {/* Quick actions */}
         <div className="grid grid-cols-4 gap-2" role="group" aria-label={t("prof.activity")}>
           {quick.map((q) => (
             <button key={q.label} type="button" onClick={q.action} className="flex flex-col items-center gap-1.5 rounded-[22px] py-1 text-[var(--text)] transition-transform active:scale-95" aria-label={q.label}>
-              <span className={`flex h-12 w-12 items-center justify-center rounded-full text-black shadow-md ${q.bg}`}>{q.icon}</span>
+              <span className={`flex h-12 w-12 items-center justify-center rounded-full text-black ring-1 ring-black/10 ${q.bg}`}>{q.icon}</span>
               <span className="text-xs font-bold">{q.label}</span>
             </button>
           ))}
@@ -10025,7 +10199,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t("profile.name")}><input aria-label={t("profile.nameAria")} {...FIELDS.updateProfile.name} className={inputCls} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("profile.phName")} /></Field>
           <Field label={t("profile.email")}><input aria-label={t("profile.emailAria")} {...FIELDS.updateProfile.email} type="email" className={inputCls} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="you@example.com" /></Field>
-          <Field label={t("profile.country")}><CountryPicker surface="plain" value={form.country} onChange={(code) => { const c = countryOf(code); setForm((f) => ({ ...f, country: code, currency: c?.currency ?? f.currency })); }} /></Field>
+          <Field label={t("profile.country")}><input aria-label={t("profile.countryAria")} {...FIELDS.updateProfile.country} className={inputCls} value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} placeholder={t("profile.phCountry")} /></Field>
           <div>
             <label htmlFor="profile-currency" className={labelCls}>{t("profile.currency")}</label>
             <select id="profile-currency" className={inputCls} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
@@ -10048,7 +10222,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
           <span className={labelCls}>{t("profile.avatar")}</span>
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("profile.avatarAria")}>
             {AVATAR_COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={form.avatarColor === c} aria-label={t("profile.avatarColourAria", { colour: c })} onClick={() => setForm({ ...form, avatarColor: c })} className={`ds-round flex h-12 w-12 items-center justify-center rounded-full font-display text-base font-black text-black ${form.avatarColor === c ? "ring-4 ring-[var(--text)]" : "ring-1 ring-black/10"}`} style={{ backgroundColor: c }}>{initial}</button>
+              <button key={c} type="button" role="radio" aria-checked={form.avatarColor === c} aria-label={t("profile.avatarColourAria", { colour: c })} onClick={() => setForm({ ...form, avatarColor: c })} className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-base font-black text-black ${form.avatarColor === c ? "ring-4 ring-[var(--text)]" : "ring-1 ring-black/10"}`} style={{ backgroundColor: c }}>{initial}</button>
             ))}
           </div>
         </div>
@@ -10078,7 +10252,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 
       <section className="grid gap-2 rounded-[28px] bg-[var(--surface)] p-3 shadow-[var(--shadow-card)]">
         <button type="button" onClick={() => go("premium")} className="flex min-h-14 items-center gap-3 rounded-[20px] px-3 text-left transition-colors hover:bg-[var(--surface-2)]">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-black"><Crown className="h-5 w-5" aria-hidden /></span>
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--sec-premium)] text-black"><Crown className="h-5 w-5" aria-hidden /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold text-[var(--text)]">{t("premium.title")}</span>
             <span className="block truncate text-xs text-[var(--dim)]">{t("profile.premiumHint")}</span>
@@ -10110,20 +10284,20 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage }: { profile: Profi
 // Info-page copy lives in the i18n dictionary (info.<page>.title /
 // info.<page>.body, paragraphs separated by newlines) so every page is
 // translated in all 9 languages with no AI quota.
-const INFO_ART: Record<InfoPage, { gradient: string; darkText?: boolean; brand?: boolean; icon: ReactNode }> = {
-  features: { gradient: "bg-gradient-to-br from-[#ffb59d] to-[#e3d7ff]", darkText: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  about: { gradient: "", brand: true, icon: <OwlMark size={26} beak="#cdf463" /> },
-  careers: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <Users className="h-6 w-6" aria-hidden /> },
-  contact: { gradient: "bg-gradient-to-br from-[#ff9d87] to-[#ff9d87]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
-  help: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <LifeBuoy className="h-6 w-6" aria-hidden /> },
-  trust: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#e3d7ff]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
-  privacy: { gradient: "bg-gradient-to-br from-[#e3d7ff] to-[#cdf463]", darkText: true, icon: <ShieldCheck className="h-6 w-6" aria-hidden /> },
-  terms: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#ffb59d]", darkText: true, icon: <ListChecks className="h-6 w-6" aria-hidden /> },
-  app: { gradient: "", brand: true, icon: <Download className="h-6 w-6" aria-hidden /> },
-  affiliate: { gradient: "bg-gradient-to-br from-[#f5b04c] to-[#ff9d87]", darkText: true, icon: <HandCoins className="h-6 w-6" aria-hidden /> },
-  imprint: { gradient: "bg-gradient-to-br from-[#fdeeda] to-[#e3d7ff]", darkText: true, icon: <Mail className="h-6 w-6" aria-hidden /> },
-  deploy: { gradient: "", brand: true, icon: <Sparkles className="h-6 w-6" aria-hidden /> },
-  status: { gradient: "bg-gradient-to-br from-[#cdf463] to-[#b8e62e]", darkText: true, icon: <ClipboardCheck className="h-6 w-6" aria-hidden /> },
+const INFO_ART: Record<InfoPage, { accent: string; icon: ReactNode }> = {
+  features: { accent: "#ffb59d", icon: <Sparkles className="h-5 w-5" aria-hidden /> },
+  about: { accent: "#cdf463", icon: <OwlMark size={24} beak="#37232d" /> },
+  careers: { accent: "#e3d7ff", icon: <Users className="h-5 w-5" aria-hidden /> },
+  contact: { accent: "#ff9d87", icon: <Mail className="h-5 w-5" aria-hidden /> },
+  help: { accent: "#cdf463", icon: <LifeBuoy className="h-5 w-5" aria-hidden /> },
+  trust: { accent: "#e3d7ff", icon: <ShieldCheck className="h-5 w-5" aria-hidden /> },
+  privacy: { accent: "#cdf463", icon: <ShieldCheck className="h-5 w-5" aria-hidden /> },
+  terms: { accent: "#fdeeda", icon: <ListChecks className="h-5 w-5" aria-hidden /> },
+  app: { accent: "#cdf463", icon: <Download className="h-5 w-5" aria-hidden /> },
+  affiliate: { accent: "#f5b04c", icon: <HandCoins className="h-5 w-5" aria-hidden /> },
+  imprint: { accent: "#e3d7ff", icon: <Mail className="h-5 w-5" aria-hidden /> },
+  deploy: { accent: "#cdf463", icon: <Sparkles className="h-5 w-5" aria-hidden /> },
+  status: { accent: "#cdf463", icon: <ClipboardCheck className="h-5 w-5" aria-hidden /> },
 };
 
 // Public launch status (items 26–31): what is live today, what is
@@ -10197,12 +10371,10 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
       <button type="button" onClick={() => go("home")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("info.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("info.back")}
       </button>
-      <div className={`relative overflow-hidden rounded-[28px] ${art.brand ? "hero-surface" : art.gradient} ${art.brand ? "text-[var(--hero-text)]" : art.darkText ? "text-[#171321]" : "text-white"} p-6 shadow-[var(--shadow-card)]`}>
-        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/15" />
-        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
-        <div className="relative flex items-center gap-3.5">
-          <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-lg ${art.brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : art.darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{art.icon}</span>
-          <h2 className="font-display text-[26px] font-black tracking-tight">{title}</h2>
+      <div className="flat-top sec-top rounded-[24px] p-4 text-[var(--hero-text)] sm:p-5" style={{ "--sec-accent": art.accent } as CSSProperties}>
+        <div className="relative flex items-center gap-3">
+          <span className="icon-disc h-11 w-11 bg-white/75 text-[#171321] ring-1 ring-black/10">{art.icon}</span>
+          <h2 className="font-display text-[20px] font-black tracking-tight sm:text-[24px]">{title}</h2>
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
@@ -10217,12 +10389,12 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         )}
         {page === "features" && (
           <div className="mt-5 flex flex-wrap gap-2">
-            <button type="button" className={btnPrimary} onClick={() => go("deals")}>{t("feat.compare.t")}</button>
-            <button type="button" className={btnGhost} onClick={() => go("wishlist")}>{t("feat.track.t")}</button>
-            <button type="button" className={btnGhost} onClick={() => go("library")}>{t("feat.products.t")}</button>
-            <button type="button" className={btnGhost} onClick={() => go("sell")}>{t("sec.sell")}</button>
-            <button type="button" className={btnGhost} onClick={() => go("lists")}>{t("feat.together.t")}</button>
-            <button type="button" className={btnGhost} onClick={() => ask("")}>{t("chat.title")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-deals)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("deals")}><BadgePercent className="h-4 w-4" aria-hidden /> {t("sec.shop")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-negotiate)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("messages")}><Handshake className="h-4 w-4" aria-hidden /> {t("shop.tab.hub")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-library)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("library")}><PackageCheck className="h-4 w-4" aria-hidden /> {t("sec.own")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-sell)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("sell")}><Store className="h-4 w-4" aria-hidden /> {t("sec.sell")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-together)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("lists")}><Users className="h-4 w-4" aria-hidden /> {t("sec.together")}</button>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-chat)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => ask("")}><MessageCircle className="h-4 w-4" aria-hidden /> {t("chat.title")}</button>
           </div>
         )}
         {page === "contact" && (
@@ -10237,15 +10409,44 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
 }
 
 // ----------------------------------------------------------------------- App
+// ONE colour + ONE exact-meaning flat icon per section. Every surface
+// reads from here — header nav, menu, bottom bar, homepage cards,
+// section banners and the chat buttons — so a section is the same
+// colour everywhere and its icon says what the section does:
+// Find deals = % badge, Negotiate = handshake, My products = owned
+// package with a tick, Sell my stuff = shopfront, Shop together =
+// people, Chat = speech bubble, Profile = person, Home = house.
+export const SECTION_THEME: Partial<Record<Tab, { color: string; icon: (cls: string) => ReactNode }>> = {
+  home: { color: "var(--sec-home)", icon: (c) => <Home className={c} aria-hidden /> },
+  chat: { color: "var(--sec-chat)", icon: (c) => <MessageCircle className={c} aria-hidden /> },
+  deals: { color: "var(--sec-deals)", icon: (c) => <BadgePercent className={c} aria-hidden /> },
+  wishlist: { color: "var(--sec-wishlist)", icon: (c) => <Heart className={c} aria-hidden /> },
+  messages: { color: "var(--sec-negotiate)", icon: (c) => <Handshake className={c} aria-hidden /> },
+  library: { color: "var(--sec-library)", icon: (c) => <PackageCheck className={c} aria-hidden /> },
+  sell: { color: "var(--sec-sell)", icon: (c) => <Store className={c} aria-hidden /> },
+  lists: { color: "var(--sec-together)", icon: (c) => <Users className={c} aria-hidden /> },
+  profile: { color: "var(--sec-profile)", icon: (c) => <User className={c} aria-hidden /> },
+  premium: { color: "var(--sec-premium)", icon: (c) => <Crown className={c} aria-hidden /> },
+};
+export function SectionDisc({ tab, sizeCls = "h-8 w-8", iconCls = "h-4 w-4" }: { tab: Tab; sizeCls?: string; iconCls?: string }) {
+  const th = SECTION_THEME[tab];
+  if (!th) return null;
+  return (
+    <span aria-hidden className={`icon-disc shrink-0 text-[var(--on-sec)] ring-1 ring-black/10 ${sizeCls}`} style={{ backgroundColor: th.color }}>
+      {th.icon(iconCls)}
+    </span>
+  );
+}
+
 function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
   return [
     { id: "home", label: t("nav.home"), icon: <Home className="h-4 w-4" aria-hidden /> },
     { id: "chat", label: t("nav.chat"), icon: <MessageCircle className="h-4 w-4" aria-hidden /> },
-    { id: "deals", label: t("sec.shop"), icon: <Bot className="h-4 w-4" aria-hidden /> },
-    { id: "messages", label: t("shop.tab.hub"), icon: <MessagesSquare className="h-4 w-4" aria-hidden /> },
-    { id: "library", label: t("sec.own"), icon: <LibraryBig className="h-4 w-4" aria-hidden /> },
-    { id: "sell", label: t("sec.sell"), icon: <Tag className="h-4 w-4" aria-hidden /> },
-    { id: "lists", label: t("sec.together"), icon: <ListChecks className="h-4 w-4" aria-hidden /> },
+    { id: "deals", label: t("sec.shop"), icon: <BadgePercent className="h-4 w-4" aria-hidden /> },
+    { id: "messages", label: t("shop.tab.hub"), icon: <Handshake className="h-4 w-4" aria-hidden /> },
+    { id: "library", label: t("sec.own"), icon: <PackageCheck className="h-4 w-4" aria-hidden /> },
+    { id: "sell", label: t("sec.sell"), icon: <Store className="h-4 w-4" aria-hidden /> },
+    { id: "lists", label: t("sec.together"), icon: <Users className="h-4 w-4" aria-hidden /> },
     { id: "profile", label: t("nav.profile"), icon: <User className="h-4 w-4" aria-hidden /> },
   ];
 }
@@ -10263,12 +10464,12 @@ function tabsList(): { id: Tab; label: string; icon: ReactNode }[] {
 // One component, four kinds — used by the hero cards, the feature
 // cards and every section hero, so the whole site speaks one visual
 // language.
-export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell" | "together";
+export type UiPanelKind = "hunt" | "negotiate" | "library" | "resell";
 
 function UiPanel({ kind }: { kind: UiPanelKind }) {
   useLang();
-  const shell = "relative h-full overflow-hidden rounded-[16px] bg-white p-2.5 text-left text-[#171321] ring-1 ring-black/10";
-  const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/40";
+  const shell = "relative h-full overflow-hidden rounded-[18px] bg-white p-2.5 text-left text-[#171321] ring-1 ring-black/10";
+  const rowLabel = "text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/60";
   // The EXAMPLE tag gets its own slim row at the top of every
   // panel (never an absolutely-positioned overlay, never sharing
   // the product-name row): it used to sit at top-right on top of
@@ -10276,19 +10477,19 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
   // of width in the narrow hero cards. On its own row, names and
   // prices always get the panel's full width.
   const exampleTag = (
-    <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/35">{t("show.example")}</span>
+    <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/60">{t("show.example")}</span>
   );
   if (kind === "hunt") {
     const rows: { logo: string; alt: string; price: ReactNode; best?: boolean }[] = [
-      { logo: mediamarktLogo, alt: "MediaMarkt", best: true, price: <span className="font-display text-[15px] font-black">{fmt(17700)}</span> },
-      { logo: amazonLogo, alt: "Amazon", price: <span className="font-display text-[15px] font-extrabold">{fmt(18900)}</span> },
-      { logo: ottoLogo, alt: "OTTO", price: <span className="text-[12px] font-bold text-black/60">{fmt(1610)}<span className="font-semibold text-black/45">{t("show.perMonth", { n: "12" })}</span></span> },
+      { logo: mediamarktLogo, alt: "MediaMarkt", best: true, price: <span className="font-display text-[15px] font-black">{fmt(21200)}</span> },
+      { logo: amazonLogo, alt: "Amazon", price: <span className="font-display text-[15px] font-extrabold">{fmt(22900)}</span> },
+      { logo: ottoLogo, alt: "OTTO", price: <span className="text-right"><span className="block text-[12px] font-bold text-black/75">{t("pay.inst")} · {fmt(1610)}<span className="font-semibold text-black/60">{t("show.perMonth", { n: "14" })}</span></span><span className="block text-[10px] font-semibold text-black/55">{t("pay.totalPayable", { total: fmt(22540) })}</span></span> },
     ];
     return (
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={headphonesImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={headphonesImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.headphones")}</p>
             <p className={rowLabel}>{t("feat.compare.t")}</p>
@@ -10319,15 +10520,15 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <p className={rowLabel}>{t("show.theirs")}</p>
             <p className="font-display text-[17px] font-black leading-tight">{fmt(24900)}</p>
           </div>
-          <div className="ms-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#3d2320] px-3 py-2 text-white">
+          <div className="ms-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#37232d] px-3 py-2 text-white">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-white/50">{t("show.ours")}</p>
-            <p className="font-display text-[17px] font-black leading-tight">{fmt(21500)}</p>
+            <p className="font-display text-[17px] font-black leading-tight">{fmt(19900)}</p>
           </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-2">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
-          <span className="font-display text-[15px] font-black">{fmt(22800)}</span>
-          <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(2100)}</span>
+          <span className="font-display text-[15px] font-black">{fmt(21200)}</span>
+          <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(3700)}</span>
         </div>
       </div>
     );
@@ -10337,7 +10538,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={espressoImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={espressoImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.espresso")}</p>
             <p className={rowLabel}>{t("lib.passport")}</p>
@@ -10350,7 +10551,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
             <span className="shrink-0 font-bold">{fmtDate("2027-12-14")}</span>
           </p>
           <p className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
-            <TrendingDown className="h-4 w-4 shrink-0 text-[#2563eb]" aria-hidden />
+            <TrendingDown className="h-4 w-4 shrink-0 text-[#7c5cd6]" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t("wid.protection")}</span>
             <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-[10px] font-extrabold text-[#c93a22]">{t("hero.priceDrop")} −{fmt(2000)}</span>
           </p>
@@ -10363,35 +10564,11 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       </div>
     );
   }
-  if (kind === "together") {
-    return (
-      <div className={shell} aria-hidden>
-        <div className="mb-1.5 flex">{exampleTag}</div>
-        <div className="flex items-center gap-2.5">
-          <img src={consoleImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-extrabold leading-tight">{t("feat.together.t")}</p>
-            <p className={rowLabel}>{t("together.tab.groups")}</p>
-          </div>
-          <span className="font-display shrink-0 text-[16px] font-black">{fmt(49900)}</span>
-        </div>
-        <div className="mt-2 grid gap-1">
-          {[["A", 12475], ["B", 12475], ["C", 12475], ["D", 12475]].map(([who, cents]) => (
-            <div key={who as string} className="flex items-center gap-2.5 rounded-xl bg-black/[0.04] px-2.5 py-1.5">
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ff9d87] text-[11px] font-black">{who}</span>
-              <span className="h-1.5 flex-1 rounded-full bg-[#cdf463]" />
-              <span className="shrink-0 text-[12px] font-extrabold">{fmt(cents as number)}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
   return (
     <div className={shell} aria-hidden>
       <div className="mb-1.5 flex">{exampleTag}</div>
       <div className="flex items-center gap-2.5">
-        <img src={sneakersImg} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" loading="lazy" />
+        <img src={sneakersCut} alt="" className="h-10 w-14 shrink-0 object-contain" loading="lazy" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-extrabold leading-tight">{t("save.sneakers")}</p>
           <p className={rowLabel}>{t("pillar.sell")}</p>
@@ -10418,36 +10595,35 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
 // nav pill, the section's sub-tab pill and its hero accents, so moving
 // between sections feels like walking through one colourful app.
 export const NAV_ACTIVE: Partial<Record<Tab, string>> = {
-  deals: "bg-[#cdf463] text-black",
-  messages: "bg-[#e3d7ff] text-black",
-  library: "bg-[#e3d7ff] text-black",
-  sell: "bg-[#ff9d87] text-black",
-  lists: "bg-[#ff9d87] text-black",
+  home: "bg-[var(--sec-home)] text-[var(--on-sec)]",
+  chat: "bg-[var(--sec-chat)] text-[var(--on-sec)]",
+  deals: "bg-[var(--sec-deals)] text-[var(--on-sec)]",
+  messages: "bg-[var(--sec-negotiate)] text-[var(--on-sec)]",
+  library: "bg-[var(--sec-library)] text-[var(--on-sec)]",
+  sell: "bg-[var(--sec-sell)] text-[var(--on-sec)]",
+  lists: "bg-[var(--sec-together)] text-[var(--on-sec)]",
+  profile: "bg-[var(--sec-profile)] text-[var(--on-sec)]",
 };
 
-// Every top section opens with the same kind of banner: a vivid
-// brand-palette gradient, a big display headline, a clean UI
-// showcase panel of the section's own screen, tappable action chips and —
-// on the personal sections — a live "Ask Owlget" text box that hands
-// the typed request straight to the chat. The vivid colour banners
-// are fixed brand colours in both themes; the neutral brown-plum
-// banners (Shop, Messages) pass tone="brand" instead and wear the
-// themed hero surface, flipping with dark/light like the home hero.
-// The entrance reuses the site's one .hero-in fade-rise sequence.
+// Every top section opens with the SAME banner at the same size:
+// a clean gradient in the section's own icon colour (.sec-top in
+// theme.css — pastel with dark ink in light mode, the same colour
+// mixed deep into the plum with light ink in dark mode),
+// a white round icon disc so the icon pops on its own colour, the
+// same padding / title size / minimum height, a clean UI showcase
+// panel, tappable chips and — on the personal sections — a live
+// "Ask Owlget" box. The entrance reuses the site's one .hero-in
+// fade-rise sequence.
 
 function SectionHero({
-  badge, title, sub, gradient, darkText = false, tone, icon, panel, ask, chips, children,
+  badge, title, sub, accent = "#cdf463", icon, panel, ask, chips, children,
 }: {
   badge: string;
   title: string;
   sub: string;
-  gradient: string;
-  darkText?: boolean;
-  // "brand": the banner wears the themed hero surface (deep
-  // brown-plum in dark mode, warm tan in light mode) with hero text
-  // tokens, exactly like the homepage hero — for the sections whose
-  // banner is a neutral brand band rather than a vivid colour.
-  tone?: "brand";
+  // The section's one accent colour: its icon colour, now also the
+  // gradient the whole top banner is painted in.
+  accent?: string;
   icon: ReactNode;
   panel?: UiPanelKind;
   ask?: (text: string) => void;
@@ -10457,55 +10633,51 @@ function SectionHero({
   useLang();
   const [text, setText] = useState("");
   const askId = `hero-ask-${badge.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
-  const brand = tone === "brand";
-  const ink = brand ? "text-[var(--hero-text)]" : darkText ? "text-[#171321]" : "text-white";
-  const subInk = brand ? "text-[var(--hero-sub)]" : darkText ? "text-[#171321]/70" : "text-white/85";
   return (
-    <section className={`relative overflow-hidden rounded-[20px] ${brand ? "hero-surface" : gradient} ${ink}`}>
-      <div className="relative p-3.5 sm:p-4">
-        <div className={`grid items-stretch gap-3 ${panel ? "sm:grid-cols-[minmax(0,1fr)_320px]" : ""}`}>
-          <div className="min-w-0">
-            <div className="flex items-start gap-2.5">
-              <span className={`hero-in flat-icon ${brand ? "bg-[var(--lime)] text-[var(--on-lime)]" : darkText ? "bg-[#171321] text-white" : "bg-[#cdf463] text-black"}`}>{icon}</span>
-              <div className="min-w-0">
-                <p className="hero-in text-[11px] font-extrabold uppercase tracking-[0.14em] opacity-70" style={{ "--hero-delay": "50ms" } as CSSProperties}>{badge}</p>
-                <h2 className="hero-in font-display mt-1 text-[22px] font-black leading-tight tracking-tight sm:text-[26px]" style={{ "--hero-delay": "120ms" } as CSSProperties}>{title}</h2>
-                <p className={`hero-in mt-0.5 line-clamp-1 max-w-lg text-[13px] font-medium leading-snug ${subInk}`} style={{ "--hero-delay": "200ms" } as CSSProperties}>{sub}</p>
+    <section className="flat-top sec-top rounded-[24px] text-[var(--hero-text)]" style={{ "--sec-accent": accent } as CSSProperties}>
+      <div className="relative p-4 sm:p-5">
+        <div className={`grid items-stretch gap-4 ${panel ? "sm:grid-cols-[minmax(0,1fr)_270px]" : ""}`}>
+          <div className="flex min-w-0 flex-col justify-center">
+            <div className="flex items-start gap-3.5">
+              <span className="icon-disc h-11 w-11 shrink-0 text-[#171321] ring-1 ring-black/10 sm:h-12 sm:w-12" style={{ backgroundColor: accent }}>{icon}</span>
+              <div className="min-w-0 pt-0.5">
+                <h2 className="font-display text-[23px] font-black leading-[1.05] tracking-[-0.02em] sm:text-[28px]" style={{ "--hero-delay": "80ms" } as CSSProperties}>{title}</h2>
+                <p className="mt-1.5 max-w-lg text-sm font-medium leading-relaxed text-[var(--hero-sub)]" style={{ "--hero-delay": "160ms" } as CSSProperties}>{sub}</p>
               </div>
             </div>
             {children}
             {ask && (
               <form
-                className="hero-in mt-3 flex max-w-xl items-center gap-2"
+                className="mt-4 flex max-w-xl items-center gap-2"
                 style={{ "--hero-delay": "340ms" } as CSSProperties}
                 onSubmit={(e) => { e.preventDefault(); if (text.trim()) ask(text.trim()); }}
               >
                 <label htmlFor={askId} className="sr-only">{t("hero.ask")}</label>
                 <input
                   id={askId}
-                  className="min-h-[48px] min-w-0 flex-1 rounded-[14px] border-0 bg-white px-4 text-base font-medium text-black placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
-                  placeholder={t("hero.ask")}
+                  className="min-h-[44px] min-w-0 flex-1 rounded-full border-0 bg-white px-4 text-sm font-medium text-black ring-1 ring-black/10 placeholder:text-black/40 focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
+                  placeholder={t("chat.placeholder")}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   autoComplete="off"
                 />
-                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className={`flex h-[48px] w-[48px] shrink-0 items-center justify-center rounded-[14px] transition-transform active:scale-95 disabled:opacity-40 ${brand ? "bg-[var(--hero-text)] text-[var(--hero-bg)]" : "bg-[#171321] text-white"}`}>
-                  <Send className="h-4.5 w-4.5" aria-hidden />
+                <button type="submit" disabled={!text.trim()} aria-label={t("chat.send")} className="icon-disc h-[44px] w-[44px] bg-[#171321] text-white ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40">
+                  <Send className="h-[18px] w-[18px]" aria-hidden />
                 </button>
               </form>
             )}
             {chips && chips.length > 0 && (
-              <div className="hero-in mt-2.5 flex flex-wrap gap-1.5" style={{ "--hero-delay": "410ms" } as CSSProperties}>
+              <div className="mt-3 flex flex-wrap gap-1.5" style={{ "--hero-delay": "410ms" } as CSSProperties}>
                 {chips.map((c) => (
-                  <button key={c.label} type="button" onClick={c.onClick} className={`inline-flex min-h-11 items-center gap-1.5 rounded-[14px] px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${brand ? "bg-[var(--header-chip)] text-[var(--hero-text)] ring-1 ring-[var(--border)]" : darkText ? "bg-[#171321]/10 text-[#171321] ring-1 ring-[#171321]/15 hover:bg-[#171321]/15" : "bg-white/15 text-white ring-1 ring-white/25 hover:bg-white/25"}`}>
-                    {c.icon} {c.label}
+                  <button key={c.label} type="button" onClick={c.onClick} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-[var(--header-chip)] py-1 pe-3 ps-1 text-[12px] font-bold text-[var(--hero-text)] ring-1 ring-[var(--border)] transition-transform active:scale-95">
+                    {c.icon && <span aria-hidden className="icon-disc h-6 w-6 text-[var(--on-sec)]" style={{ backgroundColor: accent }}>{c.icon}</span>} {c.label}
                   </button>
                 ))}
               </div>
             )}
           </div>
           {panel && (
-            <div className="hero-in h-full min-w-0" style={{ "--hero-delay": "280ms" } as CSSProperties}>
+            <div className="hidden h-full min-w-0 sm:block" style={{ "--hero-delay": "280ms" } as CSSProperties}>
               <UiPanel kind={panel} />
             </div>
           )}
@@ -10515,11 +10687,14 @@ function SectionHero({
   );
 }
 
-export function SubTabs({ tabs, value, onChange, activeCls }: { tabs: { id: string; label: string }[]; value: string; onChange: (id: string) => void; activeCls?: string }) {
+export function SubTabs({ tabs, value, onChange, activeCls }: { tabs: { id: string; label: string; icon?: ReactNode; color?: string }[]; value: string; onChange: (id: string) => void; activeCls?: string }) {
   return (
-    <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
+    <div className="flex flex-wrap gap-2 pb-0.5 sm:flex-nowrap sm:overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist">
       {tabs.map((tb) => (
-        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-[13px] font-bold shadow-sm transition-transform active:scale-95 ${value === tb.id ? (activeCls ?? "bg-[var(--text)] text-[var(--bg)]") : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>{tb.label}</button>
+        <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full py-1 pe-4 ps-1.5 text-[13px] font-bold transition-transform active:scale-95 ${value === tb.id ? `${activeCls ?? "bg-[var(--text)] text-[var(--bg)]"} shadow-[var(--shadow-card)] ring-1 ring-black/10` : "bg-[var(--surface)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
+          {tb.icon && <span aria-hidden className="icon-disc h-7 w-7 text-[var(--on-sec)] ring-1 ring-black/10" style={{ backgroundColor: tb.color ?? "var(--sec-home)" }}>{tb.icon}</span>}
+          {tb.label}
+        </button>
       ))}
     </div>
   );
@@ -10566,18 +10741,10 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
   const [link, setLink] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [result, setResult] = useState<Deal | null>(null);
   const search = useMutation({
     mutationFn: async (args: { q: string; url?: string }) => api.runDealSearch({ query: args.q, language: localeOf(getLang()), ...(args.url ? { inputUrl: args.url } : {}) }),
-    onSuccess: (r) => {
-      queryClient.invalidateQueries();
-      // Render the result HERE: Scan is a sub-tab of Find deals, so
-      // navigating to "deals" changed nothing and the saved report
-      // hid behind History — the silent-result FAIL.
-      if (r.deal.offers.length > 0) { setMsg(null); setResult(r.deal); }
-      else { setResult(null); setMsg(r.deal.verdict || t("shop.noResult")); }
-    },
-    onError: (e) => setMsg(t("shop.scanFailed", { msg: e instanceof Error ? e.message : t("common.error") })),
+    onSuccess: () => { queryClient.invalidateQueries(); setMsg(null); go("deals"); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
   });
   async function onPhoto(file: File) {
     setPhotoBusy(true); setMsg(null);
@@ -10590,15 +10757,15 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
   }
   return (
     <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-      <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("shop.scanTitle")}</h3>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><span aria-hidden className="icon-disc h-9 w-9 bg-[var(--sec-scan)] text-[var(--on-sec)] ring-1 ring-black/10"><ScanBarcode className="h-5 w-5" /></span> {t("shop.scanTitle")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("shop.scanBody")}</p>
       <div className="mt-4 grid gap-3">
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const code = barcode.replace(/[\s-]/g, ""); if (!/^\d{8,14}$/.test(code)) { setMsg(t("shop.barcodeInvalid")); return; } setMsg(null); search.mutate({ q: code }); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (barcode.trim().length >= 6) search.mutate({ q: barcode.trim() }); }}>
           <label className="sr-only" htmlFor="scan-barcode">{t("shop.barcode")}</label>
           <input id="scan-barcode" {...FIELDS.runDealSearch.query} inputMode="numeric" className={`${inputCls} min-w-0 flex-1`} placeholder={t("shop.barcodePh")} value={barcode} onChange={(e) => setBarcode(e.target.value)} />
           <button type="submit" className={btnPrimary} disabled={search.isPending}><Search className="h-4 w-4" aria-hidden /> {t("shop.barcodeGo")}</button>
         </form>
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const u = link.trim(); if (!/^https:\/\//i.test(u)) { setMsg(t("shop.linkInvalid")); return; } setMsg(null); let q = u; try { const slug = new URL(u).pathname.split("/").filter(Boolean).pop() ?? ""; q = decodeURIComponent(slug).replace(/[-_]+/g, " ").replace(/\d{5,}.*$/, "").trim() || u; } catch { /* keep url */ } search.mutate({ q: q.slice(0, 200), url: u }); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const u = link.trim(); if (!/^https:\/\//i.test(u)) { setMsg(t("shop.linkPh")); return; } let q = u; try { const slug = new URL(u).pathname.split("/").filter(Boolean).pop() ?? ""; q = decodeURIComponent(slug).replace(/[-_]+/g, " ").replace(/\d{5,}.*$/, "").trim() || u; } catch { /* keep url */ } search.mutate({ q: q.slice(0, 200), url: u }); }}>
           <label className="sr-only" htmlFor="scan-link">{t("shop.linkPh")}</label>
           <input id="scan-link" className={`${inputCls} min-w-0 flex-1`} placeholder={t("shop.linkPh")} value={link} onChange={(e) => setLink(e.target.value)} />
           <button type="submit" className={btnPrimary} disabled={search.isPending}><ArrowRight className="h-4 w-4" aria-hidden /> {t("shop.linkGo")}</button>
@@ -10617,9 +10784,7 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
           <Copy className="h-4 w-4" aria-hidden /> {t("shop.pasteLink")}
         </button>
         {msg && <p role="status" className="text-sm text-[var(--dim)]">{msg}</p>}
-        {search.isPending && <p role="status" className="text-sm font-bold text-[var(--dim)]">{t("common.loading")}</p>}
       </div>
-      {result && <div className="mt-4"><DealCard deal={result} /></div>}
     </section>
   );
 }
@@ -10636,12 +10801,12 @@ type HubThreadSel = { kind: "room"; id: number } | { kind: "seller"; id: number 
 // negotiation packs; channels and DMs are Owlget rooms. Colour-coded
 // categories keep buying and selling unmistakable.
 const HUB_KIND_STYLE: Record<string, { bg: string; fg: string; label: string }> = {
-  buyer: { bg: "bg-gradient-to-br from-[#c8f169] to-[#7cb518]", fg: "text-[#20300a]", label: "#" },
-  group: { bg: "bg-gradient-to-br from-[#67c7ff] to-[#2563eb]", fg: "text-white", label: "#" },
-  household: { bg: "bg-gradient-to-br from-[#ff9ec4] to-[#e14389]", fg: "text-white", label: "#" },
-  community: { bg: "bg-gradient-to-br from-[#ffc46b] to-[#f97316]", fg: "text-white", label: "#" },
-  dm: { bg: "bg-gradient-to-br from-[#5a342e] to-[#251a2d]", fg: "text-[#cdf463]", label: "@" },
-  seller: { bg: "bg-gradient-to-br from-[#ff9d87] to-[#e1435f]", fg: "text-white", label: "€" },
+  buyer: { bg: "bg-[var(--sec-negotiate)]", fg: "text-[#171321]", label: "#" },
+  group: { bg: "bg-[var(--sec-together)]", fg: "text-[#171321]", label: "#" },
+  household: { bg: "bg-[var(--sec-home)]", fg: "text-[#171321]", label: "#" },
+  community: { bg: "bg-[var(--sec-scan)]", fg: "text-[#171321]", label: "#" },
+  dm: { bg: "bg-[var(--sec-chat)]", fg: "text-[#171321]", label: "@" },
+  seller: { bg: "bg-[var(--sec-sell)]", fg: "text-[#171321]", label: "€" },
 };
 
 // ------------------------------------------------ Company logos (Messages)
@@ -10790,9 +10955,8 @@ function LogoBadge({ logo, size = 20 }: { logo: { name: string; src: string }; s
 // the real wordmark and the company name.
 function CompanyChipLogo({ logo }: { logo: { name: string; src: string } }) {
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white py-1 pe-2.5 ps-2 shadow-sm ring-1 ring-black/5">
-      <img src={logo.src} alt="" className="h-3.5 w-auto max-w-16 shrink-0 object-contain" aria-hidden />
-      <span className="truncate text-[11px] font-black text-[#171321]">{logo.name}</span>
+    <span className="inline-flex h-6 max-w-full items-center rounded-full bg-white px-2.5 shadow-sm ring-1 ring-black/5" title={logo.name}>
+      <img src={logo.src} alt={logo.name} className="h-3.5 w-auto max-w-20 shrink-0 object-contain" loading="lazy" />
     </span>
   );
 }
@@ -10833,7 +10997,7 @@ function PreviewChatRow({ title, product, platform, discCls }: { title: string; 
   return (
     <div className="flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 ring-1 ring-dashed ring-[var(--border)]">
       <span className="relative shrink-0">
-        <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${discCls}`}>{title.charAt(0).toUpperCase()}</span>
+        <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black ring-1 ring-black/10 ${discCls}`}>{title.charAt(0).toUpperCase()}</span>
         {logo && <LogoBadge logo={logo} />}
         <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#9a8fa3] ring-2 ring-[var(--bg)]" aria-hidden />
       </span>
@@ -10930,7 +11094,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
   // gone — the worlds are plain labelled pills above the list, so
   // the hub reads as a normal, calm inbox.
   const railPill = (id: typeof rail, label: string, badge = 0) => (
-    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 max-w-full shrink items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[#cdf463] text-black ring-1 ring-black/10" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
+    <button key={id} type="button" onClick={() => { setRail(id); setSel(null); }} aria-pressed={rail === id} className={`inline-flex min-h-9 max-w-full shrink items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${rail === id ? "bg-[var(--sec-negotiate)] text-black ring-1 ring-black/10" : "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-[var(--border)]"}`}>
       {label}
       {badge > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ff7a59] px-1 text-[10px] font-black text-black">{badge}</span>}
     </button>
@@ -10956,9 +11120,9 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
     // keep the plain person/channel avatar — no invented logos.
     const rowChips = sellerChips.length > 0 ? sellerChips : sellerLogo ? [sellerLogo.name] : [];
     return (
-      <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-[var(--surface-2)]"}`}>
+      <button key={th.id} type="button" onClick={() => setSel({ kind: "room", id: th.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${th.title}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[var(--sec-negotiate)] text-black ring-1 ring-black/10" : "hover:bg-[var(--surface-2)]"}`}>
         <span className="relative shrink-0">
-          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${style.bg} ${style.fg}`}>
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black ring-1 ring-black/10 ${style.bg} ${style.fg}`}>
             {th.kind === "dm" || th.kind === "seller" ? th.title.charAt(0).toUpperCase() : <Hash className="h-5 w-5" aria-hidden />}
           </span>
           {sellerLogo && <LogoBadge logo={sellerLogo} />}
@@ -10992,16 +11156,14 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
     <div className="msg-shell w-full min-w-0 max-w-full overflow-hidden rounded-[24px] p-2.5 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] sm:p-3">
     <div className="grid min-w-0 items-start gap-3 lg:h-[760px] lg:max-h-[calc(100vh-120px)] lg:min-h-[560px] lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)] lg:items-stretch">
       <aside className={`${sel ? "hidden lg:block" : ""} msg-glass msg-scroll min-w-0 overflow-x-hidden rounded-[26px] p-4 lg:h-full lg:overflow-y-auto`} aria-label={t("msg.title")}>
-        <div className="flex min-w-0 items-center gap-2.5 px-1">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#cdf463] to-[#ff7a59] text-black shadow-lg"><MessagesSquare className="h-5 w-5" aria-hidden /></span>
-          <div className="min-w-0 flex-1">
-            <h3 className="font-display text-xl font-extrabold leading-tight text-[var(--text)]">{t("msg.title")}</h3>
-            <p className="line-clamp-2 text-xs leading-snug text-[var(--dim)]">{t("msg.sub")}</p>
-          </div>
-          {totalUnread > 0 && <span className="shrink-0 rounded-full bg-[#ff7a59] px-2.5 py-1 text-xs font-bold text-black shadow">{totalUnread}</span>}
+        {/* No second header here: the SectionHero above already
+            carries the Negotiate title/sub. Search first, unread
+            count riding beside it. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <label className="sr-only" htmlFor="hub-search">{t("hub.searchPh")}</label>
+          <input id="hub-search" className={`${inputCls} min-w-0 flex-1`} placeholder={t("hub.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
+          {totalUnread > 0 && <span className="shrink-0 rounded-full bg-[#ff7a59] px-2.5 py-1 text-xs font-bold text-black shadow" aria-label={t("notif.unread", { n: String(totalUnread) })}>{totalUnread}</span>}
         </div>
-        <label className="sr-only" htmlFor="hub-search">{t("hub.searchPh")}</label>
-        <input id="hub-search" className={`${inputCls} mt-3`} placeholder={t("hub.searchPh")} value={q} onChange={(e) => setQ(e.target.value)} />
         {/* Wrap on mobile instead of a hidden-scrollbar sideways
             scroller: the active lime pill was cut off at the edge
             and read as overflow (phase 9). One row again from sm. */}
@@ -11014,12 +11176,12 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
         </div>
 
         {(rail === "all" || rail === "seller") && (<>
-        {sectionLabel(t("msg.catSelling"), "bg-[#ff7a59]", sellerThreads.length)}
+        {sectionLabel(t("msg.catSelling"), "bg-[var(--sec-sell)]", sellerThreads.length)}
         <div className="mt-2 grid gap-1.5">
           {sellerThreads.length === 0 && (showSellerPreview ? (
             <>
-              <PreviewChatRow title="Jonas K." product="Sony WH-1000XM5 headphones" platform="eBay" discCls="bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-white" />
-              <PreviewChatRow title="Marta L." product="Nike Air Force 1 · EU 42" platform="Vinted" discCls="bg-gradient-to-br from-[#67c7ff] to-[#2563eb] text-white" />
+              <PreviewChatRow title="Jonas K." product="Sony WH-1000XM5 headphones" platform="eBay" discCls="bg-[var(--sec-sell)] text-[#171321]" />
+              <PreviewChatRow title="Marta L." product="Nike Air Force 1 · EU 42" platform="Vinted" discCls="bg-[var(--sec-negotiate)] text-[#171321]" />
             </>
           ) : (
             <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noSellerThreads")}</p>
@@ -11029,12 +11191,12 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
         </>)}
 
         {(rail === "all" || rail === "neg") && (<>
-        {sectionLabel(t("msg.catNegotiating"), "bg-[#cdf463]", negGroups.length)}
+        {sectionLabel(t("msg.catNegotiating"), "bg-[var(--sec-negotiate)]", negGroups.length)}
         <div className="mt-2 grid min-w-0 gap-1.5">
           {negGroups.length === 0 && (showNegPreview ? (
             <>
-              <PreviewChatRow title="eBay seller" product="Dyson V15 Detect Absolute" platform="eBay" discCls="bg-gradient-to-br from-[#ff9d87] to-[#e1435f] text-white" />
-              <PreviewChatRow title="Kleinanzeigen seller" product="Kindle Paperwhite · 16 GB" platform="Kleinanzeigen" discCls="bg-gradient-to-br from-[#ffc46b] to-[#f97316] text-white" />
+              <PreviewChatRow title="eBay seller" product="Dyson V15 Detect Absolute" platform="eBay" discCls="bg-[var(--sec-sell)] text-[#171321]" />
+              <PreviewChatRow title="Kleinanzeigen seller" product="Kindle Paperwhite · 16 GB" platform="Kleinanzeigen" discCls="bg-[var(--sec-home)] text-[#171321]" />
             </>
           ) : (
             <p className="px-1 text-sm text-[var(--dim)]">{t("msg.noNegotiations")}</p>
@@ -11049,7 +11211,7 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
             return (
               <button key={n.id} type="button" onClick={() => setSel({ kind: "seller", id: n.id })} aria-current={active ? "true" : undefined} aria-label={`${t("hub.open")}: ${n.retailer} · ${dealTitle(n.productName)}`} className={`flex min-h-14 w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-left transition-all active:scale-[0.99] ${active ? "bg-[#cdf463] text-black shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10" : "hover:bg-[var(--surface-2)]"}`}>
                 <span className="relative shrink-0">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ff9d87] font-display text-sm font-black text-[#171321] ring-1 ring-black/10">{n.retailer.charAt(0).toUpperCase()}</span>
                   {negLogo && <LogoBadge logo={negLogo} />}
                   <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[var(--bg)]" aria-hidden />
                 </span>
@@ -11150,7 +11312,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
         <div className="mt-3 grid min-w-0 gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <span className="relative shrink-0">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#ff9d87] to-[#e1435f] font-display text-sm font-black text-white shadow-md ring-1 ring-white/25">{n.retailer.charAt(0).toUpperCase()}</span>
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#ff9d87] font-display text-sm font-black text-[#171321] ring-1 ring-black/10">{n.retailer.charAt(0).toUpperCase()}</span>
               {nLogo && <LogoBadge logo={nLogo} />}
               <span className="absolute -bottom-0.5 -end-0.5 h-3.5 w-3.5 rounded-full bg-[#f5b04c] ring-2 ring-[var(--bg)]" aria-hidden />
             </span>
@@ -11308,7 +11470,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
               <p>{m.text}</p>
               {m.offerCents != null && (
                 <div className={`mt-2 flex min-w-44 items-center gap-3 rounded-2xl px-3 py-2.5 ring-1 ${m.who === "me" ? "bg-black/25 ring-white/25" : "bg-[var(--surface)] ring-[var(--border)]"}`}>
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl shadow-sm ${offerCls}`}><Tag className="h-4 w-4" aria-hidden /></span>
+                  <span className={`icon-disc h-9 w-9 ${offerCls}`}><Tag className="h-4 w-4" aria-hidden /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[10px] font-black uppercase tracking-[0.12em] opacity-75">{t(`hub.kindLabel.${m.offerKind ?? "offer"}`)}</span>
                     <span className="font-display block text-lg font-black leading-tight">{fmt(m.offerCents)}</span>
@@ -11345,7 +11507,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border)] bg-[var(--surface-2)] px-4 py-3.5 sm:px-5">
         <button type="button" className={btnGhost} onClick={onBack}><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("hub.back")}</button>
         <span className="relative shrink-0">
-          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black shadow-md ring-1 ring-white/25 ${roomStyle.bg} ${roomStyle.fg}`}>
+          <span className={`flex h-11 w-11 items-center justify-center rounded-full font-display text-sm font-black ring-1 ring-black/10 ${roomStyle.bg} ${roomStyle.fg}`}>
             {thread?.kind === "dm" || thread?.kind === "seller" ? (thread?.title.charAt(0).toUpperCase() ?? "O") : <Hash className="h-5 w-5" aria-hidden />}
           </span>
           {threadLogo && <LogoBadge logo={threadLogo} />}
@@ -11366,7 +11528,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
       <div className="px-4 pt-3 sm:px-5">
       {flags.isSuccess && <p role="status" className="text-sm text-[var(--dim)]">{t("hub.reported")}</p>}
       {thread?.productName && (
-        <p className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#cdf463]/20 via-[var(--surface-2)] to-[#ff7a59]/15 px-3.5 py-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]">
+        <p className="flex min-w-0 items-center gap-2.5 rounded-2xl bg-[var(--surface-2)] px-3.5 py-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]">
           <Tag className="h-4 w-4 shrink-0 text-[#7cb518]" aria-hidden /> <span className="min-w-0 flex-1 truncate">{dealTitle(thread.productName)}</span>
           {thread && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ring-1 ring-[var(--border)]">{t(`hub.kind.${thread.kind}`)}</span>}
         </p>
@@ -11381,7 +11543,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         {thread?.kind === "seller" && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold uppercase tracking-wide text-[var(--dim)]">{t("msg.logAs")}</span>
-            <div className="ds-segmented flex bg-[var(--surface)] p-1 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
+            <div className="flex rounded-full bg-[var(--surface)] p-0.5 ring-1 ring-[var(--border)]" role="group" aria-label={t("msg.logAs")}>
               <button type="button" aria-pressed={!asBuyer} onClick={() => setAsBuyer(false)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${!asBuyer ? "bg-[var(--text)] text-[var(--bg)]" : "text-[var(--dim)]"}`}>{t("msg.logMine")}</button>
               <button type="button" aria-pressed={asBuyer} onClick={() => setAsBuyer(true)} className={`min-h-9 rounded-full px-3.5 text-[13px] font-bold transition-transform active:scale-95 ${asBuyer ? "bg-[#ff7a59] text-black" : "text-[var(--dim)]"}`}>{t("msg.logBuyer")}</button>
             </div>
@@ -11391,7 +11553,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         {thread?.kind !== "dm" && (
         <div className="flex flex-wrap items-center gap-2">
           <label className="sr-only" htmlFor="hub-their-price">{t("hub.theirPrice")}</label>
-          <input id="hub-their-price" inputMode="decimal" className={`${inputCls} w-36 min-w-0 max-w-full`} placeholder={t("hub.theirPrice")} value={theirPrice} onChange={(e) => setTheirPrice(e.target.value)} />
+          <input id="hub-their-price" inputMode="decimal" className={`${inputCls} w-36`} placeholder={t("hub.theirPrice")} value={theirPrice} onChange={(e) => setTheirPrice(e.target.value)} />
           <button type="button" className={btnGhost} disabled={suggest.isPending || parseEurToCents(theirPrice) == null} onClick={() => suggest.mutate()}><Sparkles className="h-4 w-4" aria-hidden /> {suggest.isPending ? t("hub.suggesting") : t("hub.suggest")}</button>
         </div>
         )}
@@ -11407,7 +11569,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
           <textarea id="hub-compose" {...FIELDS.sendThreadMessage.text} rows={2} className={`${inputCls} w-full rounded-[18px] bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.typePh")} value={text} onChange={(e) => setText(e.target.value)} disabled={blocked} />
           <div className="flex flex-wrap items-center gap-1.5">
             <label className="sr-only" htmlFor="hub-amount">{t("hub.offerPh")}</label>
-            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 min-w-0 max-w-full rounded-2xl bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
+            <input id="hub-amount" inputMode="decimal" className={`${inputCls} w-24 rounded-full bg-[var(--surface-2)] shadow-none ring-1 ring-[var(--border)]`} placeholder={t("hub.offerPh")} value={amount} onChange={(e) => setAmount(e.target.value)} disabled={blocked} />
             <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.makeOffer"), offerKind: "offer" })}>{t("hub.makeOffer")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[var(--surface-2)] px-3.5 text-[13px] font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 disabled:opacity-40" disabled={blocked || !amount.trim()} onClick={() => send.mutate({ text: text.trim() || t("hub.counter"), offerKind: "counter" })}>{t("hub.counter")}</button>
             <button type="button" className="min-h-9 rounded-full bg-[#cdf463] px-3.5 text-[13px] font-black text-black ring-1 ring-black/10 transition-transform active:scale-95 disabled:opacity-40" disabled={blocked} onClick={() => send.mutate({ text: text.trim() || t("hub.accept"), offerKind: "accept" })}>{t("hub.accept")}</button>
@@ -11424,22 +11586,16 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
   useLang();
   const [sub, setSub] = useState(start);
   const shopTabs = [
-    { id: "deals", label: t("shop.tab.deals"), icon: <Tag className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "scan", label: t("shop.tab.scan"), icon: <Camera className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "deals", label: t("shop.tab.deals"), icon: <BadgePercent className="h-4 w-4" aria-hidden />, color: "var(--sec-deals)" },
+    { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
+    { id: "scan", label: t("shop.tab.scan"), icon: <ScanBarcode className="h-4 w-4" aria-hidden />, color: "var(--sec-scan)" },
   ];
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
-      <SectionHero
-        badge={t("deals.ask.badge")}
-        title={t("feat.compare.t")}
-        sub={t("feat.compare.c")}
-        gradient="bg-[#3d2320]"
-        tone="brand"
-        icon={<Tag className="h-6 w-6" aria-hidden />}
-        panel="hunt"
-      />
-      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#cdf463] text-black" tabs={shopTabs} />
+      {/* No SectionHero here: Find deals' own ask top (badge, title,
+          search) is the section top — a second banner above it was
+          the duplicate header pushing real content below the fold. */}
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[var(--sec-deals)] text-[var(--on-sec)]" tabs={shopTabs} />
       {sub === "deals" && <DealsView />}
       {sub === "wishlist" && <WishlistView />}
       {sub === "scan" && <ScanPanel go={go} />}
@@ -11459,9 +11615,8 @@ function MessagesView({ go }: { go: (t: Tab) => void }) {
         badge={t("shop.tab.hub")}
         title={t("msg.heroT")}
         sub={t("msg.heroS")}
-        gradient="bg-[#2b1e35]"
-        tone="brand"
-        icon={<MessagesSquare className="h-6 w-6" aria-hidden />}
+        accent="var(--sec-negotiate)"
+        icon={<Handshake className="h-5 w-5" aria-hidden />}
         panel="negotiate"
       />
       <NegotiateHub go={go} />
@@ -11792,11 +11947,11 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
 
   const totals = data.data?.totals;
   const statCards = totals ? [
-    { label: t("sell.statViews"), value: String(totals.views), icon: <Search className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
-    { label: t("sell.statMessages"), value: String(totals.messages), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[#ff9d87]" },
-    { label: t("sell.statSales"), value: String(totals.sales), icon: <CheckCircle2 className="h-5 w-5" aria-hidden />, bg: "bg-[#cdf463]" },
-    { label: t("sell.statRevenue"), value: fmt(totals.revenueCents), icon: <HandCoins className="h-5 w-5" aria-hidden />, bg: "bg-[#fdeeda]" },
-    { label: t("sell.statConversion"), value: totals.conversionPct != null ? `${totals.conversionPct}%` : "—", icon: <TrendingUp className="h-5 w-5" aria-hidden />, bg: "bg-[#e3d7ff]" },
+    { label: t("sell.statViews"), value: String(totals.views), icon: <Eye className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-library)]" },
+    { label: t("sell.statMessages"), value: String(totals.messages), icon: <MessagesSquare className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-negotiate)]" },
+    { label: t("sell.statSales"), value: String(totals.sales), icon: <PackageCheck className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-sell)]" },
+    { label: t("sell.statRevenue"), value: fmt(totals.revenueCents), icon: <HandCoins className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-deals)]" },
+    { label: t("sell.statConversion"), value: totals.conversionPct != null ? `${totals.conversionPct}%` : "—", icon: <TrendingUp className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-together)]" },
   ] : [];
 
   return (
@@ -11805,36 +11960,40 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
         badge={t("sec.sell")}
         title={t("sell.title")}
         sub={t("sell.sub")}
-        gradient="bg-[#ff9d87]"
-        darkText
-        icon={<Tag className="h-6 w-6" aria-hidden />}
+        accent="var(--sec-sell)"
+        icon={<Store className="h-5 w-5" aria-hidden />}
         panel="resell"
         ask={ask}
         chips={[
           { label: t("sell.chipList"), icon: <Plus className="h-3.5 w-3.5" aria-hidden />, onClick: () => document.getElementById("sell-create")?.scrollIntoView({ behavior: "smooth", block: "center" }) },
-          { label: t("sell.chipMessages"), icon: <MessagesSquare className="h-3.5 w-3.5" aria-hidden />, onClick: () => go("messages") },
+          { label: t("sell.chipMessages"), icon: <Handshake className="h-3.5 w-3.5" aria-hidden />, onClick: () => go("messages") },
         ]}
       />
 
-      {totals && (
-        <section aria-label={t("sell.statsTitle")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-          {statCards.map((s, i) => (
-            <div key={s.label} className={`rounded-[18px] p-3 text-[#171321] shadow-[var(--shadow-card)] ${s.bg} ${i === 4 ? "col-span-2 sm:col-span-1" : ""}`}>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white/70">{s.icon}</span>
-              <p className="font-display mt-1.5 text-[21px] font-black leading-none">{s.value}</p>
-              <p className="mt-1 text-xs font-bold opacity-70">{s.label}</p>
-            </div>
-          ))}
-        </section>
+      {totals && (data.data?.listings.length ?? 0) > 0 && (totals.views > 0 || totals.messages > 0 || totals.sales > 0 || totals.revenueCents > 0) && (
+        <>
+          <section aria-label={t("sell.statsTitle")} className="flex flex-wrap gap-1.5">
+            {statCards.map((s) => (
+              <span key={s.label} className={`inline-flex items-center gap-1.5 rounded-full py-1 pe-3 ps-1 text-[13px] font-bold text-[#171321] ring-1 ring-black/10 ${s.bg}`}>
+                <span className="icon-disc h-6 w-6 bg-white/70 [&>svg]:h-3.5 [&>svg]:w-3.5">{s.icon}</span>
+                {s.value} <span className="font-semibold opacity-75">{s.label}</span>
+              </span>
+            ))}
+          </section>
+          <p className="-mt-1 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("sell.statsNote")}</p>
+        </>
       )}
-      <p className="-mt-1 px-1 text-xs leading-relaxed text-[var(--dim)]">{t("sell.statsNote")}</p>
 
-      <ConnectedAccounts />
-
-      <SellCarSection />
+      <details className="group rounded-[22px] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+        <summary className="flex min-h-[52px] cursor-pointer list-none items-center gap-2 px-4 font-display text-base font-extrabold text-[var(--text)] [&::-webkit-details-marker]:hidden">
+          <Plug className="h-5 w-5" aria-hidden /> {t("conn.title")}
+          <ChevronRight className="ms-auto h-5 w-5 text-[var(--dim)] transition-transform duration-200 group-open:rotate-90" aria-hidden />
+        </summary>
+        <div className="px-1 pb-1"><ConnectedAccounts /></div>
+      </details>
 
       <section id="sell-create" className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-        <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><Plus className="h-5 w-5" aria-hidden /> {t("sell.createTitle")}</h3>
+        <h3 className="font-display flex items-center gap-2 text-xl font-extrabold text-[var(--text)]"><span aria-hidden className="icon-disc h-9 w-9 bg-[var(--sec-sell)] text-[var(--on-sec)] ring-1 ring-black/10"><Store className="h-5 w-5" /></span> {t("sell.createTitle")}</h3>
         <form className="mt-3 grid gap-3" onSubmit={(e) => {
           e.preventDefault();
           setFormErr(null);
@@ -11882,7 +12041,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
           </div>
           {formErr && <p className="text-sm font-bold text-[var(--danger)]" role="alert">{formErr}</p>}
           <div>
-            <button type="submit" className={btnPrimary} disabled={create.isPending}><Tag className="h-4 w-4" aria-hidden /> {create.isPending ? t("sell.creating") : t("sell.create")}</button>
+            <button type="submit" className={btnPrimary} disabled={create.isPending}><Store className="h-4 w-4" aria-hidden /> {create.isPending ? t("sell.creating") : t("sell.create")}</button>
           </div>
         </form>
       </section>
@@ -11896,6 +12055,8 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
           <ListingCard key={l.id} listing={l} onOpenInbox={() => openInbox.mutate(l)} />
         ))}
       </section>
+
+      <SellCarSection />
     </div>
   );
 }
@@ -11948,7 +12109,7 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
         {listing.status !== "sold" && listing.status !== "ended" && (
           <>
             <label className="sr-only" htmlFor={`sold-price-${listing.id}`}>{t("sell.soldPrice")}</label>
-            <input id={`sold-price-${listing.id}`} inputMode="decimal" className={`${inputCls} w-28 min-w-0 max-w-full`} placeholder={t("sell.soldPrice")} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} />
+            <input id={`sold-price-${listing.id}`} inputMode="decimal" className={`${inputCls} w-28`} placeholder={t("sell.soldPrice")} value={soldPrice} onChange={(e) => setSoldPrice(e.target.value)} />
             <label className="sr-only" htmlFor={`sold-platform-${listing.id}`}>{t("sell.soldPlatform")}</label>
             <select id={`sold-platform-${listing.id}`} className={inputCls} value={soldPlatform} onChange={(e) => setSoldPlatform(e.target.value)}>
               {SELL_PLATFORMS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -11990,7 +12151,7 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
   const numField = (label: string, value: string, set: (v: string) => void, id: string) => (
     <span className="flex items-center gap-1.5">
       <label htmlFor={id} className="text-xs font-bold text-[var(--dim)]">{label}</label>
-      <input id={id} inputMode="numeric" className="min-h-[52px] w-20 min-w-0 max-w-full rounded-2xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={value} onChange={(e) => { set(e.target.value.replace(/[^0-9]/g, "")); setSaved(false); }} />
+      <input id={id} inputMode="numeric" className="min-h-10 w-20 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={value} onChange={(e) => { set(e.target.value.replace(/[^0-9]/g, "")); setSaved(false); }} />
     </span>
   );
   return (
@@ -12016,9 +12177,9 @@ function ChannelRow({ channel }: { channel: ListingChannel }) {
       })()}
       <div className="mt-2.5 flex flex-wrap items-end gap-2">
         <label className="sr-only" htmlFor={`chan-url-${channel.id}`}>{t("sell.listingUrl")}</label>
-        <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-[52px] min-w-0 flex-1 rounded-2xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
+        <input id={`chan-url-${channel.id}`} {...FIELDS.updateListingChannel.url} className="min-h-10 min-w-44 flex-1 rounded-xl bg-[var(--surface)] px-3 text-sm text-[var(--text)] ring-1 ring-[var(--border)]" placeholder={t("sell.listingUrlPh")} value={url} onChange={(e) => { setUrl(e.target.value); setSaved(false); }} />
         <label className="sr-only" htmlFor={`chan-status-${channel.id}`}>{t("sell.chanStatusLabel")}</label>
-        <select id={`chan-status-${channel.id}`} className="min-h-[52px] min-w-0 max-w-full rounded-2xl bg-[var(--surface)] px-3 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={status} onChange={(e) => { setStatus(e.target.value as ListingChannel["status"]); setSaved(false); }}>
+        <select id={`chan-status-${channel.id}`} className="min-h-10 rounded-xl bg-[var(--surface)] px-2.5 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)]" value={status} onChange={(e) => { setStatus(e.target.value as ListingChannel["status"]); setSaved(false); }}>
           <option value="not_listed">{t("sell.chanStatus.not_listed")}</option>
           <option value="listed">{t("sell.chanStatus.listed")}</option>
           <option value="sold">{t("sell.chanStatus.sold")}</option>
@@ -12111,7 +12272,7 @@ function ConnectedAccounts() {
         {ebay?.state === "not_configured" && (
           <form className="mt-3 grid gap-2 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) saveCreds.mutate(); }}>
             <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
-            <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
             <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
             <div className="sm:col-span-3"><button type="submit" className={btnPrimary} disabled={saveCreds.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>{t("conn.saveKeys")}</button></div>
           </form>
@@ -12124,7 +12285,7 @@ function ConnectedAccounts() {
             </div>
             <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) connect.mutate(); }}>
               <label className="sr-only" htmlFor="ebay-code">{t("conn.codePh")}</label>
-              <input id="ebay-code" {...FIELDS.connectEbayWithCode.code} type="password" spellCheck={false} className={`${inputCls} min-w-0 flex-1`} placeholder={t("conn.codePh")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+              <input id="ebay-code" {...FIELDS.connectEbayWithCode.code} className={`${inputCls} min-w-0 flex-1`} placeholder={t("conn.codePh")} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
               <button type="submit" className={btnGhost} disabled={connect.isPending || !code.trim()}>{t("conn.finishConnect")}</button>
             </form>
           </div>
@@ -12173,10 +12334,10 @@ function TogetherView({ ask }: { ask: (text: string) => void }) {
   useLang();
   const [sub, setSub] = useState("lists");
   const togetherTabs = [
-    { id: "lists", label: t("together.tab.lists"), icon: <ListChecks className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "groups", label: t("together.tab.groups"), icon: <Users className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "household", label: t("together.tab.household"), icon: <Home className="h-3.5 w-3.5" aria-hidden /> },
-    { id: "gifts", label: t("together.tab.gifts"), icon: <Gift className="h-3.5 w-3.5" aria-hidden /> },
+    { id: "lists", label: t("together.tab.lists"), icon: <ListChecks className="h-4 w-4" aria-hidden />, color: "var(--sec-together)" },
+    { id: "groups", label: t("together.tab.groups"), icon: <Users className="h-4 w-4" aria-hidden />, color: "var(--sec-negotiate)" },
+    { id: "household", label: t("together.tab.household"), icon: <Home className="h-4 w-4" aria-hidden />, color: "var(--sec-home)" },
+    { id: "gifts", label: t("together.tab.gifts"), icon: <Gift className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
   ];
   return (
     <div className="grid gap-3">
@@ -12184,13 +12345,11 @@ function TogetherView({ ask }: { ask: (text: string) => void }) {
         badge={t("sec.together")}
         title={t("feat.together.t")}
         sub={t("feat.together.c")}
-        gradient="bg-[#ffb59d]"
-        darkText
-        icon={<Users className="h-6 w-6" aria-hidden />}
-        panel="together"
+        accent="var(--sec-together)"
+        icon={<Users className="h-5 w-5" aria-hidden />}
         ask={ask}
       />
-      <SubTabs value={sub} onChange={setSub} activeCls="bg-[#ff9d87] text-black" tabs={togetherTabs} />
+      <SubTabs value={sub} onChange={setSub} activeCls="bg-[var(--sec-together)] text-[var(--on-sec)]" tabs={togetherTabs} />
       {sub === "lists" && <ListsView />}
       {sub === "groups" && <GroupBuysSection />}
       {sub === "household" && <HouseholdPanel />}
@@ -12208,7 +12367,7 @@ function HouseholdPanel() {
   const save = useMutation({ mutationFn: async () => api.saveHousehold({ members: list.filter((m) => m.name.trim()) }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["household"] }) });
   return (
     <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Users className="h-5 w-5" aria-hidden /> {t("house.title")}</h3>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><span aria-hidden className="icon-disc h-9 w-9 bg-[var(--sec-home)] text-[var(--on-sec)] ring-1 ring-black/10"><Home className="h-5 w-5" /></span> {t("house.title")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("house.body")}</p>
       <div className="mt-3 grid gap-2">
         {list.length === 0 && <p className="text-sm text-[var(--dim)]">{t("house.empty")}</p>}
@@ -12242,7 +12401,7 @@ function GiftPlanner({ ask }: { ask: (text: string) => void }) {
   const del = useMutation({ mutationFn: async (id: number) => api.deleteGiftPlan({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gift-plans"] }) });
   return (
     <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
-      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Gift className="h-5 w-5" aria-hidden /> {t("gifts.title")}</h3>
+      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><span aria-hidden className="icon-disc h-9 w-9 bg-[var(--sec-wishlist)] text-[var(--on-sec)] ring-1 ring-black/10"><Gift className="h-5 w-5" /></span> {t("gifts.title")}</h3>
       <div className="mt-3 grid gap-2">
         {(data.data?.plans ?? []).map((g) => (
           <div key={g.id} className="flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--surface-2)] p-3.5">
@@ -12313,10 +12472,10 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
     items.push({ icon: <Bell className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#e3d7ff] text-[#171321]", text: t("notif.reminder", { title: r.title, date: fmtDate(r.dueDate) }), sub: dueLabel(r.dueDate), tab: "library" });
   }
   const unread = (threads.data?.threads ?? []).reduce((n, th) => n + th.unreadCount, 0);
-  if (unread > 0) items.push({ icon: <MessagesSquare className="h-4.5 w-4.5" aria-hidden />, tint: "bg-[#ff9d87] text-[#171321]", text: t("notif.unread", { n: String(unread) }), sub: t("msg.sub"), tab: "messages" });
+  if (unread > 0) items.push({ icon: <Handshake className="h-5 w-5" aria-hidden />, tint: "bg-[var(--sec-negotiate)] text-[#171321]", text: t("notif.unread", { n: String(unread) }), sub: t("msg.sub"), tab: "messages" });
   return (
     <div className="relative" ref={rootRef}>
-      <button ref={btnRef} type="button" onClick={() => setOpen((v) => !v)} aria-label={t("notif.title")} aria-expanded={open} className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] transition-transform active:scale-95">
+      <button ref={btnRef} type="button" onClick={() => setOpen((v) => !v)} aria-label={t("notif.title")} aria-expanded={open} className="relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] transition-transform active:scale-95 min-[360px]:min-h-10 min-[360px]:min-w-10 min-[480px]:min-h-11 min-[480px]:min-w-11">
         <Bell className="h-5 w-5" aria-hidden />
         {items.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-black text-white">{items.length}</span>}
       </button>
@@ -12348,11 +12507,10 @@ export function App() {
   const queryClient = useQueryClient();
   const lang = useLang();
   const [tab, setTab] = useState<Tab>("home");
+  const [apiNonce, setApiNonce] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
-  const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
-  const [headerSearchText, setHeaderSearchText] = useState("");
   // Consent & storage choice: shown on first visit, reopenable any
   // time from the footer's "Privacy choices" link. `consentHidden`
   // only covers the detour to read the Privacy policy first.
@@ -12448,7 +12606,7 @@ export function App() {
   useEffect(() => { installErrorCapture(); }, []);
   function changeLanguage(next: typeof lang) {
     setLang(next);
-    persistProfile({ language: localeOf(next) });
+    persistProfile({ ...profile, language: localeOf(next) });
   }
   const theme = profile.theme;
   useEffect(() => {
@@ -12460,29 +12618,22 @@ export function App() {
     try { document.documentElement.dataset.theme = theme; } catch { /* no document */ }
   }, [theme]);
 
-  const profileWriteQueue = useRef<Promise<unknown>>(Promise.resolve());
-  // Patch-only writes: language and country/currency are separate
-  // choices — a whole-profile write from a stale closure reverted
-  // whichever changed first. Functional merge + serialised queue.
-  function persistProfile(patch: Partial<Profile>) {
-    setProfile((prev) => {
-      const next = { ...prev, ...patch };
-      setCurrency(next.currency || "EUR");
-      try { window.localStorage.setItem("modo-country", next.country || ""); window.localStorage.setItem("modo-currency", next.currency || "EUR"); } catch { /* private mode */ }
-      profileWriteQueue.current = profileWriteQueue.current.then(() => api.updateProfile(next)).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {});
-      return next;
-    });
+  function persistProfile(next: Profile) {
+    setProfile(next);
+    setCurrency(next.currency || "EUR");
+    try { window.localStorage.setItem("modo-country", next.country || ""); window.localStorage.setItem("modo-currency", next.currency || "EUR"); } catch { /* private mode */ }
+    void api.updateProfile(next).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {});
   }
   function changeCountry(code: string) {
     const c = countryOf(code);
-    if (!c) { persistProfile({ country: code }); return; }
+    if (!c) { persistProfile({ ...profile, country: code }); return; }
     // Country sets currency + deal-search market ONLY. It must never
     // switch the UI language: picking Egypt/UAE/Saudi (or Germany)
     // is not a language choice, and Arabic is not an Owlget language.
-    persistProfile({ country: code, currency: c.currency });
+    persistProfile({ ...profile, country: code, currency: c.currency });
   }
   function toggleTheme() {
-    persistProfile({ theme: theme === "dark" ? "light" : "dark" });
+    persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" });
   }
 
   // Navigation must land at the TOP of the new page with its heading
@@ -12561,6 +12712,7 @@ export function App() {
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  function openApi() { setApiNonce((n) => n + 1); go("profile"); }
   function goInfo(p: InfoPage) {
     setInfoPage(p);
     go("info");
@@ -12570,25 +12722,23 @@ export function App() {
     go("chat");
   }
 
-  const footerCols: { title: string; links: { label: string; action: () => void }[] }[] = [
+  const footerCols: { title: string; links: { label: string; action: () => void; tab?: Tab }[] }[] = [
     {
       title: t("prof.home"),
       links: [
         { label: t("footer.profile"), action: () => go("profile") },
-        { label: t("footer.signin"), action: () => go("profile") },
-        ...(accessQ.data?.signedIn && accessQ.data?.isOwner ? [{ label: t("admin.title"), action: () => go("admin") }] : []),
         { label: t("premium.title"), action: () => go("premium") },
       ],
     },
     {
       title: t("footer.product"),
       links: [
-        { label: t("sec.shop"), action: () => go("deals") },
-        { label: t("shop.tab.hub"), action: () => go("messages") },
-        { label: t("nav.chat"), action: () => ask("") },
-        { label: t("sec.own"), action: () => go("library") },
-        { label: t("sec.sell"), action: () => go("sell") },
-        { label: t("sec.together"), action: () => go("lists") },
+        { label: t("sec.shop"), action: () => go("deals"), tab: "deals" },
+        { label: t("shop.tab.hub"), action: () => go("messages"), tab: "messages" },
+        { label: t("nav.chat"), action: () => ask(""), tab: "chat" },
+        { label: t("sec.own"), action: () => go("library"), tab: "library" },
+        { label: t("sec.sell"), action: () => go("sell"), tab: "sell" },
+        { label: t("sec.together"), action: () => go("lists"), tab: "lists" },
       ],
     },
     {
@@ -12624,8 +12774,8 @@ export function App() {
       <header
         className="sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-text)] shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
       >
-        <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-0.5 px-2.5 py-3 min-[400px]:gap-1.5 min-[400px]:px-4 sm:gap-3 sm:px-6 lg:px-10">
-          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1.5 text-[18px] leading-none min-[400px]:gap-2 min-[400px]:text-[22px] sm:text-[30px]">
+        <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-0.5 px-2 py-2.5 min-[480px]:gap-1.5 min-[480px]:px-4 sm:gap-2.5 sm:px-6 lg:px-10">
+          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1 text-[15px] leading-none min-[360px]:text-[18px] min-[480px]:gap-2 min-[480px]:text-[22px] sm:text-[30px]">
             <OwlMark size={24} className="shrink-0 sm:hidden" />
             <OwlMark size={30} className="hidden shrink-0 sm:block" />
             <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
@@ -12640,11 +12790,10 @@ export function App() {
               over the neighbouring controls. */}
           <button
             type="button"
-            onClick={() => setHeaderSearchOpen((v) => !v)}
-            aria-expanded={headerSearchOpen}
+            onClick={() => ask("")}
             aria-label={t("header.searchAria")}
             title={t("header.search")}
-            className="mx-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform hover:opacity-85 active:scale-95 lg:hidden"
+            className="mx-auto flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11 lg:hidden"
           >
             <Search className="h-5 w-5" aria-hidden />
           </button>
@@ -12661,19 +12810,17 @@ export function App() {
               (with the picker) ≥ ~500px — the full label
               ("Search or paste a product link", ~270px) always fits,
               never truncated, never overlapping. */}
-          <form
-            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-sm ring-1 ring-[var(--border)] lg:flex lg:max-w-xl"
-            onSubmit={(e) => { e.preventDefault(); const q = headerSearchText.trim(); if (q) { ask(q); setHeaderSearchText(""); } }}
+          <button
+            type="button"
+            onClick={() => ask("")}
+            aria-label={t("header.searchAria")}
+            className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] lg:flex lg:max-w-xl"
           >
-            <Search className="h-4 w-4 shrink-0 text-[var(--header-dim)]" aria-hidden />
-            <input
-              aria-label={t("header.searchAria")}
-              placeholder={t("header.search")}
-              value={headerSearchText}
-              onChange={(e) => setHeaderSearchText(e.target.value)}
-              className="min-w-0 flex-1 bg-transparent text-base text-[var(--header-text)] placeholder:text-[var(--header-dim)] focus:outline-none"
-            />
-          </form>
+            <Search className="h-4 w-4 shrink-0" aria-hidden />
+            {/* The full label at every width — Omar: the search pill
+                never shows a shortened or cut-off label. */}
+            <span className="min-w-0 whitespace-nowrap">{t("header.search")}</span>
+          </button>
           {/* Header language picker only from xl up: below that the
               crowded header squeezed the search pill until its label
               truncated (full-site test, 9 Dec 2026). The picker stays
@@ -12682,7 +12829,7 @@ export function App() {
             <LanguagePicker surface="header" value={lang} onChange={changeLanguage} />
           </div>
           <NotificationsBell go={go} />
-          <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? t("header.light") : t("header.dark")} className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] ring-1 ring-[var(--border)] sm:flex">
+          <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? t("header.light") : t("header.dark")} title={theme === "dark" ? t("header.light") : t("header.dark")} className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11">
             {theme === "dark" ? <Sun className="h-5 w-5" aria-hidden /> : <Moon className="h-5 w-5" aria-hidden />}
           </button>
           {/* Profile: on mobile a compact circular avatar-only button
@@ -12690,8 +12837,8 @@ export function App() {
               old pill with its coral ring-2 and "Profile" text was
               wider than the space left at 390px and clipped off the
               right edge. From sm up it becomes the labelled pill. */}
-          <button type="button" onClick={() => go("profile")} aria-label={t("header.profileAria")} aria-current={tab === "profile" ? "page" : undefined} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 sm:h-auto sm:w-auto sm:gap-2 sm:py-1 sm:pe-3.5 sm:ps-1 ${tab === "profile" ? "bg-[var(--header-text)] text-[var(--header-bg)] ring-transparent" : "bg-[var(--header-chip)] ring-[var(--border)]"}`}>
-            <AvatarDisplay avatar={profile.avatar} avatarColor={profile.avatarColor} name={profile.name} customUrl={null} sizeCls="h-9 w-9 sm:h-10 sm:w-10" textCls="text-sm" />
+          <button type="button" onClick={() => go("profile")} aria-label={t("header.profileAria")} aria-current={tab === "profile" ? "page" : undefined} className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11 sm:h-auto sm:w-auto sm:gap-2 sm:py-1 sm:pe-3.5 sm:ps-1 ${tab === "profile" ? "bg-[var(--sec-profile)] text-[var(--on-sec)] ring-transparent" : "bg-[var(--header-chip)] ring-[var(--border)]"}`}>
+            <AvatarDisplay avatar={profile.avatar} avatarColor={profile.avatarColor} name={profile.name} customUrl={null} sizeCls="h-8 w-8 min-[480px]:h-9 min-[480px]:w-9 sm:h-10 sm:w-10" textCls="text-sm" />
             <span className="hidden text-sm font-extrabold sm:inline">{t("header.profile")}</span>
           </button>
           {/* Hamburger menu: LAST in the bar, at the far end after the
@@ -12699,7 +12846,7 @@ export function App() {
               bell, profile, menu). Same 44px target as every other
               header button so the whole row stays aligned; in RTL the
               flex row mirrors and it lands at the far left instead. */}
-          <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-label={menuOpen ? t("header.closeMenu") : t("header.menu")} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--header-chip)]">
+          <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-label={menuOpen ? t("header.closeMenu") : t("header.menu")} className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full hover:bg-[var(--header-chip)] min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11">
             {menuOpen ? <X className="h-6 w-6" aria-hidden /> : <Menu className="h-6 w-6" aria-hidden />}
           </button>
         </div>
@@ -12710,17 +12857,11 @@ export function App() {
             row is full-width inside the same container, labels stay
             nowrap, and the row may wrap to a second line in long
             languages rather than ever colliding with anything. */}
-        {headerSearchOpen && (
-          <form className="flex items-center gap-2 border-t border-[var(--border)] px-4 py-2.5 lg:hidden" onSubmit={(e) => { e.preventDefault(); const q = headerSearchText.trim(); if (q) { ask(q); setHeaderSearchText(""); setHeaderSearchOpen(false); } }}>
-            <Search className="h-4 w-4 shrink-0 text-[var(--header-dim)]" aria-hidden />
-            <input autoFocus aria-label={t("header.searchAria")} placeholder={t("header.search")} value={headerSearchText} onChange={(e) => setHeaderSearchText(e.target.value)} className="min-h-11 min-w-0 flex-1 rounded-full bg-[var(--header-chip)] px-4 text-base text-[var(--header-text)] placeholder:text-[var(--header-dim)] ring-1 ring-[var(--border)] focus:outline-none" />
-          </form>
-        )}
         <nav aria-label={t("nav.sections")} className="hidden border-t border-[var(--border)] lg:block">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-1 px-4 pb-2.5 pt-1.5 sm:px-6 lg:px-10">
             {tabsList().slice(2, 7).map((t) => (
-              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-bold transition-transform active:scale-95 ${tab === t.id ? (NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]") : "text-[var(--header-dim)] hover:text-[var(--header-text)]"}`}>
-                {t.label}
+              <button key={t.id} type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-full py-1 pe-3.5 ps-1.5 text-[13px] font-bold transition-transform active:scale-95 ${tab === t.id ? `${NAV_ACTIVE[t.id] ?? "bg-[var(--header-text)] text-[var(--header-bg)]"} ring-1 ring-black/10` : "text-[var(--header-dim)] hover:bg-[var(--header-chip)] hover:text-[var(--header-text)]"}`}>
+                <SectionDisc tab={t.id} sizeCls="h-6 w-6" iconCls="h-3.5 w-3.5" /> {t.label}
               </button>
             ))}
           </div>
@@ -12737,8 +12878,8 @@ export function App() {
             <ul className="mx-auto grid w-full max-w-7xl gap-1 sm:grid-cols-2">
               {tabsList().map((t) => (
                 <li key={t.id}>
-                  <button type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-base font-bold ${tab === t.id ? "bg-[var(--header-text)] text-[var(--header-bg)]" : "hover:bg-[var(--header-chip)]"}`}>
-                    {t.icon} {t.label}
+                  <button type="button" aria-current={tab === t.id ? "page" : undefined} onClick={() => go(t.id)} className={`flex min-h-12 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-base font-bold ${tab === t.id ? "bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)]" : "hover:bg-[var(--header-chip)]"}`}>
+                    <SectionDisc tab={t.id} sizeCls="h-9 w-9" iconCls="h-[18px] w-[18px]" /> {t.label}
                   </button>
                 </li>
               ))}
@@ -12749,10 +12890,6 @@ export function App() {
               </p>
             )}
             <div className="mx-auto mt-3 flex w-full max-w-7xl flex-wrap items-center gap-3 px-1">
-              <button type="button" onClick={toggleTheme} aria-label={theme === "dark" ? t("header.light") : t("header.dark")} className="flex min-h-11 items-center gap-2 rounded-full bg-[var(--header-chip)] px-3.5 text-sm font-bold ring-1 ring-[var(--border)] transition-transform active:scale-95 sm:hidden">
-                {theme === "dark" ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
-                {theme === "dark" ? t("header.light") : t("header.dark")}
-              </button>
               <span className="flex items-center gap-2 text-sm font-bold">
                 <Globe className="h-4 w-4" aria-hidden /> {t("header.language")}
               </span>
@@ -12772,10 +12909,10 @@ export function App() {
 
       {tab === "chat" ? (
         <main ref={mainRef} className="h-[calc(100dvh-68px)] scroll-mt-[76px] lg:h-[calc(100dvh-121px)] lg:scroll-mt-[129px]">
-          <ChatBoundary><ChatView seed={seed} go={go} prefs={voicePrefs} onPrefs={(p) => persistProfile({ voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
+          <ChatBoundary><ChatView seed={seed} go={(t) => (t === "admin" ? openApi() : go(t))} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
-      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(7rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
+      <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
@@ -12785,7 +12922,7 @@ export function App() {
           {tab === "library" && <LibraryView ask={ask} />}
           {tab === "sell" && <SellView go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
-          {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ language: loc }); }} />}
+          {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} apiNonce={apiNonce} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ ...profile, language: loc }); }} />}
           {tab === "admin" && (
             <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-[var(--dim)]" aria-busy="true">{t("ai.loading")}</p>}>
               <AdminView go={go} profile={profile} onProfile={persistProfile} />
@@ -12804,62 +12941,68 @@ export function App() {
           dark in light mode while the rest of the page flipped. */}
       {tab !== "chat" && (
       <footer
-        className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-10 text-[var(--footer-text)] sm:pt-12"
+        className="bg-[var(--footer-bg)] pb-[calc(7rem+env(safe-area-inset-bottom))] pt-8 text-[var(--footer-text)] lg:pb-8"
       >
         <Reveal>
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
           <p className="owlget-logo font-display flex items-center gap-3 text-[30px] leading-none sm:text-[36px]"><OwlMark size={34} className="shrink-0" /><span>OWLGET<span className="text-[#ff7a59]">.</span></span></p>
           <p className="mt-3 text-[15px] font-semibold text-[var(--footer-dim)]">{t("footer.slogan")}</p>
-          <div className="mt-8 grid grid-cols-2 gap-8 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-2 gap-x-6 gap-y-6 border-t border-[var(--border)] pt-6 sm:grid-cols-4">
             {footerCols.map((col) => (
               <nav key={col.title} aria-label={t("footer.aria", { title: col.title })}>
-                <h2 className="font-display text-lg font-extrabold">{col.title}</h2>
-                <ul className="mt-3 grid gap-2.5">
+                <h2 className="font-display text-base font-extrabold">{col.title}</h2>
+                <ul className="mt-2.5 grid gap-1">
                   {col.links.map((l) => (
                     <li key={l.label}>
-                      <button type="button" onClick={l.action} className="text-[15px] text-[var(--footer-dim)] hover:text-[var(--footer-text)]">{l.label}</button>
+                      <button type="button" onClick={l.action} className="inline-flex min-h-9 items-center gap-2 text-left text-sm font-medium text-[var(--footer-dim)] hover:text-[var(--footer-text)]">{l.tab && <SectionDisc tab={l.tab} sizeCls="h-7 w-7" iconCls="h-3.5 w-3.5" />}{l.label}</button>
                     </li>
                   ))}
                 </ul>
               </nav>
             ))}
           </div>
-          <h2 className="font-display mt-10 text-lg font-extrabold">{t("app.get")}</h2>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <StoreBadges onClick={() => goInfo("app")} heightCls="h-11" />
-          </div>
-          <div className="mt-8 flex flex-wrap gap-3" role="group" aria-label={t("social.follow")}>
+          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4 border-t border-[var(--border)] pt-6">
+            <div>
+              <h2 className="font-display text-base font-extrabold">{t("app.get")}</h2>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <StoreBadges onClick={() => goInfo("app")} heightCls="h-11" />
+              </div>
+            </div>
+          <div className="flex flex-wrap gap-3" role="group" aria-label={t("social.follow")}>
             {SOCIALS.map(({ name, site, href, Icon }) => (
-              <a key={name} href={href} target="_blank" rel="noreferrer" aria-label={t("social.open", { name, site })} className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--footer-text)] ring-1 ring-[var(--border)] transition hover:opacity-80 active:scale-95">
+              <a key={name} href={href} target="_blank" rel="noreferrer" aria-label={t("social.open", { name, site })} className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--footer-text)] ring-1 ring-[var(--border)] transition hover:opacity-80 active:scale-95">
                 <Icon className="h-5 w-5 shrink-0" />
               </a>
             ))}
           </div>
-          <div className="mt-10 flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <span className="flex items-center gap-2 text-sm font-bold">
               <Globe className="h-4 w-4" aria-hidden /> {t("header.language")}
             </span>
             <LanguagePicker surface="header" dropUp value={lang} onChange={changeLanguage} />
           </div>
-          <p className="mt-8 border-t border-[var(--border)] pt-5 text-sm text-[var(--footer-dim)]">{t("footer.tag")}</p>
+          </div>
+          <p className="mt-6 border-t border-[var(--border)] pt-4 text-sm text-[var(--footer-dim)]">{t("footer.tag")}</p>
         </div>
         </Reveal>
       </footer>
       )}
 
       {tab !== "chat" && (
-        <nav aria-label={t("nav.sections")} className="ds-bottomnav fixed inset-x-0 bottom-0 z-40 lg:hidden">
+        <nav aria-label={t("nav.sections")} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-safe backdrop-blur lg:hidden">
           <div className="mx-auto grid max-w-md grid-cols-5">
             {([
-              { id: "home" as Tab, label: t("nav.home"), icon: <Home className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
-              { id: "deals" as Tab, label: t("sec.shop"), icon: <Bot className="h-5 w-5" aria-hidden />, activeCls: "text-[#7cb518]" },
-              { id: "chat" as Tab, label: t("nav.chat"), icon: <MessageCircle className="h-5 w-5" aria-hidden />, activeCls: "text-[var(--text)]" },
-              { id: "library" as Tab, label: t("sec.own"), icon: <LibraryBig className="h-5 w-5" aria-hidden />, activeCls: "text-[#7c5cd6]" },
-              { id: "profile" as Tab, label: t("header.profile"), icon: <User className="h-5 w-5" aria-hidden />, activeCls: "text-[#e14e2b]" },
+              { id: "home" as Tab, label: t("nav.home") },
+              { id: "deals" as Tab, label: t("sec.shop") },
+              { id: "chat" as Tab, label: t("nav.chat") },
+              { id: "library" as Tab, label: t("sec.own") },
+              { id: "profile" as Tab, label: t("header.profile") },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[64px] min-w-0 flex-col items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-bold leading-none transition-transform active:scale-95 ${tab === b.id ? b.activeCls : "text-[var(--dim)]"}`}>
-                {tab === b.id ? <span className="nav-active-pill flex h-9 w-[52px] shrink-0 items-center justify-center bg-[var(--surface-2)] ring-1 ring-[var(--input-border)]">{b.icon}</span> : <span className="flex h-9 w-[52px] shrink-0 items-center justify-center">{b.icon}</span>}
-                <span className="max-w-full truncate px-0.5 leading-none">{b.label}</span>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id || b.id === "chat" ? "text-[var(--text)]" : "text-[var(--dim)]"}`}>
+                {b.id === "chat"
+                  ? <span className="flex h-8 w-11 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[var(--on-sec)] ring-1 ring-black/10"><MessageCircle className="h-5 w-5" aria-hidden /></span>
+                  : <span className={tab === b.id ? "" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}
+                <span className="max-w-full truncate px-0.5">{b.label}</span>
               </button>
             ))}
           </div>
@@ -12868,6 +13011,7 @@ export function App() {
 
       {((!consent.decided && !consentHidden && (pastHero || tab !== "home")) || consentOpen) && (
         <ConsentNotice
+          raised={tab === "chat"}
           onChoose={chooseConsent}
           onPrivacy={() => { setConsentOpen(false); setConsentHidden(true); goInfo("privacy"); }}
           status={consent.decided ? t(consent.optional ? "consent.statusOptional" : "consent.statusEssential") : undefined}

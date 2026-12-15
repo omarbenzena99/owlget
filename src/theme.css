@@ -41,7 +41,7 @@
   --text: #fff8f1;
   --dim: #d3c0d2;
   --border: #3d2b47;
-  --accent: #ff9d87;
+  --accent: #ffa08a;
   --on-accent: #1c1020;
   --lime: #cdf463;
   --on-lime: #171321;
@@ -58,29 +58,44 @@
   --header-text: #ffffff;
   --header-dim: rgba(255,255,255,0.65);
   --header-chip: rgba(255,255,255,0.10);
-  --hero-bg: #3d2320;
-  --hero-bg-2: #2a1620;
+  --hero-bg: #37232d;
+  --hero-bg-2: #2b1b27;
   --hero-text: #ffffff;
   --hero-sub: rgba(255,255,255,0.85);
   --hero-card-text: #171321;
-  --app-bg: #5a342e;
-  --app-bg-2: #3c1f22;
+  --app-bg: #4a2f33;
+  --app-bg-2: #36222b;
   --app-text: #ffffff;
   --app-sub: rgba(255,255,255,0.85);
   --footer-bg: #0d0810;
   --footer-text: #ffffff;
   --footer-dim: rgba(255,255,255,0.7);
-  --deal-hero-bg: #3d2320;
+  --deal-hero-bg: #37232d;
   --plan-bg: #171321;
   --plan-text: #ffffff;
   --chat-user-bg: #000000;
   --chat-user-text: #ffffff;
   --savings-card: #2b1e35;
-  --shadow-card: 0 16px 40px rgba(0,0,0,0.35);
+  --shadow-card: 0 8px 24px rgba(0,0,0,0.28);
   /* Retailer marquee band: a white paper strip under the dark hero,
      brand logos knocked out black on it. */
   --marquee-bg: #ffffff;
-  --marquee-logo-filter: brightness(0);
+  --marquee-logo-filter: none;
+  /* One flat colour per section — the single source every nav pill,
+     icon disc, section banner, homepage card and chat button reads.
+     Pastel discs always carry dark ink, so they work in both themes. */
+  --sec-home: #fdeeda;
+  --sec-chat: #ffd166;
+  --sec-deals: #cdf463;
+  --sec-negotiate: #cdb4ff;
+  --sec-library: #a8dcff;
+  --sec-sell: #ff9d87;
+  --sec-together: #ffc2d9;
+  --sec-profile: #b8ecd4;
+  --sec-wishlist: #ffb3c7;
+  --sec-scan: #9be3d8;
+  --sec-premium: #f5c86b;
+  --on-sec: #171321;
 }
 
 /* ---------- LIGHT ---------- */
@@ -104,29 +119,29 @@
   --header-text: #241016;
   --header-dim: rgba(36,16,22,0.65);
   --header-chip: rgba(36,16,22,0.08);
-  --hero-bg: #f3ddc9;
-  --hero-bg-2: #eac9a8;
+  --hero-bg: #f4e0cb;
+  --hero-bg-2: #ecd2b4;
   --hero-text: #241016;
   --hero-sub: rgba(36,16,22,0.78);
   --hero-card-text: #171321;
-  --app-bg: #ecd3bd;
-  --app-bg-2: #dfba97;
+  --app-bg: #efdbc4;
+  --app-bg-2: #e6c9a8;
   --app-text: #241016;
   --app-sub: rgba(36,16,22,0.78);
   --footer-bg: #f1e3d5;
   --footer-text: #241016;
   --footer-dim: rgba(36,16,22,0.72);
-  --deal-hero-bg: #f3ddc9;
+  --deal-hero-bg: #f4e0cb;
   --plan-bg: #efe6fb;
   --plan-text: #171321;
   --chat-user-bg: #171321;
   --chat-user-text: #ffffff;
   --savings-card: #ffffff;
-  --shadow-card: 0 16px 40px rgba(23,18,33,0.08);
+  --shadow-card: 0 8px 24px rgba(23,18,33,0.07);
   /* Retailer marquee band flips with the theme: a deep-plum band
      under the tan hero, the same logos knocked out white on it. */
-  --marquee-bg: #171321;
-  --marquee-logo-filter: brightness(0) invert(1);
+  --marquee-bg: #ffffff;
+  --marquee-logo-filter: none;
 }
 
 @layer base {
@@ -211,10 +226,10 @@ body {
 }
 .reveal {
   opacity: 0;
-  transform: translateY(20px);
+  transform: translateY(12px);
   transition:
-    opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   transition-delay: var(--reveal-delay, 0ms);
   will-change: opacity, transform;
 }
@@ -228,11 +243,11 @@ body {
    hydration and always ends fully visible; the global reduced-motion
    rule collapses it. */
 @keyframes owlget-hero-in {
-  from { opacity: 0; transform: translateY(20px); }
+  from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .hero-in {
-  animation: owlget-hero-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: owlget-hero-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
   animation-delay: var(--hero-delay, 0ms);
 }
 @keyframes owlget-page-in {
@@ -240,34 +255,125 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 .animate-page {
-  animation: owlget-page-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: owlget-page-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes owlget-msg-in {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .msg-in {
-  animation: owlget-msg-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: owlget-msg-in 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .lift {
   transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 @media (hover: hover) {
-  .lift:hover { transform: translateY(-3px); }
+  .lift:hover { transform: translateY(-2px); }
 }
 .lift:active { transform: scale(0.985); }
 
-/* ---------- Section surfaces: one palette, gentle depth ----------
-   The hero and app sections keep their flat brand colours but gain a
-   soft in-palette gradient (brown-plum deepening toward plum in dark
-   mode, warm tan deepening in light mode) so the blocks feel glossy
-   and deliberate instead of flat. Text tokens are unchanged, so
+/* ---------- Section surfaces: flat, one palette ----------
+   The hero and app sections are flat brand colour with one clean,
+   low-alpha accent wash (lime into coral / lavender) — no glossy
+   deepening gradient, no blobs. Text tokens are unchanged, so
    contrast is exactly as before. */
 .hero-surface {
-  background-image: linear-gradient(168deg, var(--hero-bg) 52%, var(--hero-bg-2) 100%);
+  background-color: var(--hero-bg);
+  background-image: linear-gradient(120deg, rgba(205,244,99,0.07), transparent 42%, rgba(255,157,135,0.08) 100%);
 }
 .app-surface {
-  background-image: linear-gradient(155deg, var(--app-bg) 50%, var(--app-bg-2) 100%);
+  background-color: var(--app-bg);
+  background-image: linear-gradient(120deg, rgba(205,244,99,0.06), transparent 45%, rgba(227,215,255,0.07) 100%);
+}
+/* Section tops: one band everywhere at one size — a clean, nice
+   gradient in the section's OWN icon colour. The band follows the
+   theme like every other surface: in LIGHT mode it is the pastel
+   gradient (light tint of the colour -> the exact icon colour -> a
+   deeper shade of the same family) with dark ink on top; in DARK
+   mode the same colour is mixed deep into the plum so the hero and
+   every section top actually go dark with the rest of the page
+   (they used to stay cream/pastel in dark mode), with light ink.
+   --sec-accent carries the section colour; .sec-top scopes the
+   text/chip tokens per theme so everything inside (badge, subcopy,
+   chips, ask box) stays readable on its gradient, and the icon disc
+   stays white so it still pops against its own colour. */
+.flat-top {
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+.flat-top::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--sec-accent, #cdf463), color-mix(in srgb, var(--sec-accent, #cdf463) 55%, #ffffff));
+}
+.sec-top {
+  --hero-text: #171321;
+  --hero-sub: rgba(23, 19, 33, 0.86);
+  --header-chip: rgba(255, 255, 255, 0.55);
+  --border: rgba(23, 19, 33, 0.14);
+  --text: #171321;
+  --dim: rgba(23, 19, 33, 0.82);
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-2: rgba(255, 255, 255, 0.55);
+  color: #171321;
+  background-color: var(--sec-accent, #cdf463);
+  background-image: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 45%, #ffffff) 0%,
+    var(--sec-accent, #cdf463) 52%,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 80%, #37232d) 100%
+  );
+}
+.sec-top::before {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0));
+}
+/* Dark mode: the same section colour, mixed deep into the plum
+   (brightest tint first, deepening across the band) with light ink —
+   the hero and section tops change with dark mode instead of staying
+   pastel. The accent mixes stay at or below 38% so white headline
+   and subcopy keep strong contrast on every section colour, cream
+   home included (which lands as the warm brown-plum hero). */
+[data-theme="dark"] .sec-top {
+  --hero-text: #fff8f1;
+  --hero-sub: rgba(255, 248, 241, 0.92);
+  --header-chip: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.18);
+  --text: #fff8f1;
+  --dim: rgba(255, 248, 241, 0.88);
+  --surface: rgba(255, 255, 255, 0.10);
+  --surface-2: rgba(255, 255, 255, 0.08);
+  color: #fff8f1;
+  background-color: color-mix(in srgb, var(--sec-accent, #cdf463) 26%, #1d1220);
+  background-image: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 38%, #1d1220) 0%,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 26%, #1d1220) 52%,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 15%, #150e18) 100%
+  );
+}
+[data-theme="dark"] .sec-top::before {
+  background: linear-gradient(90deg, var(--sec-accent, #cdf463), transparent);
+}
+/* Cleaner, rounder icons everywhere: one thinner round-capped stroke
+   for every Lucide glyph, and flat round discs instead of squared
+   shadowed tiles wherever an icon sits in a coloured chip. */
+.lucide {
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.icon-disc {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  box-shadow: none;
 }
 
 /* ---------- Companion photo pop-out ----------
@@ -278,7 +384,7 @@ body {
    settle it flat with the site's one easing curve. Transform only. */
 .pop-card {
   transform: rotate(-2deg);
-  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 @media (hover: hover) {
   .pop-card:hover { transform: rotate(0deg) translateY(-4px); }
@@ -305,7 +411,7 @@ body {
 }
 .tour-bar {
   transform-origin: left center;
-  animation: owlget-tour-bar 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: owlget-tour-bar 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 [dir="rtl"] .tour-bar { transform-origin: right center; }
 
@@ -338,6 +444,7 @@ body {
    active classes always win over these fallbacks. */
 :where(button, a, [role="button"], summary, select, label) {
   touch-action: manipulation;
+  transition: transform 0.12s ease-out, filter 0.12s ease-out;
   -webkit-tap-highlight-color: rgba(205, 244, 99, 0.35);
 }
 :where(button, [role="button"], summary, select) {
@@ -437,7 +544,7 @@ body {
 }
 .msg-scroll::-webkit-scrollbar-track { background: transparent; }
 .msg-bubble-me {
-  background-image: linear-gradient(135deg, #5a342e 0%, #3d2320 55%, #2b1e35 100%);
+  background-color: #37232d;
   box-shadow: 0 10px 26px rgba(61, 35, 32, 0.45), inset 0 0 0 1px rgba(205, 244, 99, 0.22);
 }
 .msg-send-glow { box-shadow: 0 8px 24px rgba(205, 244, 99, 0.40); }
@@ -485,185 +592,177 @@ body {
   box-shadow: 0 18px 40px rgba(23, 18, 33, 0.16), inset 0 0 0 1px rgba(36, 16, 22, 0.10);
 }
 
-/* ---------- Design system: controls (Omar, 2026-12-12) ----------
-   Buttons looked weird: pills, circles and squares mixed at 32-56px.
-   One language now, enforced here for every one-off control that does
-   not use the shared primitives in lib/shared.tsx:
-   - primary 52px, everything else tappable at least 48px tall
-   - radius 16px (primary/inputs) / 14px (secondary/icon), never pill
-   - icon-only = square 48x48 (trash/delete/copy/close), no ovals
-   - inputs 52px, visible 1.5px border, 16px text (no iOS zoom),
-     readable placeholder, never wider than their container
-   - circles survive only where round IS the meaning: voice orb,
-     swipe yes/no, avatars (marked .ds-round).
-   Unlayered on purpose: it must beat Tailwind's layered utilities
-   (rounded-full / min-h-9 / border-0) without editing 300 call sites. */
+/* ---------- Skills pass 2026-12-14 (Taste / Impeccable / Emil /
+   mobile-native / animate, real installed skills) ----------
+   Hero accent line: lime on the dark plum hero, deep coral on the
+   light cream hero — same brand, readable in both themes. */
+.hero-accent { color: #cdf463; }
+[data-theme="light"] .hero-accent { color: #c93a22; }
+
+/* Emil/animate: one strong ease-out token; press feedback 140ms,
+   scale .97; hover only where a fine pointer can really hover, so
+   touch never leaves a stuck hover state. */
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+:where(button, a, [role="button"], summary, select, label) {
+  transition: transform 140ms var(--ease-out), filter 140ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+:where(button, a, [role="button"]):active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) {
+  :where(button, a, [role="button"]):hover { filter: brightness(1.06); }
+  .lift:hover { transform: translateY(-2px); }
+}
+.lift { transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+.reveal, .hero-in, .animate-page, .msg-in {
+  transition-timing-function: var(--ease-out);
+  animation-timing-function: var(--ease-out);
+}
+
+/* mobile-native baseline: no tap flash, no long-press selection on
+   controls, no input zoom (16px on coarse pointers), no pull-to-
+   refresh hijack, tabular numerals so prices never jitter. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+button, [role="button"], summary {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px; }
+}
+body { font-variant-numeric: tabular-nums; }
+::selection { background: #cdf463; color: #171321; }
+input, textarea { caret-color: #ff7a59; }
+
+
+/* ---------- Taste pass 2026-12-14 (design-taste-frontend 2.5.1,
+   adapted: Omar's locked Owlget brand wins every clash) ----------
+   Software page: its own UI leads, 60-80 words a screen outside UI
+   mocks, plain copy, equal edges, hero entrance once, quiet hover
+   (card lift 2px, photo zoom 1.02, button step 1px + press),
+   real full-colour retailer icons, one button/card/radius system
+   (pill buttons, 20px cards, 24px panels). Kept against Taste by
+   Omar's lock: plum/coral/lime + Outfit, centred phone hero with
+   floating items, retailer marquee, section pastel discs, the one
+   fade-rise reveal. No captions under visuals. */
+
+/* Hero ground: brand plum (#24102e, the logo plum) in dark mode
+   instead of the washed taupe the cream section colour mixed to;
+   warm cream in light mode. One lime + one coral glow, tech page. */
+.hero-taste {
+  --hero-text: #241016;
+  --hero-sub: rgba(36, 16, 22, 0.80);
+  --header-chip: rgba(255, 255, 255, 0.55);
+  --border: rgba(36, 16, 22, 0.14);
+  color: #241016;
+  background:
+    radial-gradient(560px 380px at 88% 8%, rgba(205, 244, 99, 0.55), transparent 62%),
+    radial-gradient(520px 360px at 4% 96%, rgba(255, 122, 89, 0.28), transparent 60%),
+    linear-gradient(135deg, #fdeeda 0%, #f7e3c8 55%, #f3d9bd 100%);
+}
+[data-theme="dark"] .hero-taste {
+  --hero-text: #fff8f1;
+  --hero-sub: rgba(255, 248, 241, 0.88);
+  --header-chip: rgba(255, 255, 255, 0.12);
+  --border: rgba(255, 255, 255, 0.18);
+  color: #fff8f1;
+  background:
+    radial-gradient(620px 420px at 88% 4%, rgba(205, 244, 99, 0.20), transparent 62%),
+    radial-gradient(560px 400px at 2% 100%, rgba(255, 122, 89, 0.22), transparent 60%),
+    linear-gradient(150deg, #2e1838 0%, #24102e 52%, #170b1e 100%);
+}
+/* Phone settles once on load (scale .98 -> 1, 900ms), never hidden. */
+@keyframes owlget-phone-settle {
+  from { transform: scale(0.98); }
+  to { transform: scale(1); }
+}
+.phone-settle { animation: owlget-phone-settle 0.9s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Buttons step 1px on hover, press sinks + scales .985 (Taste
+   motion tokens: 150ms in, 120ms out, 90ms press). :where() keeps
+   component utilities in charge where they set their own. */
+@media (hover: hover) and (pointer: fine) {
+  :where(button, a, [role="button"]):hover { transform: translateY(-1px); }
+  .lift:hover { transform: translateY(-2px); }
+}
+:where(button, a, [role="button"]):active { transform: translateY(1px) scale(0.985); }
+
+/* Photo zoom 1.02 inside its frame on linked cards. */
+.taste-zoom { overflow: hidden; }
+.taste-zoom img { transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+@media (hover: hover) and (pointer: fine) {
+  .taste-zoom:hover img, a:hover .taste-zoom img, button:hover .taste-zoom img { transform: scale(1.02); }
+}
+
+/* Retailer band: white paper, full-colour logos, soft edge fade so
+   logos never cut hard against the equal content edges. */
+.marquee {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 56px), transparent);
+  border-block: 1px solid rgba(23, 19, 33, 0.08);
+}
+
+/* ---------- Polish pass 2026-12-14 (Taste + Anthropic frontend-design,
+   Omar's lock wins: same Owlget identity, layout, phone hero, section
+   colours and order of tools — refined, decluttered, aligned) ----------
+   One system: equal edges, pill buttons, 20px cards / 24px panels,
+   quiet hover (lift 2px, photo zoom 1.02), plain copy, no duplicate
+   labels, no item pictures where they explain nothing, section colour
+   carried by the disc + banner + active pill so each section reads
+   instantly. Colours below only deepen/clear the existing palette. */
 :root, [data-theme="dark"] {
-  --input-bg: #1d1220;
-  --input-border: #6b4d7d;
-  --placeholder: #c9b3cb;
+  --bg: #150e1b;
+  --surface: #231830;
+  --surface-2: #2e213d;
+  --dim: #cfc0d4;
+  --border: #3d2c4c;
+  --header-bg: #1a1122;
+  --footer-bg: #100a16;
+  --shadow-card: 0 1px 2px rgba(0,0,0,0.22), 0 12px 32px rgba(0,0,0,0.26);
+  --sec-negotiate: #c9a7ff;
+  --sec-library: #8fd3ff;
+  --sec-sell: #ff9a7a;
+  --sec-together: #ffb3d1;
+  --sec-profile: #8fe3c0;
+  --sec-wishlist: #ffa8c0;
+  --sec-scan: #8fe0d2;
 }
 [data-theme="light"] {
-  --input-bg: #ffffff;
-  --input-border: #b98f6e;
-  --placeholder: #6d5a63;
+  --bg: #faf6f0;
+  --surface: #ffffff;
+  --surface-2: #f4ece2;
+  --dim: #5f5468;
+  --border: #e6d9ca;
+  --shadow-card: 0 1px 2px rgba(23,18,33,0.05), 0 12px 32px rgba(23,18,33,0.08);
 }
-.msg-shell {
-  --input-bg: rgba(255, 255, 255, 0.06);
-  --input-border: rgba(255, 255, 255, 0.32);
-  --placeholder: #d3c0d2;
+/* Section banners: the section colour, clear at a glance in dark mode
+   (was mixed so deep into the plum it read grey-brown). */
+[data-theme="dark"] .sec-top {
+  background-color: color-mix(in srgb, var(--sec-accent, #cdf463) 34%, #1d1220);
+  background-image: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 46%, #1d1220) 0%,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 34%, #1d1220) 55%,
+    color-mix(in srgb, var(--sec-accent, #cdf463) 22%, #150e18) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), var(--shadow-card);
 }
-[data-theme="light"] .msg-shell {
-  --input-bg: rgba(255, 255, 255, 0.75);
-  --input-border: rgba(36, 16, 22, 0.35);
-  --placeholder: #6d5a63;
+.sec-top { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), var(--shadow-card); }
+/* Hero: same deep plum, richer and calmer — glows softened so the
+   phone and headline carry the screen, not the background. */
+[data-theme="dark"] .hero-taste {
+  background:
+    radial-gradient(560px 380px at 88% 2%, rgba(205,244,99,0.14), transparent 62%),
+    radial-gradient(500px 360px at 0% 100%, rgba(255,122,89,0.15), transparent 60%),
+    linear-gradient(150deg, #2c1736 0%, #22102c 52%, #160a1d 100%);
 }
-
-button:not(.ds-round):not(.owlget-logo),
-summary {
-  min-height: 48px;
-  border-radius: 14px;
+.hero-taste {
+  background:
+    radial-gradient(520px 340px at 88% 4%, rgba(205,244,99,0.42), transparent 62%),
+    radial-gradient(460px 320px at 2% 98%, rgba(255,122,89,0.20), transparent 60%),
+    linear-gradient(135deg, #fdf0dc 0%, #f8e5cb 55%, #f4dcbf 100%);
 }
-button.ds-btn-primary:not(.ds-round) {
-  min-height: 52px;
-  border-radius: 16px;
-}
-/* Icon-only buttons: square, same size everywhere. */
-button:not(.ds-round):has(> svg:only-child) {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  padding: 0;
-  border-radius: 14px;
-}
-/* Header icon buttons keep the row aligned at 48px. */
-header button:not(.ds-round):has(> svg:only-child) {
-  width: 48px;
-  height: 48px;
-}
-/* Bottom nav: solid surface (no see-through blur over content),
-   64px targets, active = filled 14px tile, safe-area padding. */
-.ds-bottomnav > div > button {
-  min-height: 64px;
-  border-radius: 0;
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-.ds-bottomnav {
-  background: var(--surface);
-  border-top: 1.5px solid var(--input-border);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.ds-bottomnav .nav-active-pill,
-.ds-bottomnav .nav-chat-pill {
-  border-radius: 14px;
-  width: 52px;
-  height: 36px;
-}
-.ds-bottomnav button[aria-current="page"] {
-  font-weight: 900;
-}
-
-/* Inputs: the typing boxes. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.sr-only),
-select,
-textarea {
-  min-height: 52px;
-  min-width: 0;
-  max-width: 100%;
-  border: 1.5px solid var(--input-border);
-  border-radius: 16px;
-  padding-inline: 16px;
-  font-size: 16px;
-  line-height: 1.35;
-}
-textarea {
-  padding-block: 14px;
-  resize: vertical;
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--placeholder);
-  opacity: 1;
-  font-style: normal;
-}
-/* White hero/search boxes keep a dark placeholder in both themes. */
-input[class*="bg-white"]::placeholder,
-textarea[class*="bg-white"]::placeholder {
-  color: #595959;
-}
-input:not([type="checkbox"]):not([type="radio"]):focus,
-select:focus,
-textarea:focus {
-  border-color: #7cb518;
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(205, 244, 99, 0.45);
-}
-input[type="password"] {
-  letter-spacing: 0.08em;
-}
-/* Date/time fields: keep the native picker clear of the border. */
-input[type="date"] {
-  padding-inline-end: 12px;
-}
-/* Chat + reply composers: same 52px box, send/orb stay 52px. */
-#chat-input,
-#hub-compose,
-textarea[id^="reply-"],
-textarea[id^="neg-reply-"] {
-  min-height: 52px;
-  border-radius: 16px;
-}
-/* Long URLs/codes/keys must wrap inside their box, never push the
-   page sideways on a phone. */
-input, textarea, select, pre {
-  overflow-wrap: anywhere;
-}
-
-/* Locked slim retailer strip: logos stay one thin row (the strip
-   itself is the tap area, height must match the decorative loop). */
-.marquee button {
-  min-height: 36px;
-  border-radius: 10px;
-}
-/* Full-width list rows keep square edges inside their card. */
-button[class*="border-b"] {
-  border-radius: 0;
-}
-/* Segmented toggles: container matches the 14px button radius. */
-.ds-segmented {
-  border-radius: 16px;
-}
-/* Grid/form children may shrink: a long input value or label can
-   never push a two-column phone form off-screen. */
-:where(.grid) > *,
-form > * {
-  min-width: 0;
-}
-
-/* ---------- Flat 2026 (Omar, 2026-12-12) ----------
-   Headers flat, icons flat, pictures/graphics over writing.
-   No gradients, no glossy shadows, no decorative blobs: solid
-   brand colour, 1px borders, one consistent thin icon stroke.
-   Appended after the controls layer so it wins where they overlap;
-   the voice orb keeps its glow (round + alive is its meaning). */
-:root, [data-theme="dark"], [data-theme="light"] {
-  --shadow-card: 0 0 0 1px var(--border);
-  --radius: 20px;
-}
-.hero-surface { background-image: none; background-color: var(--hero-bg); }
-.app-surface { background-image: none; background-color: var(--app-bg); }
-svg.lucide { stroke-width: 1.75; }
-.lift { transition: transform 0.2s ease; }
-@media (hover: hover) { .lift:hover { transform: translateY(-2px); } }
-/* Flat icon tile: solid square, no shadow, no ring, no gloss. */
-.flat-icon {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
-  box-shadow: none;
-}
-/* Picture-led cards: image does the talking, copy stays short. */
-.flat-media { overflow: hidden; border-radius: 14px; }
-.flat-media img { transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
-@media (hover: hover) { .group:hover .flat-media img { transform: scale(1.04); } }
-@media (prefers-reduced-motion: reduce) { .flat-media img { transition: none; } }
