@@ -1,87 +1,198 @@
-# Owlget — Vercel / GitHub release package
+# Owlget — standalone Vercel package (FULL app: frontend + real backend)
 
-Repo: **github.com/Omarbenzena99/owlget** (public — so: no secrets in the repo, ever.
-Keys live only in Vercel Environment Variables; see `.env.example`.)
+Repo target: **github.com/Omarbenzena99/owlget** (public — no secrets in the
+repo, ever; keys belong in Vercel Environment Variables, see `.env.example`).
 
-This package is an export of the **exact same files** as the main Owlget app
-(no separate showcase, no redesign): `client-src/` is the React client source,
-`server-src/` the typed server actions + schema + privileged host functions,
-`drizzle/` the SQL migrations (0001–0009). The production hardening below is
-already implemented in these files and verified in the Muse app.
+This is the complete Owlget app for Vercel: the exact same frontend as the
+Muse app **plus the real backend**, ported 2026-12-09. The earlier
+frontend-only export (localStorage stub, honest "not connected" answers) is
+gone — the stub file is deleted and the client talks to the real API.
 
-## What is already hardened in this code
+## How the backend port works
 
-1. **Per-user data isolation** — every user-owned table carries `user_id`
-   (migration `0009_per_user_data_isolation.sql`). Actions accept the signed-in
-   session token (the client attaches it automatically) and scope every list,
-   insert, update and delete: the owner account sees the legacy rows
-   (`user_id = 0`) plus its own; any other account sees only its own rows.
-   Per-user settings (profile, budget, household) use `u:<id>:…` keys.
-   Verified with a two-account test: account B's wishlist item is invisible to
-   the owner account, to account C and to anonymous calls; B's data export
-   contains only B's account and rows.
-2. **Owner gate** — API-key save/remove/test, OAuth client-ID setup, roadmap
-   read/write, full-data reset and the production-config report reject any
-   signed-in non-owner account ("Owner only"). A non-owner's reset deletes
-   only their own rows + account. The Profile UI hides the Roadmap row for
-   non-owner accounts.
-3. **Price sanity** — category price bands (e.g. PlayStation 5 €280–€1,300,
-   Sony WH-1000XM5 €110–€900, espresso machines €60–€2,500) plus a median
-   outlier rule (drop < 45% or > 260% of the median offer) are applied:
-   in live search results, on read of every saved report (so the swipe deck
-   can never show a misprice), and by the `purgeImplausiblePrices` action
-   (Profile → Your data → "Clean up misprices") which rewrites stored
-   reports and clears implausible wishlist prices. Sandbox verification:
-   the €18.18 XM5, €34.81 PS5 and €2,807.71 espresso offers were purged;
-   legitimate offers (€229 XM5, €59.95 sneakers, €875 PS5) were untouched.
-4. **Server env keys** — `GEMINI_API_KEY`, `TAVILY_API_KEY`, `GROQ_API_KEY`,
-   `CARTESIA_API_KEY`, `ELEVENLABS_API_KEY` (plus `DATABASE_URL`,
-   `AUTH_SECRET`, and the OAuth client IDs) are read on the host via the
-   privileged `readEnv` function (`server-src/privileged.ts`) and win over
-   keys saved in the app. AI Connections shows "Provided by the server
-   environment" for env-sourced keys. `getProductionConfig` reports which
-   env vars are present (booleans only). Existing monthly/daily free-tier
-   quotas remain, and per-action rate limits were added (deal search 12/min,
-   chat 20/min, TTS 40/min, scan 10/min, auth 10/min, …).
-5. **Voice** — unchanged rule: AI voice only (Cartesia → ElevenLabs → Chirp →
-   Gemini). The device/browser voice is never used, not even as a fallback.
-6. **Social sign-in** — Google/Facebook/Apple buttons render **only** when
-   that provider's client ID is configured (saved by the owner or via env
-   var). No configured ID → no button.
-7. **Honest surfaces** — Premium (€4.99/mo) and the Owlget Card remain
-   waitlists (no payment taken), the legal/info pages ship as-is, and deal
-   reports keep their affiliate disclosure.
+| Muse piece | Vercel replacement |
+| --- | --- |
+| `@hatch/space-sdk` action client | `src/api.ts` — plain `fetch` POST `{ action, args }` to `/api/actions`, session token attached exactly as before |
+| Typed actions (`server/src/actions.ts`, 149 actions) | `api/_lib/actions.ts` — the **same file**, only 4 import lines changed (`./sdk.js`, `./privileged.js`, `./schema.js`, `./push.js` shims/copies in `api/_lib/`) |
+| Muse runtime `ctx` (SQLite db, inference, web search, env) | `api/_lib/runtime.ts` — Drizzle over Postgres, Gemini→Groq inference, Tavily web search, `process.env` for the privileged env reads |
+| SQLite schema + migrations 0001–0009 | `api/_lib/schema.ts` (Postgres dialect, same tables/columns) + idempotent DDL in `drizzle-pg/0001_postgres_schema.sql`, auto-applied on cold start |
+| Server-side validation | The dispatcher (`api/actions.ts`) validates every request against the action's own Zod schema before the handler runs |
+| Accounts / sessions | Unchanged code: PBKDF2 password hashes, SHA-256-hashed session tokens, 30-day expiry, **per-user isolation** (migration 0009 scoping), owner-gated key/export/reset actions |
 
-## Deploy steps (Omar)
+**Env keys are server-side only.** An env key wins over a key saved in the
+app (the in-app AI-connections page keeps working, owner-gated, with masked
+last-4 display). `getAiConnections` / `getProductionConfig` and
+`GET /api/actions` report only booleans/masked forms — never a key value.
 
-1. Push this package's contents to `Omarbenzena99/owlget` (keep the repo
-   layout: `client/src`, `server/src`, `drizzle/` — rename the `*-src`
-   folders back to `src` inside `client/` and `server/`).
-2. Vercel → Add New Project → Import `owlget` → set the Environment
-   Variables from `.env.example` (Production + Preview).
-3. Database: create a free Neon (or Supabase) project, put its connection
-   string in `DATABASE_URL`, and run the drizzle migrations in order.
-4. Set a long random `AUTH_SECRET`.
-5. Deploy → open the `*.vercel.app` URL → sign in with the owner account →
-   Profile → AI connections: keys should show as env-provided →
-   `getProductionConfig` (owner) should report all booleans true.
-6. Later: buy `owlget.com` (Vercel → Domains) and point it at the project.
+**Graceful errors:** a missing `DATABASE_URL` or provider key produces a
+plain-language error in the UI ("set X in Vercel → Settings → Environment
+Variables"), and AI features degrade exactly as in the Muse app (deterministic
+fallbacks, honest "no offers found" verdicts — never invented prices).
 
-## Remaining production blockers (honest list)
+## Deploy (the whole flow)
 
-- **Runtime port**: the Muse space runtime (SQLite + typed actions) is the
-  source of truth today. The Vercel port must map the action layer onto
-  Vercel Functions + the Postgres `DATABASE_URL`; the schemas, scoping
-  rules and env contract in this package carry over unchanged, but the
-  port itself is a separate build step — it is NOT done by copying files.
-- **Anonymous = owner** inside Muse (the artifact is private to Omar).
-  A public deployment must require a session for data actions; the scope
-  logic already supports it (pass the token, reject when absent).
-- **Group buys / shared lists** are collaborative by design: joining by
-  code crosses accounts intentionally; a joined group created by another
-  account does not yet appear in the joiner's own list view.
-- **Chat data answers** are composed by the client from the scoped list
-  actions, so they inherit isolation; the chat intent classifier itself
-  reads no user rows.
-- **Domain, trademark clearance and social handles** for "Owlget" are not
-  yet secured; Premium/Card have no billing behind them (waitlists only).
+1. **Database (one-time, free):** create a Neon project (neon.tech, free
+   tier) → copy its pooled connection string.
+2. **Vercel → Project → Settings → Environment Variables** (Production):
+   `DATABASE_URL` (from step 1), `GEMINI_API_KEY`, `TAVILY_API_KEY`,
+   `GROQ_API_KEY`, `AUTH_SECRET` (long random string), optionally
+   `CARTESIA_API_KEY` / `ELEVENLABS_API_KEY` / OAuth client IDs. Optional free integrations: `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` + `VAPID_SUBJECT` for Web Push alerts (or generate the pair in Admin → Push alerts — no env needed), `AWIN_PUBLISHER_ID` + `AWIN_FEED_API_KEY` for Awin retailer feeds, `EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET` + `EBAY_RUNAME` (+ optional `EBAY_CAMPAIGN_ID` for Partner Network tracked links) — each also saveable in Admin → Retailer APIs, and each inert/honest until Omar's own free accounts exist.
+   Omar's existing free keys from the Muse app can be reused; they must be
+   pasted into Vercel by hand — they are never in this repo.
+3. Push the **contents of this folder** to `Omarbenzena99/owlget` (this
+   folder's root is the repo root). Vercel auto-deploys: framework **Vite**,
+   build `npm run build`, output `dist` (already in `vercel.json`); the
+   `api/` functions deploy alongside.
+4. First request auto-creates all tables (idempotent DDL). Verify:
+   `GET https://owlget.vercel.app/api/actions` → `{ ok: true, actions: 149,
+   database: true, envKeys: {…} }`, then register an account, run a deal
+   search, and repeat the two-account isolation check on the live URL.
+
+Optional hardening: `OWLGET_REQUIRE_AUTH=1` makes all data actions require
+a signed-in session on this public deployment (default off = the Muse app's
+behaviour: anonymous calls use the owner scope, signed-in accounts are fully
+isolated from each other).
+
+## What works on Vercel now
+
+Everything the Muse app does: homepage + all pages, 9 languages + RTL,
+light/dark themes, real accounts (email + OAuth when client IDs are set),
+wishlist, library/product passports, money, shared lists, reminders,
+negotiations, group buys, Negotiate Hub, loyalty/gift cards/coupons,
+Premium + Card waitlists, data export, the daily swipe deck — **and** the
+live features: retailer deal search with source-verified prices, Ask Owlget
+chat, AI voice (Gemini TTS, Cartesia/ElevenLabs when keyed), receipt-photo
+scanning, price checks and price protection. All of it needs the env vars
+above; without a given key, that feature answers honestly instead of faking
+results.
+
+## Verification (all run 2026-12-09, this package)
+
+- `npm run build` — Vite production build succeeds.
+- `npm run typecheck` — client typechecks clean against the REAL action
+  types (the earlier untyped-client wart is fixed: `server/src/actions-types.ts`
+  re-exports the ported actions, `src/api.ts` infers request/response types).
+- `npm run typecheck:api` — the backend (`api/`, `tests/`) typechecks clean.
+- `npm run test:backend` — 19 tests against a real Postgres engine
+  (PGlite in-process): schema self-provisioning, register/sign-in/duplicate/
+  wrong-password, **two-account isolation** (B cannot see or delete A's rows;
+  B's reset wipes only B's data), owner gates, dispatcher validation +
+  health endpoint, and honest no-key degradation (zero invented offers,
+  speech note instead of fake audio, deterministic chat fallback).
+
+## Upload checklist — every file that must be in the GitHub repo
+
+The repo root is THIS folder's root. All 55 files below must be present;
+Vercel builds the frontend (`npm run build` → `dist/`) and deploys
+`api/actions.ts` as a Function. **Do not skip `api/_lib/`**: the
+dispatcher imports `./_lib/actions.js`, `./_lib/runtime.js` and
+`./_lib/db.js`, and those import the rest of `_lib` — without the folder
+the Vercel build fails with "Cannot find module './_lib/…'". (That is
+exactly what was missing on GitHub: `api/` contained only `actions.ts`.)
+
+**ESM extensions are load-bearing**: this package is pure ESM
+(`"type": "module"`), and Node's ESM loader — which runs the compiled
+Function — rejects extensionless relative imports with
+`ERR_MODULE_NOT_FOUND`, even though TypeScript's bundler resolution
+accepted them (that was the follow-up "module not found _lib/actions"
+failure after the folder itself was uploaded). Every relative import in
+`api/` and `tests/` therefore carries its explicit `.js` extension, and
+`tsconfig.api.json` uses NodeNext resolution so `typecheck:api`
+enforces it. Verified in this package state: `npm run typecheck` +
+`typecheck:api` clean, 19/19 backend tests pass, and the compiled
+Function loads under plain Node ESM.
+
+```
+.env.example
+.gitignore
+README.md
+api/actions.ts            ← the Function (dispatcher + health GET)
+api/_lib/actions.ts       ← REQUIRED by api/actions.ts (149 actions)
+api/_lib/runtime.ts       ← REQUIRED (createCtx)
+api/_lib/db.ts            ← REQUIRED (Postgres pool + ensureSchema)
+api/_lib/schema.ts        ← REQUIRED (Postgres schema)
+api/_lib/ddl.ts           ← REQUIRED (idempotent table DDL)
+api/_lib/sdk.ts           ← REQUIRED (defineAction/z shims)
+api/_lib/privileged.ts    ← REQUIRED (env reads)
+drizzle-pg/0001_postgres_schema.sql
+drizzle/0001_initial.sql
+drizzle/0002_modo_core_tables.sql
+drizzle/0003_add_users_and_auth_sessions.sql
+drizzle/0004_protection_negotiations_group_buys.sql
+drizzle/0005_loyalty_giftcards_coupons.sql
+drizzle/0006_price_history_plans_contracts_goals_gifts.sql
+drizzle/0007_negotiate_hub_threads_messages.sql
+drizzle/0008_delivery_returns_tracking.sql
+drizzle/0009_per_user_data_isolation.sql
+index.html
+package.json
+package-lock.json
+server/src/actions-types.ts   ← REQUIRED (client imports the real action types from here)
+server/src/actions.ts
+server/src/privileged.ts
+server/src/schema.ts
+src/App.tsx
+src/api.ts
+src/assets/app-store-badge.svg
+src/assets/companion.webp
+src/assets/espresso.webp
+src/assets/google-play-badge.png
+src/assets/headphones.webp
+src/assets/laptop.webp
+src/assets/logos/amazon.svg
+src/assets/logos/ebay.svg
+src/assets/logos/mediamarkt.svg
+src/assets/logos/otto.svg
+src/assets/logos/saturn.svg
+src/assets/logos/zalando.svg
+src/assets/sneakers.webp
+src/globals.d.ts
+src/i18n.ts
+src/lib/compat.tsx
+src/lib/fields.ts
+src/main.tsx
+src/theme.css
+tests/backend.test.ts
+tests/bun-test.d.ts
+tsconfig.api.json
+tsconfig.json
+vercel.json
+vite.config.ts
+```
+
+NOT uploaded: `node_modules/` and `dist/` (Vercel installs and builds
+both), and no `.env` file ever (keys live in Vercel Environment
+Variables only).
+
+**Delete from the GitHub repo root** (leftovers of the first
+frontend-only export — nothing in the current package references them):
+`client-src/`, `server-src/`, `client-index.html`.
+
+## Layout
+
+- `src/` — the app (App.tsx, i18n.ts, theme.css, assets/, lib/ shims)
+- `api/actions.ts` — the single dispatching Vercel Function (+ health GET)
+- `api/_lib/` — ported actions, Postgres schema, DDL, runtime ctx, SDK shims
+- `drizzle-pg/0001_postgres_schema.sql` — the Postgres DDL (reference/manual)
+- `server/src/` — the original Muse server source (reference; the port in
+  `api/_lib/actions.ts` is generated from it — see the header of that file)
+- `drizzle/` — the Muse app's SQLite migrations 0001–0009 (reference)
+- `tests/backend.test.ts` — the backend verification suite
+
+## History
+
+- 2026-12-09 (earlier): frontend-only export with localStorage stub;
+  click-feedback fix (global interaction layer in `theme.css`, boot
+  watchdog in `index.html`, real social links) — all still in place.
+- 2026-12-09: **backend port** (this state) — stub removed, real
+  Vercel Functions + Postgres backend, env-key wiring, typed client,
+  test suite. Launch readiness lives in `../owlget-launch-checklist.md`.
+- 2026-12-09 (later): **`api/_lib` fix** — the GitHub repo's `api/`
+  folder held only `actions.ts`; its seven `_lib` modules never got
+  uploaded, so the Vercel Function could not resolve `./_lib/actions`,
+  `./_lib/runtime` or `./_lib/db`. Package re-synced from the current
+  Muse app (client `src/App.tsx`, server actions → `server/src/` +
+  regenerated `api/_lib/actions.ts`, now 127 actions), fully
+  re-verified (client + API typechecks clean, 19/19 backend tests,
+  production build), `owlget-vercel.zip` rebuilt, and the complete
+  55-file upload checklist added above.
