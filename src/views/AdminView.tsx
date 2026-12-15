@@ -1,540 +1,24 @@
-// Admin route chunk — owner-only panels (AI/retailer connections,
-// push setup, OAuth setup, readiness, error/voice logs, AI router
-// test, site check, legal details, launch checklist). Split out of
+// Admin route chunk — owner-only panels (push setup, OAuth setup,
+// legal details, autopilot, data tools; checks/roadmap collapsed).
+// API connections live in Profile > API (simple Connect list). Split out of
 // App.tsx and loaded with React.lazy only when the admin tab opens,
 // so customers never download it in the entry bundle. Code moved
 // verbatim; shared primitives live in ../lib/shared.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
-  ArrowLeft, ArrowRight, Bell, Check, CheckCircle2, CircleAlert,
-  ClipboardCheck, Download, Mail, Mic, Play, Plug, RefreshCw,
-  ShieldCheck, Sparkles, Trash2, X,
+ArrowLeft, Bell, Check, CircleAlert,
+ClipboardCheck, Download, Mail, Mic, Play, Plug, RefreshCw,
+ShieldCheck, Sparkles, Trash2, X
 } from "lucide-react";
-import { api, type ApiResponse } from "../api";
-import { getLang, localeOf, t, useLang } from "../i18n";
+import { api } from "../api";
+import { localeOf, t, useLang } from "../i18n";
 import {
-  ERROR_LOG_KEY, FIELDS, Field, HERO_PASTELS, OwlMark, btnGhost, btnPrimary, fmt,
-  Toggle, inputCls, optionalStorageAllowed, readClientErrors,
-  useAdminData, type ClientError,
+ERROR_LOG_KEY, FIELDS, Field, HERO_PASTELS, OwlMark, btnGhost, btnPrimary, fmt,
+Toggle, inputCls, optionalStorageAllowed, readClientErrors,
+useAdminData, type ClientError,
 } from "../lib/shared";
 import type { OAuthProvider, Profile, Tab } from "../App";
-
-// ------------------------------------------------------------ AI connections
-type AiProviderId = "gemini" | "google_tts" | "groq" | "tavily" | "cartesia" | "elevenlabs" | "cloudflare" | "openrouter";
-type AiProviderStatus = ApiResponse<typeof api, "getAiConnections">["providers"][number];
-
-const AI_PROVIDER_META: {
-  id: AiProviderId;
-  // Dictionary prefix under ai.* holding this provider's name, powers,
-  // free-tier note, setup steps and key-link label (translated).
-  keyPrefix: "gemini" | "groq" | "tavily" | "cartesia" | "eleven" | "cloudflare" | "openrouter";
-  keyUrl: string;
-  optional?: boolean;
-  recommended?: boolean;
-}[] = [
-  { id: "cartesia", keyPrefix: "cartesia", keyUrl: "https://play.cartesia.ai/", recommended: true },
-  { id: "elevenlabs", keyPrefix: "eleven", keyUrl: "https://elevenlabs.io/app/settings/api-keys" },
-  { id: "gemini", keyPrefix: "gemini", keyUrl: "https://aistudio.google.com/apikey" },
-  { id: "groq", keyPrefix: "groq", keyUrl: "https://console.groq.com/keys" },
-  { id: "tavily", keyPrefix: "tavily", keyUrl: "https://app.tavily.com" },
-  { id: "cloudflare", keyPrefix: "cloudflare", keyUrl: "https://dash.cloudflare.com", optional: true },
-  { id: "openrouter", keyPrefix: "openrouter", keyUrl: "https://openrouter.ai/keys", optional: true },
-];
-
-function AiProviderCard({ meta, status }: { meta: (typeof AI_PROVIDER_META)[number]; status: AiProviderStatus | undefined }) {
-  useLang();
-  const queryClient = useQueryClient();
-  const [draft, setDraft] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const connected = status?.connected === true;
-  const name = t(`ai.${meta.keyPrefix}.name`);
-  const steps = t(`ai.${meta.keyPrefix}.steps`).split("\n");
-
-  const save = useMutation({
-    mutationFn: async () => api.saveAiKey({ provider: meta.id, apiKey: draft.trim() }),
-    onSuccess: () => { setDraft(""); setMsg(t("ai.keySaved")); queryClient.invalidateQueries({ queryKey: ["ai-connections"] }); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("ai.errSaveKey")),
-  });
-  const test = useMutation({
-    mutationFn: async () => api.testAiConnection({ provider: meta.id }),
-    onSuccess: (res) => { setMsg(res.message); queryClient.invalidateQueries({ queryKey: ["ai-connections"] }); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("ai.errTest")),
-  });
-  const remove = useMutation({
-    mutationFn: async () => api.removeAiKey({ provider: meta.id }),
-    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); queryClient.invalidateQueries({ queryKey: ["ai-connections"] }); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("ai.errRemove")),
-  });
-
-  const statusLabel = !connected
-    ? t("ai.statusNot")
-    : status?.lastTestOk === true
-      ? t("ai.statusOk")
-      : status?.lastTestOk === false
-        ? t("ai.statusFail")
-        : t("ai.statusUntested");
-  const statusCls = !connected
-    ? "bg-[var(--surface-2)] text-[var(--dim)]"
-    : status?.lastTestOk === false
-      ? "bg-[#ffe3e0] text-[#c22540]"
-      : "bg-[#cdf463] text-black";
-
-  return (
-    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{name}</h4>
-        {meta.recommended && <span className="rounded-full bg-[#cdf463] px-3 py-1 text-xs font-bold text-black">{t("ai.recommended")}</span>}
-        {meta.optional && <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-[var(--dim)]">{t("ai.optionalBadge")}</span>}
-        <span className={`rounded-full px-3 py-1 text-xs font-bold ${statusCls}`}>{statusLabel}</span>
-      </div>
-      {meta.optional && (
-        <p className="mt-2 rounded-2xl bg-[var(--surface)] px-3 py-2 text-sm font-bold text-[var(--text)]">{t("ai.optionalBanner")}</p>
-      )}
-      <p className="mt-1.5 text-sm text-[var(--text)]">{t(`ai.${meta.keyPrefix}.powers`)}</p>
-      <p className="mt-1 text-sm text-[var(--dim)]">{t("ai.freePrefix")} {t(`ai.${meta.keyPrefix}.free`)}</p>
-      {connected && status?.masked && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{status.source === "env" ? t("ai.envKey", { masked: status.masked }) : t("ai.savedKey", { masked: status.masked })}</p>
-      )}
-      {status?.lastTestMessage && status.lastTestOk === false && (
-        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
-      )}
-      <ol className="mt-3 grid gap-1.5">
-        {steps.map((s, i) => (
-          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
-            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
-            <span>{s}</span>
-          </li>
-        ))}
-      </ol>
-      <a href={meta.keyUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
-        {t(`ai.${meta.keyPrefix}.link`)} <ArrowRight className="h-4 w-4" aria-hidden />
-      </a>
-      <form
-        className="mt-2 flex flex-wrap items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (draft.trim().length < 8) { setMsg(t("ai.keyShort")); return; }
-          save.mutate();
-        }}
-      >
-        <label htmlFor={`ai-key-${meta.id}`} className="sr-only">{t("ai.keyAria", { name })}</label>
-        <input
-          id={`ai-key-${meta.id}`}
-          {...FIELDS.saveAiKey.apiKey}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="off"
-          className="min-h-[52px] min-w-0 flex-1 rounded-2xl border-[1.5px] border-solid border-[var(--input-border)] bg-[var(--input-bg)] px-4 text-base text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
-          placeholder={connected ? t("ai.keyPhNew") : t("ai.keyPh")}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <button type="submit" className="inline-flex min-h-11 items-center rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] disabled:opacity-50" disabled={save.isPending || !draft.trim()}>
-          {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
-        </button>
-        <button type="button" className={btnGhost} disabled={!connected || test.isPending} onClick={() => test.mutate()}>
-          {test.isPending ? t("ai.testing") : t("ai.testBtn")}
-        </button>
-        {connected && !confirmRemove && (
-          <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
-        )}
-        {connected && confirmRemove && (
-          <>
-            <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
-            </button>
-            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
-          </>
-        )}
-      </form>
-      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
-    </article>
-  );
-}
-
-function AiConnections() {
-  useLang();
-  const conn = useQuery({ queryKey: ["ai-connections"], queryFn: () => api.getAiConnections({}) });
-  // Usage rows carry their own period label: Gemini voice is tracked
-  // DAILY (its free limit is tight) as well as monthly.
-  const usageRows: { label: string; used: number; limit: number; suffix: string; warn: string }[] = conn.data
-    ? [
-        { label: t("ai.u.chat"), used: conn.data.usage.chatRequests, limit: conn.data.limits.chatRequests, suffix: t("ai.u.suffixMonth", { n: String(conn.data.usage.dayChatRequests) }), warn: t("ai.u.warnGeneric") },
-        { label: t("ai.u.search"), used: conn.data.usage.searches, limit: conn.data.limits.searches, suffix: t("ai.u.suffixMonth", { n: String(conn.data.usage.daySearches) }), warn: t("ai.u.warnGeneric") },
-        { label: t("ai.u.voiceDay"), used: conn.data.usage.dayVoiceGenerations, limit: conn.data.limits.voiceGenerationsDaily, suffix: t("ai.u.voiceDaySuffix"), warn: t("ai.u.warnVoiceDay") },
-        { label: t("ai.u.voiceMonth"), used: conn.data.usage.voiceGenerations, limit: conn.data.limits.voiceGenerations, suffix: t("ai.u.voiceMonthSuffix"), warn: t("ai.u.warnVoiceMonth") },
-        { label: t("ai.u.cartesia"), used: conn.data.usage.cartesiaChars ?? 0, limit: conn.data.limits.cartesiaChars ?? 20000, suffix: t("ai.u.cartesiaSuffix"), warn: t("ai.u.warnGeneric") },
-        { label: t("ai.u.eleven"), used: conn.data.usage.elevenChars ?? 0, limit: conn.data.limits.elevenChars ?? 10000, suffix: t("ai.u.elevenSuffix"), warn: t("ai.u.warnGeneric") },
-        { label: t("ai.u.groq"), used: conn.data.usage.transcriptionMinutes, limit: conn.data.limits.transcriptionMinutes, suffix: t("ai.u.groqSuffix"), warn: t("ai.u.warnGeneric") },
-      ]
-    : [];
-  const numLoc = localeOf(getLang());
-  return (
-    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("ai.title")}>
-      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Sparkles className="h-5 w-5" aria-hidden /> {t("ai.title")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">
-        {t("ai.intro")}
-      </p>
-      {conn.isPending && <p className="mt-3 text-sm text-[var(--dim)]">{t("ai.loading")}</p>}
-      {conn.isError && <p className="mt-3 text-sm text-[var(--danger)]">{t("ai.loadErr")}</p>}
-      {conn.data && (
-        <>
-          <div className="mt-4 grid gap-2" aria-label={t("ai.usageAria")}>
-            {usageRows.map((r) => {
-              const pct = r.limit > 0 ? Math.min(100, Math.round((r.used / r.limit) * 100)) : 0;
-              return (
-                <div key={r.label} className="rounded-2xl bg-[var(--surface-2)] px-4 py-3">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-sm font-bold text-[var(--text)]">{r.label}</span>
-                    <span className="text-xs text-[var(--dim)]">{t("ai.u.usageOf", { used: r.used.toLocaleString(numLoc), limit: r.limit.toLocaleString(numLoc), suffix: r.suffix })}</span>
-                  </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={r.label}>
-                    <div className={`h-full rounded-full ${pct >= 80 ? "bg-[#ff9d87]" : "bg-[#7cb518]"}`} style={{ width: `${Math.max(2, pct)}%` }} />
-                  </div>
-                  {pct >= 80 && <p className="mt-1.5 text-xs font-bold text-[var(--danger)]">{r.warn}</p>}
-                </div>
-              );
-            })}
-          </div>
-          <div className="mt-4 grid gap-3">
-            {AI_PROVIDER_META.map((meta) => (
-              <AiProviderCard key={meta.id} meta={meta} status={conn.data.providers.find((p) => p.id === meta.id)} />
-            ))}
-          </div>
-          <div className="mt-4 grid gap-2 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm text-[var(--dim)]">
-            <p><ShieldCheck className="mr-1 inline h-4 w-4" aria-hidden /> <strong className="text-[var(--text)]">{t("ai.storageLead")}</strong> {t("ai.storageBody")}</p>
-            <p><strong className="text-[var(--text)]">{t("ai.privacyLead")}</strong> {t("ai.privacyBody")}</p>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-// --------------------------------------------------------- Retailer APIs
-// Official retailer price feeds. eBay's Browse API runs on the owner's
-// own free eBay developer app — the SAME credentials as the seller
-// connection in Sell → Connected accounts — and Amazon's Product
-// Advertising API on the owner's Associates (PartnerNet) credentials.
-// When one is connected, every deal search queries it directly and its
-// offers are badged "Live via … API". OTTO and MediaMarkt/Saturn
-// publish no public price API (partner access only), so their rows say
-// so and their prices keep coming from live web search. Secrets are
-// stored server-side only; this page ever shows is a mask.
-type RetailerApiStatus = ApiResponse<typeof api, "getRetailerApiConnections">;
-
-const AMAZON_MARKETPLACE_OPTIONS = ["www.amazon.de", "www.amazon.co.uk", "www.amazon.com", "www.amazon.fr", "www.amazon.es", "www.amazon.it", "www.amazon.nl", "www.amazon.pl"] as const;
-
-function RapiChip({ configured, lastTestOk }: { configured: boolean; lastTestOk: boolean | null }) {
-  useLang();
-  if (!configured) return <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-[var(--dim)]">{t("rapi.statusNot")}</span>;
-  if (lastTestOk === true) return <span className="rounded-full bg-[#cdf463] px-3 py-1 text-xs font-bold text-black">{t("rapi.statusLive")}</span>;
-  if (lastTestOk === false) return <span className="rounded-full bg-[#ffe3e0] px-3 py-1 text-xs font-bold text-[#c22540]">{t("rapi.statusFail")}</span>;
-  return <span className="rounded-full bg-[#fdeeda] px-3 py-1 text-xs font-bold text-black">{t("rapi.statusReady")}</span>;
-}
-
-function EbayApiCard({ status, go }: { status: RetailerApiStatus["ebay"] | undefined; go: (tab: Tab) => void }) {
-  useLang();
-  const queryClient = useQueryClient();
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setClientSecret] = useState("");
-  const [ruName, setRuName] = useState("");
-  const [campaignId, setCampaignId] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const configured = status?.configured === true;
-  const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
-    queryClient.invalidateQueries({ queryKey: ["connected-accounts"] });
-  };
-  const save = useMutation({
-    mutationFn: async () => api.saveEbayCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim(), ruName: ruName.trim(), campaignId: campaignId.trim() || undefined }),
-    onSuccess: () => { setClientId(""); setClientSecret(""); setRuName(""); setCampaignId(""); setMsg(t("ai.keySaved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const test = useMutation({
-    mutationFn: async () => api.testRetailerApi({ retailer: "ebay" }),
-    onSuccess: (r) => { setMsg(r.message); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const remove = useMutation({
-    mutationFn: async () => api.removeEbayCredentials({}),
-    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const steps = t("rapi.ebay.steps").split("\n");
-  return (
-    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.ebay.name")}</h4>
-        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
-      </div>
-      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.ebay.powers")}</p>
-      {configured && status?.clientIdMasked && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.ebay.savedLine", { masked: status.clientIdMasked })}{status.campaignSet ? ` · ${t("rapi.ebay.campaignOn")}` : ""}</p>
-      )}
-      {status?.lastTestMessage && status.lastTestOk === false && (
-        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
-      )}
-      <ol className="mt-3 grid gap-1.5">
-        {steps.map((s, i) => (
-          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
-            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
-            <span>{s}</span>
-          </li>
-        ))}
-      </ol>
-      <a href="https://developer.ebay.com/my/keys" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
-        {t("rapi.ebay.link")} <ArrowRight className="h-4 w-4" aria-hidden />
-      </a>
-      <form
-        className="mt-2 grid gap-2 sm:grid-cols-3"
-        onSubmit={(e) => { e.preventDefault(); if (clientId.trim() && clientSecret.trim() && ruName.trim()) save.mutate(); }}
-      >
-        <Field label={t("conn.clientId")}><input aria-label={t("conn.clientId")} {...FIELDS.saveEbayCredentials.clientId} className={inputCls} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("conn.clientSecret")}><input aria-label={t("conn.clientSecret")} {...FIELDS.saveEbayCredentials.clientSecret} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("conn.ruName")}><input aria-label={t("conn.ruName")} {...FIELDS.saveEbayCredentials.ruName} className={inputCls} value={ruName} onChange={(e) => setRuName(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("rapi.ebay.campaign")}><input aria-label={t("rapi.ebay.campaign")} {...FIELDS.saveEbayCredentials.campaignId} className={inputCls} value={campaignId} onChange={(e) => setCampaignId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
-        <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
-          <button type="submit" className={btnPrimary} disabled={save.isPending || !clientId.trim() || !clientSecret.trim() || !ruName.trim()}>
-            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
-          </button>
-          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
-          </button>
-          {configured && !confirmRemove && (
-            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
-          )}
-          {configured && confirmRemove && (
-            <>
-              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
-              </button>
-              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
-            </>
-          )}
-        </div>
-      </form>
-      {configured && (
-        status?.oauthConnected ? (
-          <p className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><CheckCircle2 className="h-4 w-4 text-[#7cb518]" aria-hidden /> {t("rapi.ebay.oauthOk")}</p>
-        ) : (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <p className="min-w-0 flex-1 text-sm text-[var(--dim)]">{t("rapi.ebay.oauthHint")}</p>
-            <button type="button" className={btnGhost} onClick={() => go("sell")}>{t("rapi.ebay.openSell")}</button>
-          </div>
-        )
-      )}
-      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
-    </article>
-  );
-}
-
-function AmazonApiCard({ status }: { status: RetailerApiStatus["amazon"] | undefined }) {
-  useLang();
-  const queryClient = useQueryClient();
-  const [accessKey, setAccessKey] = useState("");
-  const [secretKey, setSecretKey] = useState("");
-  const [partnerTag, setPartnerTag] = useState("");
-  const [marketplace, setMarketplace] = useState<(typeof AMAZON_MARKETPLACE_OPTIONS)[number]>("www.amazon.de");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const configured = status?.configured === true;
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
-  const save = useMutation({
-    mutationFn: async () => api.saveAmazonPaapiCredentials({ accessKey: accessKey.trim(), secretKey: secretKey.trim(), partnerTag: partnerTag.trim(), marketplace }),
-    onSuccess: () => { setAccessKey(""); setSecretKey(""); setPartnerTag(""); setMsg(t("ai.keySaved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const test = useMutation({
-    mutationFn: async () => api.testRetailerApi({ retailer: "amazon" }),
-    onSuccess: (r) => { setMsg(r.message); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const remove = useMutation({
-    mutationFn: async () => api.removeAmazonPaapiCredentials({}),
-    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const steps = t("rapi.amazon.steps").split("\n");
-  return (
-    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.amazon.name")}</h4>
-        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
-      </div>
-      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.amazon.powers")}</p>
-      {configured && status?.accessKeyMasked && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.amazon.savedLine", { masked: status.accessKeyMasked, tag: status.partnerTag ?? "—", marketplace: status.marketplace ?? "—" })}</p>
-      )}
-      {status?.lastTestMessage && status.lastTestOk === false && (
-        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
-      )}
-      <ol className="mt-3 grid gap-1.5">
-        {steps.map((s, i) => (
-          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
-            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
-            <span>{s}</span>
-          </li>
-        ))}
-      </ol>
-      <a href="https://partnernet.amazon.de/gp/flex/advertising/api/sign-in.html" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
-        {t("rapi.amazon.link")} <ArrowRight className="h-4 w-4" aria-hidden />
-      </a>
-      <form
-        className="mt-2 grid gap-2 sm:grid-cols-2"
-        onSubmit={(e) => { e.preventDefault(); if (accessKey.trim() && secretKey.trim() && partnerTag.trim()) save.mutate(); }}
-      >
-        <Field label={t("rapi.amazon.accessKey")}><input aria-label={t("rapi.amazon.accessKey")} {...FIELDS.saveAmazonPaapiCredentials.accessKey} className={inputCls} value={accessKey} onChange={(e) => setAccessKey(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("rapi.amazon.secretKey")}><input aria-label={t("rapi.amazon.secretKey")} {...FIELDS.saveAmazonPaapiCredentials.secretKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={secretKey} onChange={(e) => setSecretKey(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("rapi.amazon.partnerTag")}><input aria-label={t("rapi.amazon.partnerTag")} {...FIELDS.saveAmazonPaapiCredentials.partnerTag} className={inputCls} value={partnerTag} onChange={(e) => setPartnerTag(e.target.value)} autoComplete="off" /></Field>
-        <Field label={t("rapi.amazon.marketplace")}>
-          <select aria-label={t("rapi.amazon.marketplace")} className={inputCls} value={marketplace} onChange={(e) => setMarketplace(e.target.value as (typeof AMAZON_MARKETPLACE_OPTIONS)[number])}>
-            {AMAZON_MARKETPLACE_OPTIONS.map((m) => (<option key={m} value={m}>{m}</option>))}
-          </select>
-        </Field>
-        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          <button type="submit" className={btnPrimary} disabled={save.isPending || !accessKey.trim() || !secretKey.trim() || !partnerTag.trim()}>
-            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
-          </button>
-          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
-          </button>
-          {configured && !confirmRemove && (
-            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
-          )}
-          {configured && confirmRemove && (
-            <>
-              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
-              </button>
-              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
-            </>
-          )}
-        </div>
-      </form>
-      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
-    </article>
-  );
-}
-
-function AwinApiCard({ status }: { status: RetailerApiStatus["awin"] | undefined }) {
-  useLang();
-  const queryClient = useQueryClient();
-  const [publisherId, setPublisherId] = useState("");
-  const [feedApiKey, setFeedApiKey] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const configured = status?.configured === true;
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["retailer-apis"] });
-  const save = useMutation({
-    mutationFn: async () => api.saveAwinCredentials({ publisherId: publisherId.trim(), feedApiKey: feedApiKey.trim() }),
-    onSuccess: () => { setPublisherId(""); setFeedApiKey(""); setMsg(t("ai.keySaved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const test = useMutation({
-    mutationFn: async () => api.testRetailerApi({ retailer: "awin" }),
-    onSuccess: (r) => { setMsg(r.message); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const remove = useMutation({
-    mutationFn: async () => api.removeAwinCredentials({}),
-    onSuccess: () => { setConfirmRemove(false); setMsg(t("ai.keyRemoved")); refresh(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
-  });
-  const steps = t("rapi.awin.steps").split("\n");
-  return (
-    <article className="rounded-[24px] bg-[var(--surface-2)] p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-display flex-1 text-base font-extrabold text-[var(--text)]">{t("rapi.awin.name")}</h4>
-        <RapiChip configured={configured} lastTestOk={status?.lastTestOk ?? null} />
-      </div>
-      <p className="mt-1.5 text-sm text-[var(--text)]">{t("rapi.awin.powers")}</p>
-      {configured && status?.publisherId && (
-        <p className="mt-2 text-sm text-[var(--dim)]">{t("rapi.awin.savedLine", { id: status.publisherId })}</p>
-      )}
-      {configured && status && status.advertisers.length > 0 && (
-        <p className="mt-1 text-sm text-[var(--dim)]">{t("rapi.awin.advertisers", { names: status.advertisers.join(", ") })}</p>
-      )}
-      {status?.lastTestMessage && status.lastTestOk === false && (
-        <p className="mt-1 text-sm text-[var(--danger)]">{status.lastTestMessage}</p>
-      )}
-      <ol className="mt-3 grid gap-1.5">
-        {steps.map((s, i) => (
-          <li key={s} className="flex gap-2 text-sm text-[var(--text)]">
-            <span aria-hidden className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface)] text-[11px] font-black">{i + 1}</span>
-            <span>{s}</span>
-          </li>
-        ))}
-      </ol>
-      <a href="https://help.awin.com/developers/docs/downloading-a-list-of-your-product-feeds" target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-[var(--text)] underline decoration-[#cdf463] decoration-2 underline-offset-4">
-        {t("rapi.awin.link")} <ArrowRight className="h-4 w-4" aria-hidden />
-      </a>
-      <form
-        className="mt-2 grid gap-2 sm:grid-cols-2"
-        onSubmit={(e) => { e.preventDefault(); if (publisherId.trim() && feedApiKey.trim()) save.mutate(); }}
-      >
-        <Field label={t("rapi.awin.publisherId")}><input aria-label={t("rapi.awin.publisherId")} {...FIELDS.saveAwinCredentials.publisherId} className={inputCls} value={publisherId} onChange={(e) => setPublisherId(e.target.value)} autoComplete="off" inputMode="numeric" /></Field>
-        <Field label={t("rapi.awin.feedKey")}><input aria-label={t("rapi.awin.feedKey")} {...FIELDS.saveAwinCredentials.feedApiKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={feedApiKey} onChange={(e) => setFeedApiKey(e.target.value)} autoComplete="off" /></Field>
-        <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          <button type="submit" className={btnPrimary} disabled={save.isPending || !publisherId.trim() || !feedApiKey.trim()}>
-            {save.isPending ? t("ai.savingKey") : t("ai.saveKey")}
-          </button>
-          <button type="button" className={btnGhost} disabled={!configured || test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? t("ai.testing") : t("ai.testBtn")}
-          </button>
-          {configured && !confirmRemove && (
-            <button type="button" className={btnGhost} onClick={() => setConfirmRemove(true)}>{t("ai.removeKey")}</button>
-          )}
-          {configured && confirmRemove && (
-            <>
-              <button type="button" className="inline-flex min-h-11 items-center rounded-full bg-[var(--danger)] px-4 text-sm font-bold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                {remove.isPending ? t("ai.removing") : t("ai.yesRemove")}
-              </button>
-              <button type="button" className={btnGhost} onClick={() => setConfirmRemove(false)}>{t("ai.keepKey")}</button>
-            </>
-          )}
-        </div>
-      </form>
-      {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
-    </article>
-  );
-}
-
-function RetailerApiConnections({ go }: { go: (tab: Tab) => void }) {
-  useLang();
-  const q = useQuery({ queryKey: ["retailer-apis"], queryFn: () => api.getRetailerApiConnections({}) });
-  return (
-    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("rapi.title")}>
-      <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Plug className="h-5 w-5" aria-hidden /> {t("rapi.title")}</h3>
-      <p className="mt-1 text-sm text-[var(--dim)]">{t("rapi.intro")}</p>
-      {q.isPending && <p className="mt-3 text-sm text-[var(--dim)]">{t("ai.loading")}</p>}
-      {q.isError && <p className="mt-3 text-sm text-[var(--danger)]">{t("ai.loadErr")}</p>}
-      {q.data && (
-        <div className="mt-4 grid gap-3">
-          <EbayApiCard status={q.data.ebay} go={go} />
-          <AmazonApiCard status={q.data.amazon} />
-          <AwinApiCard status={q.data.awin} />
-          {["OTTO", t("rapi.mms")].map((name) => (
-            <div key={name} className="flex flex-wrap items-center gap-2 rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
-              <span className="font-display text-sm font-extrabold text-[var(--text)]">{name}</span>
-              <span className="min-w-0 flex-1 text-xs text-[var(--dim)]">{t("rapi.gatedBody")}</span>
-              <span className="rounded-full bg-[var(--surface)] px-3 py-1 text-xs font-bold text-[var(--dim)]">{t("conn.state.partner")}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// Language picker — a button + listbox (not a native <select>) so it is
-// fully operable by touch, keyboard and automated checks alike. Shows
-// each language's own name; the choice persists through the same
-// handlers the native selects used (header/menu: changeLanguage;
 
 // Owner setup for free Web Push: one tap generates the VAPID key pair
 // server-side (or paste your own / use deployment env vars), then
@@ -617,7 +101,7 @@ function PushAdminCard() {
           <summary className="min-h-11 cursor-pointer text-sm font-bold text-[var(--text)]">{t("pushAdmin.ownKeys")}</summary>
           <form className="mt-2 grid gap-2" onSubmit={(e) => { e.preventDefault(); if (publicKey.trim() && privateKey.trim()) saveOwn.mutate(); }}>
             <Field label={t("pushAdmin.publicKey")}><input aria-label={t("pushAdmin.publicKey")} {...FIELDS.saveVapidKeys.publicKey} className={inputCls} value={publicKey} onChange={(e) => setPublicKey(e.target.value)} autoComplete="off" /></Field>
-            <Field label={t("pushAdmin.privateKey")}><input aria-label={t("pushAdmin.privateKey")} {...FIELDS.saveVapidKeys.privateKey} type="password" spellCheck={false} autoCapitalize="off" className={inputCls} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} autoComplete="off" /></Field>
+            <Field label={t("pushAdmin.privateKey")}><input aria-label={t("pushAdmin.privateKey")} {...FIELDS.saveVapidKeys.privateKey} type="password" className={inputCls} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} autoComplete="off" /></Field>
             <div><button type="submit" className={btnGhost} disabled={saveOwn.isPending || !publicKey.trim() || !privateKey.trim()}>{t("ai.saveKey")}</button></div>
           </form>
         </details>
@@ -1198,11 +682,10 @@ export default function AdminView({ go, profile, onProfile }: { go: (t: Tab) => 
       <button type="button" onClick={() => go("profile")} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)] shadow-[var(--shadow-card)]" aria-label={t("conn.back")}>
         <ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /> {t("conn.back")}
       </button>
-      <div className="hero-surface relative overflow-hidden rounded-[28px] p-6 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
-        <div aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#cdf463]/15" />
-        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+      <div className="flat-top sec-top rounded-[24px] p-4 text-[var(--hero-text)] sm:p-5" style={{ "--sec-accent": "var(--sec-deals)" } as CSSProperties}>
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#37232d" /></span>
         <div className="relative flex items-center gap-3.5">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#cdf463] text-black shadow-lg"><Plug className="h-6 w-6" aria-hidden /></span>
+          <span className="icon-disc h-11 w-11 bg-white/75 text-black ring-1 ring-black/10"><Plug className="h-5 w-5" aria-hidden /></span>
           <h2 className="font-display text-3xl font-black tracking-tight">{t("admin.title")}</h2>
         </div>
         {d && (
@@ -1210,21 +693,13 @@ export default function AdminView({ go, profile, onProfile }: { go: (t: Tab) => 
             <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statSaved")}: {fmt(d.totalSavedCents)}</span>
             <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statDeals")}: {d.dealCount}</span>
             <span className="rounded-full bg-[var(--header-chip)] px-3 py-1.5 ring-1 ring-[var(--border)]">{t("prof.statOwned")}: {d.ownedCount}</span>
-            {wlQ.data && wlQ.data.count > 0 && <span className="rounded-full bg-[#cdf463] px-3 py-1.5 text-black">{t("premium.count", { n: String(wlQ.data.count) })}</span>}
+            {wlQ.data && wlQ.data.count > 0 && <span className="rounded-full bg-[#171321] px-3 py-1.5 text-white">{t("premium.count", { n: String(wlQ.data.count) })}</span>}
           </div>
         )}
       </div>
 
-      <AiConnections />
-      <RetailerApiConnections go={go} />
       <PushAdminCard />
       <OAuthSetupSection />
-      <ProductionReadiness />
-      <LaunchChecklist />
-      <SiteCheckReport />
-      <ErrorLogPanel />
-      <VoiceLogPanel />
-      <AiRouterTestPanel />
       <LegalDetailsForm />
 
       <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
@@ -1246,7 +721,18 @@ export default function AdminView({ go, profile, onProfile }: { go: (t: Tab) => 
         <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{t("auto.limits")}</p>
       </section>
 
-      <RoadmapView />
+      <details className="grid gap-4 rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
+        <summary className="flex min-h-11 cursor-pointer items-center font-display text-lg font-extrabold text-[var(--text)]">Checks &amp; roadmap</summary>
+        <div className="mt-3 grid gap-4">
+          <ProductionReadiness />
+          <LaunchChecklist />
+          <SiteCheckReport />
+          <ErrorLogPanel />
+          <VoiceLogPanel />
+          <AiRouterTestPanel />
+          <RoadmapView />
+        </div>
+      </details>
 
       <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
         <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><Download className="h-5 w-5" aria-hidden /> {t("data.title")}</h3>
@@ -1285,14 +771,14 @@ function RoadmapView() {
   };
   return (
     <div className="grid gap-4">
-      <section className="hero-surface relative overflow-hidden rounded-[28px] p-5 text-[var(--hero-text)] shadow-[var(--shadow-card)]">
-        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#cdf463" /></span>
+      <section className="flat-top sec-top rounded-[24px] p-4 text-[var(--hero-text)] sm:p-5" style={{ "--sec-accent": "var(--sec-deals)" } as CSSProperties}>
+        <span aria-hidden className="pointer-events-none absolute -bottom-7 right-3 opacity-[0.13]"><OwlMark size={104} beak="#37232d" /></span>
         <div className="relative">
         <h3 className="font-display text-xl font-extrabold">{t("road.title")}</h3>
         <p className="mt-1 text-sm leading-relaxed text-[var(--hero-sub)]">{t("road.intro")}</p>
-        <p className="mt-3 font-display text-lg font-black text-[var(--accent)]">{t("road.math")}</p>
+        <p className="mt-3 font-display text-lg font-black">{t("road.math")}</p>
         <p className="mt-1 text-sm text-[var(--hero-sub)]">{t("road.progress", { done: String(checked.size), total: String(total) })}</p>
-        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--header-chip)]" role="progressbar" aria-valuenow={checked.size} aria-valuemin={0} aria-valuemax={total}><div className="h-full rounded-full bg-[#cdf463]" style={{ width: `${total ? (checked.size / total) * 100 : 0}%` }} /></div>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--header-chip)]" role="progressbar" aria-valuenow={checked.size} aria-valuemin={0} aria-valuemax={total}><div className="h-full rounded-full bg-[var(--hero-text)]" style={{ width: `${total ? (checked.size / total) * 100 : 0}%` }} /></div>
         </div>
       </section>
       {!adminData && <p className="rounded-[22px] bg-[var(--surface)] p-4 text-sm font-bold text-[var(--dim)] shadow-[var(--shadow-card)]" role="status">{t("common.loading")}</p>}
