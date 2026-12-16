@@ -6475,55 +6475,38 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           espresso machine, sports car, sneaker) floating around it
           and a coral % tag. No pink anywhere. */}
       <section aria-label={t("home.heroAria")} className="hero-taste relative overflow-hidden">
-        <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:px-6 sm:pt-12 lg:min-h-[calc(100svh-9rem)] lg:grid-cols-2 lg:gap-12 lg:px-10 lg:pb-16 lg:pt-14">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-10 pt-8 sm:px-6 sm:pt-10 lg:grid-cols-2 lg:gap-12 lg:px-10 lg:pb-14 lg:pt-12">
           <div className="min-w-0">
-            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[12px] font-bold text-[#171321] shadow ring-1 ring-black/5 sm:px-3.5 sm:py-1.5 sm:text-[13px]">
-              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[#ff7a59] ring-2 ring-[#cdf463]" />
+            <span className="hero-eyebrow hero-in inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide">
+              <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#ff7a59]" />
               {t("hero.badge")}
             </span>
-            <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-[-0.035em] text-[var(--hero-text)] sm:text-[58px] lg:text-[68px]">
+            <h1 className="font-display mt-8 text-[40px] font-black leading-[1.02] tracking-[-0.04em] text-[var(--hero-text)] sm:text-[56px] lg:text-[64px]">
               {t("hero.title").split("\n").map((line, i, lines) => (<span key={i} className={`hero-in block${i === lines.length - 1 ? " hero-accent" : ""}`} style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
             </h1>
-            <p className="hero-in mt-5 max-w-md text-base font-medium leading-[1.6] text-[var(--hero-sub)] sm:text-[17px]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
+            <p className="hero-in mt-4 max-w-[60ch] text-base font-medium leading-6 text-[var(--hero-sub)]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
               {t("hero.sub")}
             </p>
-            <div className="hero-in mt-6 flex items-stretch gap-2.5 sm:mt-7 sm:flex-wrap sm:items-center sm:gap-3" style={{ "--hero-delay": "330ms" } as CSSProperties}>
-              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#cdf463] px-3 text-[14px] font-extrabold text-[#171321] shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10 transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2 sm:px-7 sm:text-[15px]">
-                <MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> {t("hero.start")} <ArrowRight className="hidden h-5 w-5 rtl:rotate-180 sm:block" aria-hidden />
+            <div className="hero-in mt-8 flex flex-wrap items-center gap-3" style={{ "--hero-delay": "330ms" } as CSSProperties}>
+              <button type="button" onClick={() => ask("")} className="inline-flex min-h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#cdf463] px-6 text-[15px] font-extrabold text-[#171321] shadow-[0_8px_20px_rgba(205,244,99,0.22)]">
+                {t("hero.start")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
               </button>
-              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[14px] font-extrabold text-[var(--hero-text)] shadow-[inset_0_0_0_1.5px_currentColor] transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2.5 sm:px-6 sm:text-[15px]" aria-label={t("tour.open")}>
+              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 text-[15px] font-bold text-[var(--hero-text)]" aria-label={t("tour.open")}>
                 <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
               </button>
             </div>
-            <ul className="hero-in mt-6 grid grid-cols-3 items-start gap-2 text-[11.5px] font-bold leading-tight text-[var(--hero-sub)] sm:mt-7 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2 sm:text-sm sm:leading-normal" style={{ "--hero-delay": "400ms" } as CSSProperties}>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-deals)] text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("hero.free")}</li>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-wishlist)] text-[var(--on-sec)] ring-1 ring-black/10"><BellRing className="h-4 w-4" /></span> {t("hero.noCard")}</li>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("hero.approveNote")}</li>
+            <ul className="hero-in mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium leading-5 text-[var(--hero-sub)]" style={{ "--hero-delay": "400ms" } as CSSProperties}>
+              <li className="inline-flex items-center gap-2"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#cdf463]" />{t("hero.free")}</li>
+              <li className="inline-flex items-center gap-2"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#ff7a59]" />{t("hero.noCard")}</li>
+              <li className="inline-flex items-center gap-2"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--sec-library)]" />{t("hero.approveNote")}</li>
             </ul>
           </div>
 
-          {/* Phone composition: lime blob, upright complete phone,
-              eight items around it and the coral % tag. */}
-          {/* No hero-in on the phone composition: its 560ms delay +
-              fill-both held the whole phone at opacity 0, so on
-              mobile (and in screenshot retests) the hero phone
-              rendered blank. The phone is visible immediately;
-              the text column keeps the staggered entrance. */}
-          <div className="phone-settle phone-scroll relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:sticky lg:top-32 lg:max-w-[560px]">
+          <div className="phone-settle phone-scroll relative mx-auto w-full max-w-[440px] px-5 pb-8 pt-4 sm:max-w-[520px] sm:px-8 lg:max-w-[560px]">
             <div aria-hidden className="absolute left-[54%] top-1/2 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
-            {/* Eight real items frame the phone — Sony headphones,
-                espresso machine, laptop and a newer Mercedes-Benz CLE
-                coupé on the left; Apple Watch, PS5 DualSense, AirPods
-                Pro and Nike Dunk sneakers on the right. Transparent
-                cut-outs, no white floor under any of them. The two
-                bottom items sit BEHIND the phone so the complete
-                screenshot (tab bar + home indicator) is never covered;
-                the rest float in the side gutters, clear of the
-                screen. Each item is a real tap: it asks Owlget to
-                find it for less. (Categories live in Find deals.) */}
             {([
-              { name: t("prod.car"), src: carCut, pos: "left-0 bottom-1 z-0 w-28 sm:w-48 lg:w-56" },
-              { name: t("save.sneakers"), src: sneakersCut, pos: "right-0 bottom-3 z-0 w-20 -rotate-3 sm:w-36 lg:w-40" },
+              { name: t("prod.controller"), src: controllerCut, pos: "left-1 bottom-8 z-0 w-[4.5rem] -rotate-6 sm:bottom-10 sm:w-28 lg:w-[8.5rem]" },
+              { name: t("save.sneakers"), src: sneakersCut, pos: "right-1 bottom-7 z-0 w-[4.75rem] rotate-[8deg] sm:right-2 sm:bottom-9 sm:w-32 lg:w-36" },
             ] as const).map(({ name, src, pos }) => (
               <button
                 key={name}
@@ -6532,28 +6515,24 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 aria-label={t("hero.findAria", { name })}
                 className={`absolute transition-transform active:scale-95 ${pos}`}
               >
-                <img src={src} alt={name} className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+                <img src={src} alt={name} className="w-full drop-shadow-[0_18px_22px_rgba(23,19,33,0.32)]" />
               </button>
             ))}
             <div className="relative z-10 py-3">
               <PhoneMockup />
             </div>
             {([
-              { name: "Sony WH-1000XM5", src: headphonesCut, pos: "left-0 top-1 w-16 -rotate-6 sm:top-3 sm:w-24 lg:w-28" },
-              { name: "Apple Watch", src: watchCut, pos: "right-0 top-5 w-14 rotate-6 sm:top-7 sm:w-20 lg:w-24" },
-              { name: t("prod.espresso"), src: espressoCut, pos: "left-0 top-[27%] w-14 -rotate-3 sm:w-20 lg:w-24" },
-              { name: t("prod.controller"), src: controllerCut, pos: "right-0 top-[30%] w-[4.5rem] rotate-3 sm:w-28 lg:w-32" },
-              { name: t("save.laptop"), src: laptopCut, pos: "left-0 top-[54%] w-20 -rotate-2 sm:w-32 lg:w-36" },
-              { name: "AirPods Pro", src: airpodsCut, pos: "right-0 top-[56%] w-16 rotate-3 sm:w-24 lg:w-28" },
+              { name: "Sony WH-1000XM5", src: headphonesCut, pos: "left-1 top-3 z-20 w-[4.25rem] -rotate-12 sm:left-2 sm:top-5 sm:w-24 lg:w-28" },
+              { name: "Apple Watch", src: watchCut, pos: "right-2 top-8 z-20 w-14 rotate-[10deg] sm:right-3 sm:top-10 sm:w-[4.5rem] lg:w-24" },
             ] as const).map(({ name, src, pos }) => (
               <button
                 key={name}
                 type="button"
                 onClick={() => ask(t("hero.findPrompt", { name }))}
                 aria-label={t("hero.findAria", { name })}
-                className={`absolute z-20 transition-transform active:scale-95 ${pos}`}
+                className={`absolute transition-transform active:scale-95 ${pos}`}
               >
-                <img src={src} alt={name} className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+                <img src={src} alt={name} className="w-full drop-shadow-[0_16px_20px_rgba(23,19,33,0.30)]" />
               </button>
             ))}
           </div>
@@ -6574,33 +6553,24 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
         <div className="grid min-w-0 gap-12 py-12 sm:gap-16 sm:py-16 [&>*]:min-w-0">
 
-      {/* ------------------------------------------- Everything (5 cards) */}
-      <section id="features" aria-label={t("features.title")} className="scroll-mt-24 lg:scroll-mt-[136px]">
-        <Reveal>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="font-display max-w-md text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("features.title")}</h2>
-            <button type="button" onClick={() => info("features")} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-[var(--text)] ring-2 ring-[var(--border)] transition-transform active:scale-[0.98]">
-              {t("features.explore")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-            </button>
-          </div>
-        </Reveal>
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
-          {features.map((f, i) => (
-            <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className="home-tool lift group flex h-full min-h-[168px] w-full flex-col p-4 text-left sm:min-h-[188px] sm:p-5" style={{ "--tool": f.color } as CSSProperties} aria-label={f.title}>
-                <span className="icon-disc h-11 w-11 shrink-0 ring-1 ring-black/10" style={{ backgroundColor: f.color }}>{f.icon}</span>
-                <span className="font-display mt-4 block text-[17px] font-extrabold leading-tight text-[var(--text)]">{f.title}</span>
-                <span className="mt-1.5 line-clamp-3 block text-[13px] font-medium leading-snug text-[var(--dim)]">{f.copy}</span>
-                <span className="mt-auto flex pt-4">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
-                    <ArrowRight className="h-4 w-4 rtl:rotate-180" />
-                  </span>
-                </span>
-              </button>
-            </Reveal>
-          ))}
-        </div>
-      </section>
+      <div className="grid gap-16 lg:gap-24">
+        {features.map((f, i) => (
+          <section key={f.title} id={`home-sec-${f.tab}`} aria-label={f.title} className="scroll-mt-24 lg:scroll-mt-[136px]">
+            <div className={`grid items-center gap-8 lg:grid-cols-2 lg:gap-16 ${i % 2 === 1 ? "lg:[&>*:first-child]:order-2" : ""}`}>
+              <div className="min-w-0">
+                <h2 className="font-display text-[32px] font-black leading-[1.05] tracking-[-0.03em] text-[var(--text)] sm:text-[40px]">{f.title}</h2>
+                <p className="mt-4 max-w-[48ch] text-base leading-6 text-[var(--dim)]">{f.copy}</p>
+                <button type="button" onClick={() => go(f.tab)} className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-full px-6 text-[15px] font-extrabold text-[#171321]" style={{ backgroundColor: f.color }}>
+                  {t("home.open")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                </button>
+              </div>
+              <div className="flex min-h-[240px] items-center justify-center rounded-[28px] bg-[var(--surface)] p-8 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" style={{ boxShadow: `inset 0 4px 0 ${f.color}, var(--shadow-card)` }}>
+                <img src={f.img} alt={f.title} className="max-h-52 w-auto max-w-full object-contain" />
+              </div>
+            </div>
+          </section>
+        ))}
+      </div>
 
       {/* Cars entry: one slim band — the
           whole Motors category (find, true cost, auctions, sell,
@@ -7621,7 +7591,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           <button type="button" onClick={onOpenDeal} aria-label={t("live.openDeal")} className="msg-in mt-5 w-full max-w-md rounded-[24px] bg-[var(--surface-2)] p-3.5 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]">
             <span className="flex items-center gap-3">
               {photo ? (
-                <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : q.productTitle} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : (leadOffer.title || deal.query)} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
               ) : (
                 <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
               )}
@@ -10299,8 +10269,27 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
-        {page === "imprint" && legal && legal.complete === false && (
-          <p className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm font-bold leading-relaxed text-[var(--text)]" role="status">{t("imprint.ownerNeeded")}</p>
+        {page === "imprint" && legal && (
+          <div className="mb-6">
+            {!legal.complete && <p className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm font-bold leading-relaxed" role="status">{t("imprint.ownerNeeded")}</p>}
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+              {([
+                [t("imp.operator"), legal.operatorName],
+                [t("imprint.street"), legal.street],
+                [t("imprint.city"), legal.cityLine],
+                [t("imprint.country"), legal.country],
+                [t("imp.email"), legal.email],
+                [t("imp.phone"), legal.phone],
+                [t("imp.responsible"), legal.responsible],
+                [t("imp.vat"), legal.vatId],
+              ] as [string, string][]).map(([label, value]) => (
+                <div key={label} className="rounded-[20px] bg-[var(--surface-2)] px-4 py-3">
+                  <dt className="text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--dim)]">{label}</dt>
+                  <dd className={`mt-1 text-base font-semibold ${value.trim() ? "" : "text-[var(--dim)]"}`}>{value.trim() || t("imprint.empty")}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         )}
         {page === "status" ? (
           <div className="mt-1"><StatusRows /></div>

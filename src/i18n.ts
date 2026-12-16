@@ -3153,3 +3153,15 @@ const EXTRA37: Partial<Record<Lang, Dict>> = {
 };
 for (const l of Object.keys(EXTRA37) as Lang[]) { const d = EXTRA37[l]; if (d) Object.assign(DICTS[l], d); }
 
+const EXTRA38: Partial<Record<Lang, Dict>> = {
+  en: { "home.open": "Open", "imprint.empty": "Not filled in yet", "imprint.street": "Street", "imprint.city": "City", "imprint.country": "Country" },
+  de: { "home.open": "Öffnen", "imprint.empty": "Noch nicht ausgefüllt", "imprint.street": "Straße", "imprint.city": "Ort", "imprint.country": "Land" },
+  es: { "home.open": "Abrir", "imprint.empty": "Aún sin completar", "imprint.street": "Calle", "imprint.city": "Ciudad", "imprint.country": "País" },
+  fr: { "home.open": "Ouvrir", "imprint.empty": "Pas encore renseigné", "imprint.street": "Rue", "imprint.city": "Ville", "imprint.country": "Pays" },
+  it: { "home.open": "Apri", "imprint.empty": "Non ancora compilato", "imprint.street": "Via", "imprint.city": "Città", "imprint.country": "Paese" },
+  nl: { "home.open": "Openen", "imprint.empty": "Nog niet ingevuld", "imprint.street": "Straat", "imprint.city": "Plaats", "imprint.country": "Land" },
+  pl: { "home.open": "Otwórz", "imprint.empty": "Jeszcze nieuzupełnione", "imprint.street": "Ulica", "imprint.city": "Miasto", "imprint.country": "Kraj" },
+  tr: { "home.open": "Aç", "imprint.empty": "Henüz doldurulmadı", "imprint.street": "Sokak", "imprint.city": "Şehir", "imprint.country": "Ülke" },
+};
+for (const l of Object.keys(EXTRA38) as Lang[]) { const d = EXTRA38[l]; if (d) Object.assign(DICTS[l], d); }
+

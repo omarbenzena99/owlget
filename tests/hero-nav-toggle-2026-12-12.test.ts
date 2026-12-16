@@ -8,8 +8,8 @@ const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
 
 describe("hero CTA narrow wrap", () => {
   test("CTA labels stay on one line", () => {
-    expect(app).toContain("whitespace-nowrap rounded-full bg-[#cdf463]");
-    expect(app).toContain("whitespace-nowrap rounded-full px-3 text-[14px]");
+    expect(app).toContain("whitespace-nowrap rounded-full bg-[#cdf463] px-6");
+    expect(app).toContain("whitespace-nowrap rounded-full px-4 text-[15px] font-bold");
   });
 });
 

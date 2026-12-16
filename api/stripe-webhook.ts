@@ -49,6 +49,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
   }
   const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
   if (!secret) {
+    console.error("STRIPE_WEBHOOK_SECRET is not set. Register https://owlget.vercel.app/api/stripe-webhook in Stripe and add the whsec_ value in Vercel.");
     res.status(503).json({
       error: "STRIPE_WEBHOOK_SECRET is not set. Add it in Vercel, then register https://owlget.vercel.app/api/stripe-webhook in Stripe.",
     });
