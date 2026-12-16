@@ -2237,7 +2237,7 @@ function OnePromptAgent() {
                 <p className="font-display text-base font-extrabold">{t("agent.bestTitle")}</p>
                 <div className="mt-2.5 flex items-center gap-3">
                   {quoteOffer?.imageUrl ? (
-                    <img src={quoteOffer.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                    <img src={quoteOffer.imageUrl} alt={run.quote.productTitle} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
                   ) : (
                     <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
                   )}
@@ -8492,7 +8492,7 @@ export function AvatarDisplay({
   avatar?: string; avatarColor: string; name: string; customUrl?: string | null; sizeCls: string; textCls: string;
 }) {
   const src = avatar ? owlAvatarSrc(avatar) : null;
-  if (src) return <img src={src} alt="" className={`${sizeCls} shrink-0 rounded-full object-cover ring-1 ring-black/10`} />;
+  if (src) return <img src={src} alt={name.trim() || "Owlget"} className={`${sizeCls} shrink-0 rounded-full object-cover ring-1 ring-black/10`} />;
   const initial = (name.trim() || "O").charAt(0).toUpperCase();
   return (
     <span aria-hidden className={`flex ${sizeCls} shrink-0 items-center justify-center rounded-full font-display ${textCls} font-black text-black`} style={{ backgroundColor: avatarColor }}>
@@ -8522,7 +8522,7 @@ function AvatarPicker({ value, onChange, initial }: { value: string; onChange: (
             onClick={() => onChange(a.id)}
             className={tileCls(value === a.id)}
           >
-            <img src={a.src} alt="" className="h-full w-full object-cover" />
+            <img src={a.src} alt={t("avatar.pick", { n: String(i + 1) })} className="h-full w-full object-cover" />
           </button>
         ))}
         <button
