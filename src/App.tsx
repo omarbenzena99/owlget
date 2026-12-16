@@ -7000,7 +7000,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
 
       <div className="mt-3 flex items-center gap-3">
         {photo ? (
-          <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+          <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : q.productTitle} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
         ) : (
           <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
         )}
@@ -7621,7 +7621,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
           <button type="button" onClick={onOpenDeal} aria-label={t("live.openDeal")} className="msg-in mt-5 w-full max-w-md rounded-[24px] bg-[var(--surface-2)] p-3.5 text-left ring-1 ring-[var(--border)] transition-transform active:scale-[0.98]">
             <span className="flex items-center gap-3">
               {photo ? (
-                <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : ""} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
+                <img src={photo.img} alt={photo.altKey ? t(photo.altKey) : q.productTitle} className="h-14 w-14 shrink-0 rounded-2xl object-cover" />
               ) : (
                 <span className="icon-disc h-12 w-12 bg-[#cdf463] text-black ring-1 ring-black/10"><OwlMark size={26} beak="#3d2320" /></span>
               )}
@@ -12587,17 +12587,14 @@ export function App() {
     persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" }, { rememberTheme: true });
   }
 
-  // Navigation must land at the TOP of the new page with its heading
-  // visible. Scrolling inside the click handler is too early — React has
-  // not swapped the page yet, and the browser can drag the view back to
-  // the clicked footer link. So: scroll after the render commits (double
-  // rAF + a timeout backstop), then move focus to the page heading.
+  // Navigation must land at the TOP of the new page. Scrolling inside
+  // the click handler is too early — React has not swapped the page
+  // yet. Do not focus the heading: StrictMode runs this effect twice
+  // on load, and focusing the h1 painted the green focus ring around
+  // the hero headline for mouse and touch users.
   const mainRef = useRef<HTMLElement | null>(null);
   const navMounted = useRef(false);
   function scrollToPageTop() {
-    // Belt and braces: the window, the document scroller, and every
-    // scrollable ancestor of <main> (scrollIntoView walks them all) —
-    // whichever one actually scrolls this page ends up at the top.
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
     const se = document.scrollingElement;
     if (se && se.scrollTop !== 0) se.scrollTop = 0;
@@ -12610,14 +12607,7 @@ export function App() {
     }
     let raf2 = 0;
     const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        scrollToPageTop();
-        const heading = mainRef.current?.querySelector<HTMLElement>("h1, h2");
-        if (heading) {
-          if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
-          heading.focus({ preventScroll: true });
-        }
-      });
+      raf2 = requestAnimationFrame(scrollToPageTop);
     });
     const timer = window.setTimeout(scrollToPageTop, 90);
     return () => {

@@ -159,6 +159,11 @@
   }
   table { border-collapse: separate; border-spacing: 0 8px; }
   thead { display: none; }
+  /* Keyboard only. Programmatic focus (and mouse clicks) must not
+     paint the green ring — that ring was landing on the hero h1. */
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
   :focus-visible {
     outline: 3px solid #7cb518;
     outline-offset: 2px;
