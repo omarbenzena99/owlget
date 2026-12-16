@@ -777,6 +777,7 @@ input, textarea { caret-color: #ff7a59; }
   box-shadow: var(--shadow-card);
 }
 .home-tool .icon-disc { color: #171321; }
+.nav-active-pill { box-shadow: inset 0 -2px 0 currentColor; }
 
 /* Apple-style scroll: the phone eases back as the hero leaves.
    CSS scroll-driven animations only — no motion library. */

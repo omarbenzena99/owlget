@@ -1053,7 +1053,7 @@ function DealCard({ deal }: { deal: Deal }) {
             {displayTitle}
           </h3>
           <p className="text-xs text-[var(--dim)]">
-            {new Date(deal.createdAt).toLocaleDateString(localeOf(getLang()), {
+            {new Date(deal.lastCheckedAt ?? deal.createdAt).toLocaleDateString(localeOf(getLang()), {
               day: "numeric",
               month: "short",
             })}
@@ -1250,7 +1250,7 @@ function DealCard({ deal }: { deal: Deal }) {
                   <td className="px-2 py-2 text-right align-top font-semibold text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
                     {payMode === "installments" && o.monthlyCents != null ? (
                       <>
-                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? payTerm ?? 12) })}
+                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths != null ? o.termMonths : payTerm) })}
                         <span className="block text-[11px] font-medium text-[var(--dim)]">
                           {o.totalPayableCents != null ? t("pay.totalPayable", { total: fmt(o.totalPayableCents) }) : ""}
                           {o.totalPayableCents != null && o.totalPayableCents > o.totalCents ? ` · ${t("pay.extraVsCash", { amount: fmt(o.totalPayableCents - o.totalCents) })}` : ""}
@@ -1268,9 +1268,9 @@ function DealCard({ deal }: { deal: Deal }) {
                             ? t("deals.totalLine", { total: fmt(o.totalCents), delivery: o.deliveryCents === 0 ? t("deals.freeDelivery") : fmt(o.deliveryCents) })
                             : t("deals.totalNoDelivery", { total: fmt(o.totalCents) })}
                         </span>
-                        {o.monthlyCents != null && (
+                        {o.monthlyCents != null && o.termMonths != null && (
                           <span className="block text-[11px] font-medium text-[var(--dim)]">
-                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) })}
                             {o.totalPayableCents != null ? ` · ${t("pay.totalPayable", { total: fmt(o.totalPayableCents) })}` : ""}
                           </span>
                         )}
@@ -2443,12 +2443,12 @@ function DealsView() {
               aria-pressed={picked}
               aria-label={c ? t("hero.catAria", { name: catLabel(c) }) : t("deals.cat.all")}
               onClick={() => pickCategory(c)}
-              className={`flex h-[60px] min-w-0 flex-col items-center justify-center gap-1 rounded-[18px] px-0.5 py-1.5 text-center ring-1 transition-transform active:scale-95 sm:h-[72px] ${picked ? "bg-[var(--sec-deals)] text-[var(--on-sec)] shadow-[var(--shadow-card)] ring-black/10" : "bg-[var(--surface)] text-[var(--text)] ring-[var(--border)]"}`}
+              className={`flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-[18px] px-0.5 py-1.5 text-center ring-1 transition-transform active:scale-95 sm:min-h-[76px] ${picked ? "bg-[var(--sec-deals)] text-[var(--on-sec)] shadow-[var(--shadow-card)] ring-black/10" : "bg-[var(--surface)] text-[var(--text)] ring-[var(--border)]"}`}
             >
               <span aria-hidden className={`icon-disc h-9 w-9 text-[#171321] ring-1 ring-black/10 sm:h-10 sm:w-10 ${picked ? "bg-white/80" : (art?.cls ?? "bg-[var(--sec-deals)]")}`}>
                 {art ? art.icon : <Tag className="h-5 w-5" aria-hidden />}
               </span>
-              <span className="w-full truncate text-[11px] font-extrabold leading-[1.05] sm:text-xs">{c ? catLabel(c) : t("deals.cat.all")}</span>
+              <span className="line-clamp-2 w-full text-[10px] font-extrabold leading-tight sm:text-[11px]">{c ? catLabel(c) : t("deals.cat.all")}</span>
             </button>
           );
         })}
@@ -5219,7 +5219,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
           >
             <img
               src={src}
-              alt=""
+              alt={name}
               className="h-7 w-auto max-w-none object-contain"
               loading="eager"
               draggable={false}
@@ -5229,7 +5229,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
           <span key={name} className="mx-4 flex h-9 items-center justify-center px-2 sm:mx-6" aria-hidden>
             <img
               src={src}
-              alt=""
+              alt={name}
               className="h-7 w-auto max-w-none object-contain"
               loading="eager"
               draggable={false}
@@ -5439,11 +5439,11 @@ function StoreBadges({ onClick, heightCls }: { onClick: () => void; heightCls: s
   useLang();
   return (
     <>
-      <button type="button" onClick={onClick} aria-label={t("store.appStore")} className="transition-transform active:scale-[0.98]">
-        <img src={appStoreBadge} alt="" width={120} height={40} className={`${heightCls} w-auto`} loading="lazy" />
+      <button type="button" onClick={onClick} className="transition-transform active:scale-[0.98]">
+        <img src={appStoreBadge} alt={t("store.appStore")} width={120} height={40} className={`${heightCls} w-auto`} loading="lazy" />
       </button>
-      <button type="button" onClick={onClick} aria-label={t("store.googlePlay")} className="transition-transform active:scale-[0.98]">
-        <img src={googlePlayBadge} alt="" width={564} height={168} className={`${heightCls} w-auto`} loading="lazy" />
+      <button type="button" onClick={onClick} className="transition-transform active:scale-[0.98]">
+        <img src={googlePlayBadge} alt={t("store.googlePlay")} width={564} height={168} className={`${heightCls} w-auto`} loading="lazy" />
       </button>
     </>
   );
@@ -6532,7 +6532,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 aria-label={t("hero.findAria", { name })}
                 className={`absolute transition-transform active:scale-95 ${pos}`}
               >
-                <img src={src} alt="" className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+                <img src={src} alt={name} className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
               </button>
             ))}
             <div className="relative z-10 py-3">
@@ -6553,7 +6553,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 aria-label={t("hero.findAria", { name })}
                 className={`absolute z-20 transition-transform active:scale-95 ${pos}`}
               >
-                <img src={src} alt="" className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
+                <img src={src} alt={name} className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
               </button>
             ))}
           </div>
@@ -8278,7 +8278,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                             never a bare number that could be either. */}
                         {o.monthlyCents != null ? (
                           <span className="mt-0.5 inline-block rounded-full bg-[#e3d7ff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#171321]">
-                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {t("pay.inst")} · {o.termMonths != null ? t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) }) : fmt(o.monthlyCents)}
                           </span>
                         ) : (
                           <span className="mt-0.5 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-black">
@@ -9274,17 +9274,14 @@ function InstallAppCard() {
 // ------------------------------------------------------------ Premium
 function PremiumPage({ go }: { go: (t: Tab) => void }) {
   useLang();
-  const queryClient = useQueryClient();
-  const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
-  const wl = useQuery({ queryKey: ["premium-waitlist"], queryFn: () => api.getPremiumWaitlist({}) });
-  const [email, setEmail] = useState("");
+  const statusQ = useQuery({ queryKey: ["premium-status"], queryFn: () => api.getPremiumStatus({}) });
   const [msg, setMsg] = useState<string | null>(null);
-  const join = useMutation({
-    mutationFn: async () => api.joinPremiumWaitlist({ email: email.trim() }),
-    onSuccess: () => { setMsg(t("premium.joined")); queryClient.invalidateQueries({ queryKey: ["premium-waitlist"] }); },
-    onError: () => setMsg(t("premium.errEmail")),
+  const checkout = useMutation({
+    mutationFn: () => api.createPremiumCheckout({}),
+    onSuccess: (r) => { window.location.assign(r.url); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : t("premium.missingKeys")),
   });
-  const saved = dash.data?.totalSavedCents ?? 0;
+  const st = statusQ.data;
   const feats: { free: string; premium: string }[] = [
     { free: t("premium.f1f"), premium: t("premium.f1p") },
     { free: t("premium.f2f"), premium: t("premium.f2p") },
@@ -9314,34 +9311,27 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
           </div>
           <div className="rounded-[24px] bg-[#cdf463] p-5 text-black">
             <p className="font-display text-lg font-extrabold">{t("premium.premium")}</p>
-            <p className="font-display mt-1 text-3xl font-black">{t("premium.price")}</p>
+            <p className="font-display mt-1 text-3xl font-black">{st?.priceLabel ?? t("premium.priceAtCheckout")}</p>
             <ul className="mt-3 grid gap-1.5 text-sm">
               {feats.map((f) => <li key={f.premium} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /> {f.premium}</li>)}
             </ul>
           </div>
         </div>
-        <p className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{t("premium.honest")}</p>
-        <div className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
-          <p className="text-sm font-bold text-[var(--text)]">{t("premium.setupTitle")}</p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("premium.setupBody")}</p>
-        </div>
-        <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) join.mutate(); else setMsg(t("premium.errEmail")); }}>
-          <div className="min-w-0 flex-1">
-            <Field label={t("premium.email")}><input aria-label={t("premium.email")} {...FIELDS.joinPremiumWaitlist.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></Field>
-          </div>
-          <button type="submit" className={btnPrimary} disabled={join.isPending}>{join.isPending ? t("common.saving") : t("premium.join")}</button>
-        </form>
-        {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
-        {wl.data && wl.data.count > 0 && <p className="mt-1 text-xs text-[var(--dim)]">{t("premium.count", { n: String(wl.data.count) })}</p>}
-        {saved > 0 && (
-          <div className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
-            <p className="text-sm font-bold text-[var(--text)]">{t("premium.shareTitle", { amount: fmt(saved) })}</p>
-            <p className="mt-0.5 text-sm text-[var(--dim)]">{t("premium.shareBody")}</p>
-            <button type="button" className={`${btnGhost} mt-2`} onClick={() => void shareText("Owlget", t("premium.shareText", { amount: fmt(saved) }))}>
-              <Send className="h-4 w-4" aria-hidden /> {t("premium.shareBtn")}
-            </button>
-          </div>
+        <p className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{t("premium.notCharged")}</p>
+        {st?.active && <p className="mt-3 rounded-2xl bg-[#cdf463] px-4 py-3 text-sm font-bold text-black" role="status">{t("premium.active")}</p>}
+        {st && !st.checkoutReady && <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">{t("premium.missingKeys")}</p>}
+        {st?.checkoutReady && !st.signedIn && (
+          <button type="button" className={`${btnPrimary} mt-3`} onClick={() => go("profile")}>{t("premium.needSignIn")}</button>
         )}
+        {st?.checkoutReady && st.signedIn && !st.active && (
+          <button type="button" className={`${btnPrimary} mt-3`} disabled={checkout.isPending} onClick={() => checkout.mutate()}>
+            {checkout.isPending ? t("premium.working") : t("premium.checkout")}
+          </button>
+        )}
+        {st?.checkoutReady && !st.webhookConfigured && (
+          <p className="mt-3 text-sm leading-relaxed text-[var(--dim)]">{t("premium.webhookNote", { url: st.webhookUrl })}</p>
+        )}
+        {msg && <p role="status" className="mt-2 text-sm font-medium text-[var(--text)]">{msg}</p>}
       </section>
     </div>
   );
@@ -10309,6 +10299,9 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
+        {page === "imprint" && legal && legal.complete === false && (
+          <p className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm font-bold leading-relaxed text-[var(--text)]" role="status">{t("imprint.ownerNeeded")}</p>
+        )}
         {page === "status" ? (
           <div className="mt-1"><StatusRows /></div>
         ) : (
@@ -10411,16 +10404,16 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
     <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/60">{t("show.example")}</span>
   );
   if (kind === "hunt") {
-    const rows: { logo: string; alt: string; price: ReactNode; best?: boolean }[] = [
-      { logo: mediamarktLogo, alt: "MediaMarkt", best: true, price: <span className="font-display text-[15px] font-black">{fmt(21200)}</span> },
-      { logo: amazonLogo, alt: "Amazon", price: <span className="font-display text-[15px] font-extrabold">{fmt(22900)}</span> },
-      { logo: ottoLogo, alt: "OTTO", price: <span className="text-right"><span className="block text-[12px] font-bold text-black/75">{t("pay.inst")} · {fmt(1610)}<span className="font-semibold text-black/60">{t("show.perMonth", { n: "14" })}</span></span><span className="block text-[10px] font-semibold text-black/55">{t("pay.totalPayable", { total: fmt(22540) })}</span></span> },
+    const rows: { logo: string; alt: string; best?: boolean }[] = [
+      { logo: mediamarktLogo, alt: "MediaMarkt", best: true },
+      { logo: amazonLogo, alt: "Amazon" },
+      { logo: ottoLogo, alt: "OTTO" },
     ];
     return (
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={headphonesImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={headphonesImg} alt={t("prod.headphones")} className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.headphones")}</p>
             <p className={rowLabel}>{t("feat.compare.t")}</p>
@@ -10430,14 +10423,13 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
           {rows.map((r) => (
             <div key={r.alt} className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 ${r.best ? "bg-[#cdf463]/50 ring-1 ring-[#cdf463]" : "bg-black/[0.04]"}`}>
               <img src={r.logo} alt={r.alt} className="h-3.5 w-auto max-w-[76px] shrink-0 object-contain" loading="lazy" />
-              <span className="ms-auto shrink-0">{r.price}</span>
-              {r.best && <span className="shrink-0 rounded-full bg-[#171321] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">{t("deal.cheapest")}</span>}
+              {r.best && <span className="ms-auto shrink-0 rounded-full bg-[#171321] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-white">{t("deal.cheapest")}</span>}
             </div>
           ))}
         </div>
         <div className="mt-2 flex items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("verdict.buy")}</span>
-          <span className="truncate text-[11px] font-semibold text-black/50">{t("deal.best")} · −15%</span>
+          <span className="truncate text-[11px] font-semibold text-black/50">{t("deal.best")}</span>
         </div>
       </div>
     );
@@ -10449,17 +10441,15 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
         <div className="grid gap-2">
           <div className="max-w-[82%] rounded-2xl rounded-bl-md bg-black/[0.05] px-3 py-2">
             <p className={rowLabel}>{t("show.theirs")}</p>
-            <p className="font-display text-[17px] font-black leading-tight">{fmt(24900)}</p>
+            <p className="font-display text-[15px] font-black leading-tight">{t("show.theirs")}</p>
           </div>
           <div className="ms-auto max-w-[82%] rounded-2xl rounded-br-md bg-[#37232d] px-3 py-2 text-white">
             <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-white/50">{t("show.ours")}</p>
-            <p className="font-display text-[17px] font-black leading-tight">{fmt(19900)}</p>
+            <p className="font-display text-[15px] font-black leading-tight">{t("show.ours")}</p>
           </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-black/[0.06] pt-2">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-[11px] font-extrabold"><Check className="h-3.5 w-3.5" aria-hidden /> {t("show.agreed")}</span>
-          <span className="font-display text-[15px] font-black">{fmt(21200)}</span>
-          <span className="ms-auto shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[10px] font-bold text-black/45">−{fmt(3700)}</span>
         </div>
       </div>
     );
@@ -10469,7 +10459,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
       <div className={shell} aria-hidden>
         <div className="mb-1.5 flex">{exampleTag}</div>
         <div className="flex items-center gap-2.5">
-          <img src={espressoImg} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
+          <img src={espressoImg} alt={t("prod.espresso")} className="h-10 w-10 shrink-0 rounded-xl object-cover" loading="lazy" />
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold leading-tight">{t("prod.espresso")}</p>
             <p className={rowLabel}>{t("lib.passport")}</p>
@@ -10484,7 +10474,7 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
           <p className="flex items-center gap-2 rounded-xl bg-black/[0.04] px-2.5 py-2">
             <TrendingDown className="h-4 w-4 shrink-0 text-[#7c5cd6]" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t("wid.protection")}</span>
-            <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-[10px] font-extrabold text-[#c93a22]">{t("hero.priceDrop")} −{fmt(2000)}</span>
+            <span className="shrink-0 rounded-full bg-[#ffe3e0] px-2 py-0.5 text-[10px] font-extrabold text-[#c93a22]">{t("hero.priceDrop")}</span>
           </p>
         </div>
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -10499,12 +10489,11 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
     <div className={shell} aria-hidden>
       <div className="mb-1.5 flex">{exampleTag}</div>
       <div className="flex items-center gap-2.5">
-        <img src={sneakersCut} alt="" className="h-10 w-14 shrink-0 object-contain" loading="lazy" />
+        <img src={sneakersCut} alt={t("save.sneakers")} className="h-10 w-14 shrink-0 object-contain" loading="lazy" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-extrabold leading-tight">{t("save.sneakers")}</p>
           <p className={rowLabel}>{t("pillar.sell")}</p>
         </div>
-        <span className="font-display shrink-0 text-[16px] font-black">{fmt(8500)}</span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl bg-black/[0.04] px-2.5 py-1.5">
         <span className={`${rowLabel} shrink-0`}>{t("show.listedOn")}</span>
@@ -10513,9 +10502,9 @@ function UiPanel({ kind }: { kind: UiPanelKind }) {
         </span>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[12px] font-bold">
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Eye className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> 128 <span className="font-semibold text-black/45">{t("sell.statViews")}</span></span>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><MessagesSquare className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> 6 <span className="font-semibold text-black/45">{t("sell.statMessages")}</span></span>
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Heart className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> 14 <span className="font-semibold text-black/45">{t("sell.watchers")}</span></span>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Eye className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> <span className="font-semibold text-black/45">{t("sell.statViews")}</span></span>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><MessagesSquare className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> <span className="font-semibold text-black/45">{t("sell.statMessages")}</span></span>
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Heart className="h-4 w-4 shrink-0 text-black/40" aria-hidden /> <span className="font-semibold text-black/45">{t("sell.watchers")}</span></span>
       </div>
     </div>
   );
@@ -10877,7 +10866,7 @@ function companyLogoFromUrl(url: string | null | undefined): { name: string; src
 function LogoBadge({ logo, size = 20 }: { logo: { name: string; src: string }; size?: number }) {
   return (
     <span className="absolute -end-1 -top-1 z-10 flex items-center justify-center overflow-hidden rounded-[6px] bg-white shadow ring-1 ring-black/10" style={{ width: size, height: size }} aria-hidden>
-      <img src={logo.src} alt="" className="max-h-[68%] w-auto max-w-[86%] object-contain" />
+      <img src={logo.src} alt={logo.name} className="max-h-[68%] w-auto max-w-[86%] object-contain" />
     </span>
   );
 }
@@ -12438,6 +12427,17 @@ export function App() {
   const queryClient = useQueryClient();
   const lang = useLang();
   const [tab, setTab] = useState<Tab>("home");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("session_id");
+    if (params.get("premium") !== "success" || !sid) return;
+    void api.confirmPremiumCheckout({ sessionId: sid })
+      .catch(() => {})
+      .finally(() => {
+        window.history.replaceState(null, "", window.location.pathname);
+        setTab("premium");
+      });
+  }, []);
   const [apiNonce, setApiNonce] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>("about");
@@ -12949,7 +12949,7 @@ export function App() {
               { id: "library" as Tab, label: t("sec.own") },
               { id: "profile" as Tab, label: t("header.profile") },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id || b.id === "chat" ? "text-[var(--text)]" : "text-[var(--dim)]"}`}>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id ? "nav-active-pill text-[var(--text)]" : "text-[var(--dim)]"}`}>
                 {b.id === "chat"
                   ? <span className="flex h-8 w-11 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[var(--on-sec)] ring-1 ring-black/10"><MessageCircle className="h-5 w-5" aria-hidden /></span>
                   : <span className={tab === b.id ? "" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}

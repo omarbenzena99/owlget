@@ -7,8 +7,8 @@ interface ImportMeta {
 declare module "bun:test" {
   export function describe(name: string, fn: () => void): void;
   export function test(name: string, fn: () => unknown, timeoutMs?: number): void;
-  export function beforeAll(fn: () => unknown): void;
-  export function afterAll(fn: () => unknown): void;
+  export function beforeAll(fn: () => unknown, timeoutMs?: number): void;
+  export function afterAll(fn: () => unknown, timeoutMs?: number): void;
   export function expect(actual: unknown): {
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
