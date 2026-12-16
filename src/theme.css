@@ -87,13 +87,13 @@
   --sec-home: #fdeeda;
   --sec-chat: #ffd166;
   --sec-deals: #cdf463;
-  --sec-negotiate: #cdb4ff;
-  --sec-library: #a8dcff;
-  --sec-sell: #ff9d87;
-  --sec-together: #ffc2d9;
-  --sec-profile: #b8ecd4;
-  --sec-wishlist: #ffb3c7;
-  --sec-scan: #9be3d8;
+  --sec-negotiate: #c4b5fd;
+  --sec-library: #7dd3fc;
+  --sec-sell: #ff7a59;
+  --sec-together: #fb7185;
+  --sec-profile: #6ee7b7;
+  --sec-wishlist: #fda4af;
+  --sec-scan: #5eead4;
   --sec-premium: #f5c86b;
   --on-sec: #171321;
 }
@@ -723,13 +723,13 @@ input, textarea { caret-color: #ff7a59; }
   --header-bg: #1a1122;
   --footer-bg: #100a16;
   --shadow-card: 0 1px 2px rgba(0,0,0,0.22), 0 12px 32px rgba(0,0,0,0.26);
-  --sec-negotiate: #c9a7ff;
-  --sec-library: #8fd3ff;
-  --sec-sell: #ff9a7a;
-  --sec-together: #ffb3d1;
-  --sec-profile: #8fe3c0;
-  --sec-wishlist: #ffa8c0;
-  --sec-scan: #8fe0d2;
+  --sec-negotiate: #c4b5fd;
+  --sec-library: #7dd3fc;
+  --sec-sell: #ff7a59;
+  --sec-together: #fb7185;
+  --sec-profile: #6ee7b7;
+  --sec-wishlist: #fda4af;
+  --sec-scan: #5eead4;
 }
 [data-theme="light"] {
   --bg: #faf6f0;
@@ -765,4 +765,30 @@ input, textarea { caret-color: #ff7a59; }
     radial-gradient(520px 340px at 88% 4%, rgba(205,244,99,0.42), transparent 62%),
     radial-gradient(460px 320px at 2% 98%, rgba(255,122,89,0.20), transparent 60%),
     linear-gradient(135deg, #fdf0dc 0%, #f8e5cb 55%, #f4dcbf 100%);
+}
+/* Homepage tools: one surface, one radius, the section colour only
+   as a top rule and the icon disc — not a pastel tile. */
+.home-tool {
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--tool, var(--sec-deals));
+  box-shadow: var(--shadow-card);
+}
+.home-tool .icon-disc { color: #171321; }
+
+/* Apple-style scroll: the phone eases back as the hero leaves.
+   CSS scroll-driven animations only — no motion library. */
+@keyframes owlget-phone-scroll {
+  to { transform: scale(0.94) translateY(16px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .phone-scroll {
+      animation: owlget-phone-scroll linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 80%;
+    }
+  }
 }

@@ -58,4 +58,7 @@ export function ensureSchema(): Promise<void> {
 export function __setDbForTests(db: Db | null): void {
   testInstance = db;
   schemaPromise = null;
+  // Tests keep the private-artifact rule (a guest call is the owner).
+  // Production never sets this, so a logged-out visitor is a guest.
+  if (db) process.env.OWLGET_GUEST_IS_OWNER = "1";
 }

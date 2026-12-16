@@ -113,7 +113,6 @@ import consoleImg from "./assets/console.webp";
 import phoneImg from "./assets/phone.webp";
 import watchImg from "./assets/watch.webp";
 import washerImg from "./assets/washer.webp";
-import companionImg from "./assets/companion-woman.jpg";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
@@ -2276,7 +2275,7 @@ function OnePromptAgent() {
                 )}
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   <a href={checkout.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
-                    {checkout.route === "browser_agent" ? t("agent.openProduct") : t("agent.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                    {/cart\/add|\/cart\/\d|bin\/purchase|add-to-cart=/i.test(checkout.checkoutUrl) ? t("buy.openBasket") : checkout.route === "browser_agent" ? t("buy.openProduct") : t("agent.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </a>
                   <button type="button" className={btnPrimary} disabled={confirmMut.isPending} onClick={() => { setErr(null); confirmMut.mutate(); }}>
                     <CheckCircle2 className="h-4 w-4" aria-hidden /> {confirmMut.isPending ? t("chat.buyWorking") : t("buy.confirmPaid")}
@@ -2811,10 +2810,21 @@ function WishCard({
 }
 
 // ------------------------------------------------------------------- Library
-function LibraryView({ ask }: { ask: (text: string) => void }) {
+function LibraryView({ ask, go }: { ask: (text: string) => void; go: (t: Tab) => void }) {
   useLang();
   const queryClient = useQueryClient();
-  const items = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}) });
+  const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
+  const items = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}), enabled: accessQ.data?.signedIn === true });
+  if (accessQ.data && accessQ.data.signedIn !== true) {
+    return (
+      <section className="mx-auto grid w-full max-w-lg gap-3 rounded-[24px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
+        <span className="icon-disc h-11 w-11 bg-[var(--sec-library)] text-[#171321] ring-1 ring-black/10"><PackageCheck className="h-5 w-5" aria-hidden /></span>
+        <h2 className="font-display text-2xl font-black tracking-tight">{t("sec.own")}</h2>
+        <p className="text-sm leading-relaxed text-[var(--dim)]">{t("lib.signInBody")}</p>
+        <button type="button" className={`${btnPrimary} w-fit`} onClick={() => go("profile")}>{t("lib.signInCta")}</button>
+      </section>
+    );
+  }
   const [showForm, setShowForm] = useState(false);
   const [tool, setTool] = useState("receipt");
   const [name, setName] = useState("");
@@ -5511,7 +5521,6 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
 // lives in Profile/Header and reads a real 0 until Owlget actually
 // saves them money). The EXAMPLE tag sits inside the lime card,
 // directly beside the amount, so the two can never be read apart.
-const EXAMPLE_SAVED_CENTS = 28640;
 function PhoneMockup() {
   return (
     <figure className="relative mx-auto w-[232px] max-w-[72vw] shrink-0 sm:w-[268px] lg:w-[288px]">
@@ -5541,35 +5550,26 @@ function PhoneMockup() {
               <span className="flex h-[7cqw] w-[7cqw] shrink-0 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[#171321]"><MessageCircle className="h-[4cqw] w-[4cqw]" /></span>
             </div>
             <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[3.6cqw] text-[#171321]">
-              <p className="flex items-center justify-between gap-[2cqw]">
-                <span className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</span>
-                <span className="shrink-0 rounded-full bg-[#171321] px-[2.4cqw] py-[0.9cqw] text-[3cqw] font-black uppercase tracking-[0.14em] text-[#cdf463]">{t("show.example")}</span>
-              </p>
-              <p className="font-display mt-[1cqw] text-[8.8cqw] font-black leading-none">
-                <CountUpMoney cents={EXAMPLE_SAVED_CENTS} />
-              </p>
-              <p className="mt-[1.2cqw] text-[3.9cqw]">{t("hero.savedMonth")}</p>
+              <p className="text-[3.9cqw] font-semibold">{t("sec.shop")}</p>
+              <p className="font-display mt-[1cqw] text-[5.2cqw] font-black leading-[1.05]">{t("home.phoneLead")}</p>
             </div>
             <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw]">
-              <img src={espressoImg} alt="" className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3.2cqw] object-cover" />
+              <img src={espressoImg} alt={t("home.coffee")} className="h-[10cqw] w-[10cqw] shrink-0 rounded-[3.2cqw] object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[3.5cqw] text-[var(--dim)]">{t("home.coffee")} · {fmt(44900)}</p>
+                <p className="truncate text-[3.5cqw] text-[var(--dim)]">{t("home.coffee")}</p>
               </div>
-              <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[var(--danger)]">-18%</span>
               <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-[var(--dim)]" aria-hidden />
             </div>
             <div className="mt-[3.2cqw] border-t border-[var(--border)] pt-[2.8cqw]">
               <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-[var(--dim)]">{t("hero.trackedForYou")}</p>
               <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
-                <img src={headphonesImg} alt="" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <img src={headphonesImg} alt="Sony WH-1000XM5" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
                 <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Sony WH-1000XM5</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[var(--danger)]">−15%</span></span>
               </div>
               <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
-                <img src={sneakersImg} alt="" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
+                <img src={sneakersImg} alt="Nike Dunk" className="h-[8.5cqw] w-[8.5cqw] shrink-0 rounded-[3cqw] object-cover" />
                 <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Nike Dunk</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(8999)} <span className="text-[var(--danger)]">−20%</span></span>
               </div>
             </div>
             <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.2cqw]">
@@ -6482,7 +6482,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               {t("hero.badge")}
             </span>
             <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-[-0.035em] text-[var(--hero-text)] sm:text-[58px] lg:text-[68px]">
-              {t("hero.title").split("\n").map((line, i, lines) => (<span key={i} className={`hero-in block ${i === lines.length - 1 ? "hero-accent" : ""}`} style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
+              {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
             </h1>
             <p className="hero-in mt-5 max-w-md text-base font-medium leading-[1.6] text-[var(--hero-sub)] sm:text-[17px]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
               {t("hero.sub")}
@@ -6509,7 +6509,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               mobile (and in screenshot retests) the hero phone
               rendered blank. The phone is visible immediately;
               the text column keeps the staggered entrance. */}
-          <div className="phone-settle relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:max-w-[560px]">
+          <div className="phone-settle phone-scroll relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:sticky lg:top-32 lg:max-w-[560px]">
             <div aria-hidden className="absolute left-[54%] top-1/2 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
             {/* Eight real items frame the phone — Sony headphones,
                 espresso machine, laptop and a newer Mercedes-Benz CLE
@@ -6556,7 +6556,6 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                 <img src={src} alt="" className="w-full drop-shadow-[0_18px_24px_rgba(23,19,33,0.35)]" />
               </button>
             ))}
-            <span aria-hidden className="absolute right-2 top-0 z-30 rotate-[8deg] rounded-2xl bg-[#ff7a59] px-3 py-1.5 font-display text-[18px] font-black leading-none tracking-tight text-[#171321] shadow-xl ring-1 ring-black/10 sm:right-6 sm:px-3.5 sm:py-2 sm:text-[22px]">−15%</span>
           </div>
         </div>
       </section>
@@ -6588,10 +6587,10 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className="lift group flex h-full min-h-[168px] w-full flex-col rounded-[20px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:min-h-[188px] sm:p-5" style={{ backgroundColor: f.color }} aria-label={f.title}>
-                <span className="icon-disc h-11 w-11 shrink-0 bg-white/75 text-[#171321] ring-1 ring-black/5">{f.icon}</span>
-                <span className="font-display mt-4 block text-[17px] font-extrabold leading-tight">{f.title}</span>
-                <span className="mt-1.5 line-clamp-3 block text-[13px] font-medium leading-snug opacity-80">{f.copy}</span>
+              <button type="button" onClick={() => go(f.tab)} className="home-tool lift group flex h-full min-h-[168px] w-full flex-col p-4 text-left sm:min-h-[188px] sm:p-5" style={{ "--tool": f.color } as CSSProperties} aria-label={f.title}>
+                <span className="icon-disc h-11 w-11 shrink-0 ring-1 ring-black/10" style={{ backgroundColor: f.color }}>{f.icon}</span>
+                <span className="font-display mt-4 block text-[17px] font-extrabold leading-tight text-[var(--text)]">{f.title}</span>
+                <span className="mt-1.5 line-clamp-3 block text-[13px] font-medium leading-snug text-[var(--dim)]">{f.copy}</span>
                 <span className="mt-auto flex pt-4">
                   <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
                     <ArrowRight className="h-4 w-4 rtl:rotate-180" />
@@ -6603,89 +6602,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
         </div>
       </section>
 
-      {/* ------------------------------------------------ Companion (lime) */}
-      <Reveal>
-        <section aria-label={t("companion.title")} className="group relative rounded-[24px] bg-[var(--lime)] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
-          <div className="grid items-stretch md:grid-cols-2">
-            {/* A real photo (Pexels, Gustavo Fring): a woman in her
-                twenties smiling at her phone, shopping bags in her
-                other hand, on a warm cream studio background that
-                sits cleanly in the lime panel. On md+ the photo
-                breaks out of the panel's top edge (rounded corners
-                + shadow) — the pop-out Omar asked for. */}
-            <div className="taste-zoom relative min-h-[280px] rounded-t-[24px] sm:min-h-[320px] md:min-h-full md:rounded-[24px]">
-              <img src={companionImg} alt={t("companion.title")} className="absolute inset-0 h-full w-full rounded-t-[28px] object-cover object-[50%_18%] sm:rounded-t-[28px] md:-top-9 md:h-[calc(100%+2.25rem)] md:rounded-[26px] md:shadow-[0_30px_60px_rgba(23,19,33,0.35)]" loading="lazy" />
-            </div>
-            <div className="flex flex-col justify-center p-6 sm:p-10 lg:p-12">
-<h2 className="font-display text-[28px] font-black leading-[1.08] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
-              <ul className="mt-6 grid gap-3 text-[15px] font-semibold">
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-white/80 text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("companion.1")}</li>
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-negotiate)] text-[var(--on-sec)] ring-1 ring-black/10"><Handshake className="h-4 w-4" /></span> {t("companion.2")}</li>
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("companion.3")}</li>
-              </ul>
-              <button type="button" onClick={() => go("profile")} className="mt-7 inline-flex min-h-[52px] w-fit items-center gap-2 rounded-full bg-black px-7 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
-                {t("companion.cta")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
-              </button>
-            </div>
-          </div>
-        </section>
-      </Reveal>
-
-      {/* ------------------------------------------------ Real savings */}
-      {/* ONE item, compared properly: a single product picture with
-          the discount badge on it, and the same item's price at
-          several retailers — real brand logo + price per row, the
-          cheapest flagged, old price struck through next to the new
-          one. Prices are a labelled example (the EXAMPLE tag sits on
-          the picture); tapping the card asks Owlget to run the real
-          search for this product. */}
-      <section aria-label={t("savings.title")}>
-        <div className="lg:flex lg:items-center lg:gap-10">
-          <Reveal className="lg:w-72 lg:shrink-0">
-            <div className="min-w-0">
-              <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
-              <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
-            </div>
-          </Reveal>
-          <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
-            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift group block w-full overflow-hidden rounded-[20px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={t("save.cardAria", { name: t("prod.headphones"), discount: "-15%" })}>
-              <span className="grid sm:grid-cols-[240px_1fr]">
-                <span className="taste-zoom relative block">
-                  <img src={headphonesCut} alt={t("prod.headphonesAlt")} className="h-48 w-full object-contain p-4 sm:h-full" loading="lazy" />
-                  <span className="absolute right-3 top-3 rounded-full bg-[#ff7a59] px-2.5 py-1 font-display text-sm font-black text-[#171321] shadow ring-1 ring-black/10">-15%</span>
-                  <span className="absolute left-3 top-3 rounded-full bg-[#171321] px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow">{t("swipe.example")}</span>
-                </span>
-                <span className="block px-4 py-5 sm:px-6">
-                  <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="font-display text-lg font-black">{t("prod.headphones")}</span>
-                    <span className="text-sm font-semibold text-[var(--dim)] line-through">{fmt(24900)}</span>
-                    <span className="font-display text-xl font-black text-[var(--accent)]">{fmt(21200)}</span>
-                  </span>
-                  <span className="mt-4 grid gap-1">
-                    {[
-                      { retailer: "MediaMarkt", price: 21200, best: true },
-                      { retailer: "Amazon", price: 22900, best: false },
-                      { retailer: "Saturn", price: 23900, best: false },
-                      { retailer: "OTTO", price: 24900, best: false },
-                    ].map((r) => (
-                      <span key={r.retailer} className="flex min-h-10 items-center gap-2.5 rounded-2xl bg-[var(--surface-2)] px-3 py-1.5">
-                        <CompanyChip name={r.retailer} />
-                        {r.best && <span className="rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-black text-black">{t("deal.cheapest")}</span>}
-                        <span className={`ms-auto font-display text-[15px] ${r.best ? "font-black" : "font-bold text-[var(--dim)]"}`}>{fmt(r.price)}</span>
-                      </span>
-                    ))}
-                  </span>
-                  <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--accent)]">
-                    {t("savings.cta")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                  </span>
-                </span>
-              </span>
-            </button>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* Cars entry: one slim band under the retailer strip — the
+      {/* Cars entry: one slim band — the
           whole Motors category (find, true cost, auctions, sell,
           passport) behind two taps, no extra clutter on the page. */}
       <section aria-label={t("car.home.t")}>
@@ -6749,7 +6666,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
                       <span className="ms-auto shrink-0 text-[3.5cqw] text-[var(--dim)]">{t("home.justNow")}</span>
                     </div>
                     <p className="mt-[2cqw] text-[4.2cqw] font-bold leading-snug">{t("home.priceDropNotif", { name: t("home.coffee") })}</p>
-                    <p className="mt-[0.6cqw] text-[3.9cqw] text-[var(--dim)]">{fmt(44900)} · −18%</p>
+                    <p className="mt-[0.6cqw] text-[3.9cqw] text-[var(--dim)]">{t("home.notifLive")}</p>
                   </div>
                   {/* The rest of the Owlget notification family, same
                       lock-screen treatment: negotiation reply,
@@ -7069,16 +6986,11 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
     );
   }
 
+  const basketReady = q.handoff === "basket" || q.handoff === "checkout";
   const steps = [
-    // The "verified total" step is only TICKED when the total really
-    // is verified — i.e. delivery is known. With delivery unknown the
-    // product alone is verified and the total is only final at the
-    // retailer's checkout, so the step stays unticked (current) and
-    // says exactly that.
-    { label: q.deliveryAtCheckout ? t("buy.stepProductOnly") : t("buy.stepVerified"), state: !q.eligible ? "todo" as const : q.deliveryAtCheckout ? "current" as const : "done" as const },
     { label: t("buy.stepApprove"), state: phase === "quote" ? "current" as const : "done" as const },
+    { label: basketReady ? t("buy.stepBasket") : t("buy.stepNoBasket"), state: phase === "quote" ? "todo" as const : basketReady || phase === "done" ? "done" as const : "current" as const },
     { label: t("buy.stepPay", { retailer: q.retailer ?? "" }), state: phase === "pending" ? "current" as const : phase === "done" ? "done" as const : "todo" as const },
-    { label: t("buy.stepFiled"), state: phase === "done" ? "done" as const : "todo" as const },
   ];
 
   return (
@@ -7135,6 +7047,7 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
             </div>
           )}
 
+          <p className="mt-3 text-[13px] leading-relaxed text-[var(--dim)]">{t(`buy.handoff.${q.handoffKind}`, { retailer: q.retailer ?? "" })}</p>
           <ol className="mt-3 grid gap-1.5" aria-label={t("buy.stepsAria")}>
             {steps.map((s, i) => (
               <li key={i} className={`flex items-center gap-2 text-[13px] font-bold ${s.state === "todo" ? "text-[var(--dim)]" : "text-[var(--text)]"}`}>
@@ -7159,15 +7072,16 @@ function BuyFlowCard({ dealId, onFiled }: { dealId: number; onFiled?: (res: ApiR
                   opened → say it opened; unknown (deal was already
                   pending when the card loaded) → neutral wording
                   that claims nothing about a tab. */}
+              <p className="mt-1 text-[13px] leading-relaxed">{t(`buy.handoff.${q.handoffKind}`, { retailer: q.retailer ?? "" })}</p>
               {popupBlocked ? (
                 <p className="mt-1 text-[13px] font-bold leading-relaxed" role="alert">{t("buy.popupBlocked")}</p>
-              ) : (
-                <p className="mt-1 text-[13px] leading-relaxed">{t(pageOpened ? "buy.pendingOpened" : "buy.pendingBody", { retailer: q.retailer ?? "" })}</p>
-              )}
+              ) : pageOpened ? (
+                <p className="mt-1 text-[13px] leading-relaxed">{t(basketReady ? "buy.pendingBasket" : "buy.pendingProduct", { retailer: q.retailer ?? "" })}</p>
+              ) : null}
               <div className="mt-2.5 flex flex-wrap gap-2">
                 {q.checkoutUrl && (
                   <a href={q.checkoutUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--text)] px-4 text-sm font-bold text-[var(--bg)] transition-transform active:scale-95">
-                    {t("buy.openCheckout")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+                    {q.handoff === "product" ? t("buy.openProduct") : q.handoff === "checkout" ? t("buy.openPay") : t("buy.openBasket")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
                   </a>
                 )}
                 <button type="button" className={btnPrimary} disabled={confirmMut.isPending} onClick={() => { setErr(null); confirmMut.mutate(); }}>
@@ -8496,6 +8410,23 @@ export type Profile = {
   autoDealRefresh: boolean;
   payMode: "cash" | "installments"; payTermMonths: number | null;
 };
+/** Saved only when the visitor uses the theme toggle (or the profile theme control). */
+const THEME_CHOICE_KEY = "owlget-theme";
+export function resolveTheme(): "light" | "dark" {
+  try {
+    const choice = window.localStorage.getItem(THEME_CHOICE_KEY);
+    if (choice === "light" || choice === "dark") return choice;
+  } catch { /* private mode */ }
+  try {
+    if (window.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  } catch { /* no matchMedia */ }
+  return "dark";
+}
+function rememberThemeChoice(theme: "light" | "dark") {
+  try { window.localStorage.setItem(THEME_CHOICE_KEY, theme); } catch { /* private mode */ }
+  try { document.documentElement.dataset.theme = theme; document.documentElement.style.colorScheme = theme; } catch { /* no document */ }
+}
+
 export const DEFAULT_PROFILE: Profile = {
   name: "", email: "", avatar: "", avatarColor: "#ff9d87", country: "DE", currency: "EUR",
   language: "de-DE", monthlyBudgetCents: null, notifyPriceDrops: true,
@@ -10230,7 +10161,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage, apiNonce = 0 }: { 
           <span className={labelCls}>{t("profile.appearance")}</span>
           <div className="flex gap-2" role="radiogroup" aria-label={t("profile.themeAria")}>
             {(["dark", "light"] as const).map((th) => (
-              <button key={th} type="button" role="radio" aria-checked={form.theme === th} onClick={() => setForm({ ...form, theme: th })} className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-bold capitalize ${form.theme === th ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
+              <button key={th} type="button" role="radio" aria-checked={form.theme === th} onClick={() => { setForm({ ...form, theme: th }); rememberThemeChoice(th); onSaved({ ...profile, theme: th }); }} className={`inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-bold capitalize ${form.theme === th ? "bg-[var(--text)] text-[var(--bg)]" : "bg-[var(--surface-2)] text-[var(--text)]"}`}>
                 {th === "dark" ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />} {th === "dark" ? t("profile.dark") : t("profile.light")}
               </button>
             ))}
@@ -12582,15 +12513,27 @@ export function App() {
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [profile, setProfile] = useState<Profile>(() => {
-    try {
-      const saved = window.localStorage.getItem("modo-theme");
-      return { ...DEFAULT_PROFILE, theme: saved === "light" ? "light" : "dark" };
-    } catch { return DEFAULT_PROFILE; }
-  });
+  const [profile, setProfile] = useState<Profile>(() => ({ ...DEFAULT_PROFILE, theme: resolveTheme() }));
   useEffect(() => {
-    if (profileQuery.data?.profile) setProfile(profileQuery.data.profile);
+    const loaded = profileQuery.data?.profile;
+    if (!loaded) return;
+    // The device theme (toggle, else OS, else dark) is already painted.
+    // Do not replace it with a stored profile theme — that flashes.
+    setProfile((cur) => ({ ...loaded, theme: cur.theme }));
   }, [profileQuery.data]);
+  useEffect(() => {
+    let stored = false;
+    try { stored = localStorage.getItem(THEME_CHOICE_KEY) === "light" || localStorage.getItem(THEME_CHOICE_KEY) === "dark"; } catch { stored = false; }
+    if (stored || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const apply = () => {
+      try { if (localStorage.getItem(THEME_CHOICE_KEY) === "light" || localStorage.getItem(THEME_CHOICE_KEY) === "dark") return; } catch { return; }
+      const next = mq.matches ? "light" : "dark";
+      setProfile((cur) => (cur.theme === next ? cur : { ...cur, theme: next }));
+    };
+    mq.addEventListener?.("change", apply);
+    return () => mq.removeEventListener?.("change", apply);
+  }, []);
   // Language: profile is the durable source; localStorage gives an
   // instant first paint. Browser language is the first-run default.
   const profileLangApplied = useRef(false);
@@ -12610,18 +12553,26 @@ export function App() {
   }
   const theme = profile.theme;
   useEffect(() => {
-    try { window.localStorage.setItem("modo-theme", theme); } catch { /* private mode */ }
-    // Mirror the theme onto <html> as well as the app root div:
-    // portalled surfaces (the site-tour dialog) render outside the
-    // app div, and they must inherit the same theme tokens instead of
-    // falling back to the :root (dark) defaults.
-    try { document.documentElement.dataset.theme = theme; } catch { /* no document */ }
+    // Mirror onto <html> for portalled surfaces. Do not write storage
+    // here — that would freeze the OS default as if the visitor had toggled.
+    try {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#faf6f0" : "#150e18");
+    } catch { /* no document */ }
   }, [theme]);
 
-  function persistProfile(next: Profile) {
+  function persistProfile(next: Profile, opts?: { rememberTheme?: boolean }) {
     setProfile(next);
     setCurrency(next.currency || "EUR");
-    try { window.localStorage.setItem("modo-country", next.country || ""); window.localStorage.setItem("modo-currency", next.currency || "EUR"); } catch { /* private mode */ }
+    if (opts?.rememberTheme) rememberThemeChoice(next.theme);
+    try {
+      window.localStorage.setItem("modo-country", next.country || "");
+      window.localStorage.setItem("modo-currency", next.currency || "EUR");
+    } catch { /* private mode */ }
+    // A guest toggle must not write the owner's profile. Theme stays
+    // on this device until the visitor signs in.
+    if (!getSessionToken()) return;
     void api.updateProfile(next).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {});
   }
   function changeCountry(code: string) {
@@ -12633,7 +12584,7 @@ export function App() {
     persistProfile({ ...profile, country: code, currency: c.currency });
   }
   function toggleTheme() {
-    persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" });
+    persistProfile({ ...profile, theme: theme === "dark" ? "light" : "dark" }, { rememberTheme: true });
   }
 
   // Navigation must land at the TOP of the new page with its heading
@@ -12775,10 +12726,10 @@ export function App() {
         className="sticky top-0 z-30 bg-[var(--header-bg)] text-[var(--header-text)] shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
       >
         <div className="mx-auto flex w-full max-w-7xl flex-nowrap items-center gap-0.5 px-2 py-2.5 min-[480px]:gap-1.5 min-[480px]:px-4 sm:gap-2.5 sm:px-6 lg:px-10">
-          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex shrink-0 items-center gap-1 text-[15px] leading-none min-[360px]:text-[18px] min-[480px]:gap-2 min-[480px]:text-[22px] sm:text-[30px]">
+          <button type="button" onClick={() => go("home")} aria-label={t("header.homeAria")} className="owlget-logo font-display flex min-w-0 shrink items-center gap-1 text-[15px] leading-none min-[360px]:text-[18px] min-[480px]:gap-2 min-[480px]:text-[22px] sm:text-[30px]">
             <OwlMark size={24} className="shrink-0 sm:hidden" />
             <OwlMark size={30} className="hidden shrink-0 sm:block" />
-            <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
+            <span className="truncate">OWLGET<span className="text-[#ff7a59]">.</span></span>
           </button>
           {/* Below lg: search is a single icon button — never a wide
               bar or full-width row. Tapping it opens Ask Owlget, where
@@ -12919,7 +12870,7 @@ export function App() {
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
           {tab === "messages" && <MessagesView go={go} />}
-          {tab === "library" && <LibraryView ask={ask} />}
+          {tab === "library" && <LibraryView ask={ask} go={go} />}
           {tab === "sell" && <SellView go={go} ask={ask} />}
           {tab === "lists" && <TogetherView ask={ask} />}
           {tab === "profile" && <ProfileView profile={profile} onSaved={setProfile} go={go} ask={ask} apiNonce={apiNonce} onLanguage={(loc) => { setLang(langFromLocale(loc)); persistProfile({ ...profile, language: loc }); }} />}
