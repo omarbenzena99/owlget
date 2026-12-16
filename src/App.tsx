@@ -2815,16 +2815,7 @@ function LibraryView({ ask, go }: { ask: (text: string) => void; go: (t: Tab) =>
   const queryClient = useQueryClient();
   const accessQ = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const items = useQuery({ queryKey: ["owned"], queryFn: () => api.listOwned({}), enabled: accessQ.data?.signedIn === true });
-  if (accessQ.data && accessQ.data.signedIn !== true) {
-    return (
-      <section className="mx-auto grid w-full max-w-lg gap-3 rounded-[24px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
-        <span className="icon-disc h-11 w-11 bg-[var(--sec-library)] text-[#171321] ring-1 ring-black/10"><PackageCheck className="h-5 w-5" aria-hidden /></span>
-        <h2 className="font-display text-2xl font-black tracking-tight">{t("sec.own")}</h2>
-        <p className="text-sm leading-relaxed text-[var(--dim)]">{t("lib.signInBody")}</p>
-        <button type="button" className={`${btnPrimary} w-fit`} onClick={() => go("profile")}>{t("lib.signInCta")}</button>
-      </section>
-    );
-  }
+  const signedOut = accessQ.data != null && accessQ.data.signedIn !== true;
   const [showForm, setShowForm] = useState(false);
   const [tool, setTool] = useState("receipt");
   const [name, setName] = useState("");
@@ -2907,6 +2898,17 @@ function LibraryView({ ask, go }: { ask: (text: string) => void; go: (t: Tab) =>
     },
     onError: (e) => setError(e instanceof Error ? e.message : t("err.addProduct")),
   });
+
+  if (signedOut) {
+    return (
+      <section className="mx-auto grid w-full max-w-lg gap-3 rounded-[24px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
+        <span className="icon-disc h-11 w-11 bg-[var(--sec-library)] text-[#171321] ring-1 ring-black/10"><PackageCheck className="h-5 w-5" aria-hidden /></span>
+        <h2 className="font-display text-2xl font-black tracking-tight">{t("sec.own")}</h2>
+        <p className="text-sm leading-relaxed text-[var(--dim)]">{t("lib.signInBody")}</p>
+        <button type="button" className={`${btnPrimary} w-fit`} onClick={() => go("profile")}>{t("lib.signInCta")}</button>
+      </section>
+    );
+  }
 
   return (
     <div className="grid min-w-0 gap-3 [&>*]:min-w-0">
@@ -9418,11 +9420,13 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
       setErr(null);
       // Attach the account identity to the editable profile. Nothing else
       // in the profile, and no saved data, is touched.
-      const next: Profile = { ...profile, name: res.user.name || profile.name, email: res.user.email };
+      const next: Profile = { ...profile, name: res.user.name || profile.name, email: res.user.email, language: localeOf(getLang()) };
       void api.updateProfile(next).then(() => {
         onProfileSync(next);
         queryClient.invalidateQueries({ queryKey: ["profile"] });
+        queryClient.invalidateQueries({ queryKey: ["access"] });
       }).catch(() => {});
+      queryClient.invalidateQueries({ queryKey: ["access"] });
     } else {
       setErr(errText(res.error));
     }
@@ -9453,6 +9457,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
       setSessionToken(null);
       setToken("");
       queryClient.invalidateQueries({ queryKey: ["account"] });
+      queryClient.invalidateQueries({ queryKey: ["access"] });
     },
   });
 
@@ -10225,6 +10230,23 @@ function StatusRows() {
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{r.body}</p>
         </section>
       ))}
+    </div>
+  );
+}
+
+function isUnknownPath(): boolean {
+  if (typeof window === "undefined") return false;
+  const path = window.location.pathname;
+  return path !== "/" && path !== "/index.html";
+}
+
+function UnknownPath() {
+  useLang();
+  return (
+    <div className="mx-auto grid w-full max-w-lg gap-4 py-8">
+      <h1 className="font-display text-4xl font-black tracking-tight text-[var(--text)]">{t("notfound.title")}</h1>
+      <p className="text-base leading-6 text-[var(--dim)]">{t("notfound.body")}</p>
+      <a href="/" className={`${btnPrimary} w-fit`}>{t("notfound.home")}</a>
     </div>
   );
 }
@@ -11938,7 +11960,7 @@ function SellView({ go, ask }: { go: (t: Tab) => void; ask: (text: string) => vo
                     <button key={p.id} type="button" aria-pressed={on} aria-label={`${p.name} — ${kindLabel}`} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`flex min-h-12 items-center gap-2 rounded-2xl px-2.5 py-1.5 text-left ring-2 transition-transform active:scale-95 ${on ? "bg-[var(--surface-2)] ring-[var(--lime)]" : "bg-[var(--surface-2)] ring-transparent opacity-75"}`}>
                       <ChannelLogo name={p.name} tile="h-7 w-12" />
                       <span className="min-w-0">
-                        <span className="block truncate text-[13px] font-bold leading-tight text-[var(--text)]">{p.name}</span>
+                        <span className="block text-[13px] font-bold leading-tight text-[var(--text)]">{p.name}</span>
                         <span className="block text-[11px] font-bold leading-tight text-[var(--dim)]">{kindLabel}</span>
                       </span>
                       {on && <Check className="ms-auto h-4 w-4 shrink-0 text-[var(--text)]" aria-hidden />}
@@ -12845,6 +12867,8 @@ export function App() {
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-7xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-10 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
+          {isUnknownPath() ? <UnknownPath /> : (
+            <>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
           {tab === "deals" && <ShopView go={go} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
@@ -12860,6 +12884,8 @@ export function App() {
           )}
           {tab === "premium" && <PremiumPage go={go} />}
           {tab === "info" && <InfoView page={infoPage} go={go} ask={ask} />}
+            </>
+          )}
           </ViewBoundary>
         </div>
       </main>
@@ -12928,11 +12954,11 @@ export function App() {
               { id: "library" as Tab, label: t("sec.own") },
               { id: "profile" as Tab, label: t("header.profile") },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id ? "nav-active-pill text-[var(--text)]" : "text-[var(--dim)]"}`}>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[64px] flex-col items-center justify-center gap-1 px-0.5 py-1 text-center text-[10.5px] font-bold leading-tight transition-transform active:scale-95 ${tab === b.id ? "nav-active-pill text-[var(--text)]" : "text-[var(--dim)]"}`}>
                 {b.id === "chat"
                   ? <span className="flex h-8 w-11 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[var(--on-sec)] ring-1 ring-black/10"><MessageCircle className="h-5 w-5" aria-hidden /></span>
                   : <span className={tab === b.id ? "" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}
-                <span className="max-w-full truncate px-0.5">{b.label}</span>
+                <span className="max-w-full">{b.label}</span>
               </button>
             ))}
           </div>

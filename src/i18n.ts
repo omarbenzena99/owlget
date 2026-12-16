@@ -3165,3 +3165,15 @@ const EXTRA38: Partial<Record<Lang, Dict>> = {
 };
 for (const l of Object.keys(EXTRA38) as Lang[]) { const d = EXTRA38[l]; if (d) Object.assign(DICTS[l], d); }
 
+const EXTRA39: Partial<Record<Lang, Dict>> = {
+  en: { "notfound.title": "Page not found", "notfound.body": "This address is not a page on Owlget.", "notfound.home": "Back to Owlget" },
+  de: { "notfound.title": "Seite nicht gefunden", "notfound.body": "Diese Adresse ist keine Seite auf Owlget.", "notfound.home": "Zurück zu Owlget" },
+  es: { "notfound.title": "Página no encontrada", "notfound.body": "Esta dirección no es una página de Owlget.", "notfound.home": "Volver a Owlget" },
+  fr: { "notfound.title": "Page introuvable", "notfound.body": "Cette adresse n'est pas une page d'Owlget.", "notfound.home": "Retour à Owlget" },
+  it: { "notfound.title": "Pagina non trovata", "notfound.body": "Questo indirizzo non è una pagina di Owlget.", "notfound.home": "Torna a Owlget" },
+  nl: { "notfound.title": "Pagina niet gevonden", "notfound.body": "Dit adres is geen pagina op Owlget.", "notfound.home": "Terug naar Owlget" },
+  pl: { "notfound.title": "Nie znaleziono strony", "notfound.body": "Ten adres nie jest stroną Owlget.", "notfound.home": "Wróć do Owlget" },
+  tr: { "notfound.title": "Sayfa bulunamadı", "notfound.body": "Bu adres Owlget'te bir sayfa değil.", "notfound.home": "Owlget'e dön" },
+};
+for (const l of Object.keys(EXTRA39) as Lang[]) { const d = EXTRA39[l]; if (d) Object.assign(DICTS[l], d); }
+
