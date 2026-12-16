@@ -6482,7 +6482,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               {t("hero.badge")}
             </span>
             <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-[-0.035em] text-[var(--hero-text)] sm:text-[58px] lg:text-[68px]">
-              {t("hero.title").split("\n").map((line, i) => (<span key={i} className="hero-in block" style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
+              {t("hero.title").split("\n").map((line, i, lines) => (<span key={i} className={`hero-in block${i === lines.length - 1 ? " hero-accent" : ""}`} style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
             </h1>
             <p className="hero-in mt-5 max-w-md text-base font-medium leading-[1.6] text-[var(--hero-sub)] sm:text-[17px]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
               {t("hero.sub")}

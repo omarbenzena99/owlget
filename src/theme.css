@@ -597,12 +597,12 @@ body {
   box-shadow: 0 18px 40px rgba(23, 18, 33, 0.16), inset 0 0 0 1px rgba(36, 16, 22, 0.10);
 }
 
-/* ---------- Skills pass 2026-12-14 (Taste / Impeccable / Emil /
-   mobile-native / animate, real installed skills) ----------
-   Hero accent line: lime on the dark plum hero, deep coral on the
-   light cream hero — same brand, readable in both themes. */
+/* Last line of the hero headline. Dark mode uses the brand lime
+   (#cdf463, about 13:1 on the plum hero). The same lime on the cream
+   hero is about 1:1, so light mode uses a deeper green of that family
+   (#3f6b12, about 4.8:1 on the cream). */
 .hero-accent { color: #cdf463; }
-[data-theme="light"] .hero-accent { color: #c93a22; }
+[data-theme="light"] .hero-accent { color: #3f6b12; }
 
 /* Emil/animate: one strong ease-out token; press feedback 140ms,
    scale .97; hover only where a fine pointer can really hover, so
