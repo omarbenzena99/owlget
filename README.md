@@ -48,6 +48,23 @@ fallbacks, honest "no offers found" verdicts — never invented prices).
    database: true, envKeys: {…} }`, then register an account, run a deal
    search, and repeat the two-account isolation check on the live URL.
 
+## Stripe Premium webhook
+
+Checkout uses `STRIPE_SECRET_KEY` and `STRIPE_PRICE_ID`. Entitlement is
+stored only after Stripe says the session is paid (`confirmPremiumCheckout`
+on return, or the webhook).
+
+`STRIPE_WEBHOOK_SECRET` is required for renewals and cancellations. In
+Stripe → Developers → Webhooks, add:
+
+`https://owlget.vercel.app/api/stripe-webhook`
+
+Events: `checkout.session.completed`, `customer.subscription.updated`,
+`customer.subscription.deleted`. Paste the `whsec_` value as
+`STRIPE_WEBHOOK_SECRET`. If it is missing, `POST /api/stripe-webhook`
+returns 503 and logs that the secret is not set. No secret belongs in
+the repo.
+
 Optional hardening: `OWLGET_REQUIRE_AUTH=1` makes all data actions require
 a signed-in session on this public deployment (default off = the Muse app's
 behaviour: anonymous calls use the owner scope, signed-in accounts are fully

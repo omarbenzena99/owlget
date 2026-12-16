@@ -4,6 +4,27 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      // Paint the right theme before CSS or React. A saved toggle wins;
+      // otherwise follow the OS; if the OS has no preference, use dark.
+      (function () {
+        var theme = "dark";
+        try {
+          var choice = localStorage.getItem("owlget-theme");
+          if (choice === "light" || choice === "dark") theme = choice;
+          else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) theme = "light";
+        } catch (e) {}
+        var root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+        root.style.colorScheme = theme;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", theme === "light" ? "#faf6f0" : "#150e18");
+      })();
+    </script>
+    <style>
+      html, body { background: #150e18; color: #fff8f1; }
+      html[data-theme="light"], html[data-theme="light"] body { background: #faf6f0; color: #171321; }
+    </style>
     <meta name="description" content="Owlget — find it, compare it, get it smarter. Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
     <meta name="theme-color" content="#251a2d" />
 <meta name="robots" content="index, follow" />
@@ -12,8 +33,14 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Owlget" />
     <meta property="og:title" content="Owlget — Find it. Compare it. Get it smarter." />
+    <link rel="canonical" href="https://owlget.vercel.app/" />
+    <meta property="og:url" content="https://owlget.vercel.app/" />
+    <meta property="og:image" content="https://owlget.vercel.app/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:description" content="Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:image" content="https://owlget.vercel.app/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Owlget — Find it. Compare it. Get it smarter." />
     <meta name="twitter:description" content="Owl get it for you: price comparison, deal tracking, negotiation help and a digital passport for everything you own." />
     <script type="application/ld+json">
