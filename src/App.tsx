@@ -8208,8 +8208,8 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                   { text: t("chat.chip5"), icon: <PiggyBank className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-profile)]", ask: false },
                   { text: t("chat.chip6"), icon: <PackageCheck className="h-5 w-5" aria-hidden />, bg: "bg-[var(--sec-scan)]", ask: false },
                 ].map((c) => (
-                  <button key={c.text} type="button" disabled={busy} onClick={() => { if (c.ask) askWhichProduct(); else void send(c.text); }} className="flex min-h-[76px] flex-col gap-2 rounded-[18px] bg-white p-3 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-[0.97] disabled:opacity-50">
-                    <span className={`flex h-8 w-8 items-center justify-center rounded-full ring-1 ring-black/10 [&>svg]:h-4 [&>svg]:w-4 ${c.bg}`}>{c.icon}</span>
+                  <button key={c.text} type="button" disabled={busy} onClick={() => { if (c.ask) askWhichProduct(); else void send(c.text); }} className="flex min-h-[76px] flex-col gap-2 rounded-[18px] bg-white p-3 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 transition-transform active:scale-[0.97] disabled:opacity-50 dark:bg-[#231830] dark:text-[#fff8f1] dark:ring-white/10">
+                    <span className={`flex h-8 w-8 items-center justify-center rounded-full text-[#171321] ring-1 ring-black/10 [&>svg]:h-4 [&>svg]:w-4 ${c.bg}`}>{c.icon}</span>
                     <span className="text-[12.5px] font-bold leading-snug">{c.text}</span>
                   </button>
                 ))}
