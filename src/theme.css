@@ -87,13 +87,13 @@
   --sec-home: #fdeeda;
   --sec-chat: #ffd166;
   --sec-deals: #cdf463;
-  --sec-negotiate: #c4b5fd;
-  --sec-library: #7dd3fc;
-  --sec-sell: #ff7a59;
-  --sec-together: #fb7185;
-  --sec-profile: #6ee7b7;
-  --sec-wishlist: #fda4af;
-  --sec-scan: #5eead4;
+  --sec-negotiate: #cdb4ff;
+  --sec-library: #a8dcff;
+  --sec-sell: #ff9d87;
+  --sec-together: #ffc2d9;
+  --sec-profile: #b8ecd4;
+  --sec-wishlist: #ffb3c7;
+  --sec-scan: #9be3d8;
   --sec-premium: #f5c86b;
   --on-sec: #171321;
 }
@@ -159,11 +159,6 @@
   }
   table { border-collapse: separate; border-spacing: 0 8px; }
   thead { display: none; }
-  /* Keyboard only. Programmatic focus (and mouse clicks) must not
-     paint the green ring — that ring was landing on the hero h1. */
-  :focus:not(:focus-visible) {
-    outline: none;
-  }
   :focus-visible {
     outline: 3px solid #7cb518;
     outline-offset: 2px;
@@ -597,12 +592,12 @@ body {
   box-shadow: 0 18px 40px rgba(23, 18, 33, 0.16), inset 0 0 0 1px rgba(36, 16, 22, 0.10);
 }
 
-/* Last line of the hero headline. Dark mode uses the brand lime
-   (#cdf463, about 13:1 on the plum hero). The same lime on the cream
-   hero is about 1:1, so light mode uses a deeper green of that family
-   (#3f6b12, about 4.8:1 on the cream). */
+/* ---------- Skills pass 2026-12-14 (Taste / Impeccable / Emil /
+   mobile-native / animate, real installed skills) ----------
+   Hero accent line: lime on the dark plum hero, deep coral on the
+   light cream hero — same brand, readable in both themes. */
 .hero-accent { color: #cdf463; }
-[data-theme="light"] .hero-accent { color: #3f6b12; }
+[data-theme="light"] .hero-accent { color: #c93a22; }
 
 /* Emil/animate: one strong ease-out token; press feedback 140ms,
    scale .97; hover only where a fine pointer can really hover, so
@@ -728,13 +723,13 @@ input, textarea { caret-color: #ff7a59; }
   --header-bg: #1a1122;
   --footer-bg: #100a16;
   --shadow-card: 0 1px 2px rgba(0,0,0,0.22), 0 12px 32px rgba(0,0,0,0.26);
-  --sec-negotiate: #c4b5fd;
-  --sec-library: #7dd3fc;
-  --sec-sell: #ff7a59;
-  --sec-together: #fb7185;
-  --sec-profile: #6ee7b7;
-  --sec-wishlist: #fda4af;
-  --sec-scan: #5eead4;
+  --sec-negotiate: #c9a7ff;
+  --sec-library: #8fd3ff;
+  --sec-sell: #ff9a7a;
+  --sec-together: #ffb3d1;
+  --sec-profile: #8fe3c0;
+  --sec-wishlist: #ffa8c0;
+  --sec-scan: #8fe0d2;
 }
 [data-theme="light"] {
   --bg: #faf6f0;
@@ -757,80 +752,82 @@ input, textarea { caret-color: #ff7a59; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), var(--shadow-card);
 }
 .sec-top { box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), var(--shadow-card); }
-/* Light hero ground, exactly the pre-redesign peach. Dark mode is
-   left to the earlier [data-theme="dark"] .hero-taste rule. */
+/* Hero: same deep plum, richer and calmer — glows softened so the
+   phone and headline carry the screen, not the background. */
+[data-theme="dark"] .hero-taste {
+  background:
+    radial-gradient(560px 380px at 88% 2%, rgba(205,244,99,0.14), transparent 62%),
+    radial-gradient(500px 360px at 0% 100%, rgba(255,122,89,0.15), transparent 60%),
+    linear-gradient(150deg, #2c1736 0%, #22102c 52%, #160a1d 100%);
+}
 .hero-taste {
   background:
     radial-gradient(520px 340px at 88% 4%, rgba(205,244,99,0.42), transparent 62%),
     radial-gradient(460px 320px at 2% 98%, rgba(255,122,89,0.20), transparent 60%),
     linear-gradient(135deg, #fdf0dc 0%, #f8e5cb 55%, #f4dcbf 100%);
 }
-.hero-eyebrow {
-  background: rgba(23, 19, 33, 0.05);
-  color: #171321;
+
+/* Hero items (Omar, 2026-12-17): real product cut-outs float gently
+   around the phone on section-colour discs. One calm bob, staggered
+   by inline animation-delay; the global reduced-motion rule above
+   collapses it. No drop-shadow — the cut edges carry themselves. */
+@keyframes owlget-hero-item-float {
+  from { transform: translateY(-3px) rotate(-1.2deg); }
+  to { transform: translateY(3px) rotate(1.2deg); }
 }
-[data-theme="dark"] .hero-eyebrow {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff8f1;
+.hero-item-float {
+  animation: owlget-hero-item-float 3.6s ease-in-out infinite alternate;
+  will-change: transform;
 }
-/* Homepage tools: one surface, one radius, the section colour only
-   as a top rule and the icon disc — not a pastel tile. */
-.home-tool {
-  background: var(--surface);
-  color: var(--text);
+
+/* ---------- Sections v2 (2026-12-17, Omar: cleaner, better organised) ----------
+   Inspiration patterns from modern shopping/fintech apps, Owlget brand kept:
+   one compact section header, one segmented tab bar, quick-action tiles,
+   grouped list cards, secondary forms behind disclosure, less copy.
+   Homepage hero/bottom untouched. */
+.owl-card {
   border-radius: 24px;
-  border: 1px solid var(--border);
-  border-top: 4px solid var(--tool, var(--sec-deals));
+  background: var(--surface);
   box-shadow: var(--shadow-card);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
 }
-.home-tool .icon-disc { color: #171321; }
-.nav-active-pill { box-shadow: inset 0 -2px 0 currentColor; }
+.owl-segment {
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+.owl-segment > button { min-width: 0; }
+.owl-disclosure > summary { list-style: none; cursor: pointer; }
+.owl-disclosure > summary::-webkit-details-marker { display: none; }
+.owl-disclosure .owl-chev { transition: transform 200ms var(--ease-out); }
+.owl-disclosure[open ] .owl-chev { transform: rotate(180deg); }
+/* Section header: same colour story, calmer and more modern —
+   soft radial light from the section colour, no hard top stripe. */
+.sec-top { border-radius: 28px; }
+.flat-top.sec-top::before { display: none; }
+.sec-top::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(340px 180px at 92% -30%, rgba(255,255,255,0.28), transparent 65%),
+    radial-gradient(300px 200px at -10% 120%, rgba(255,255,255,0.14), transparent 65%);
+}
+[data-theme="dark"] .sec-top::after {
+  background:
+    radial-gradient(340px 180px at 92% -30%, color-mix(in srgb, var(--sec-accent, #cdf463) 34%, transparent), transparent 65%),
+    radial-gradient(300px 200px at -10% 120%, rgba(255,255,255,0.06), transparent 65%);
+}
+.sec-top > * { position: relative; z-index: 1; }
 
-/* Apple-style scroll: the phone eases back as the hero leaves.
-   CSS scroll-driven animations only — no motion library. */
-@keyframes owlget-phone-scroll {
-  to { transform: scale(0.94) translateY(16px); }
-}
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .phone-scroll {
-      animation: owlget-phone-scroll linear both;
-      animation-timeline: view();
-      animation-range: exit 0% exit 80%;
-    }
-  }
-}
-
-/* Section pages: a calm card, colour only as the top accent.
-   Later than the pastel .sec-top so this one wins. */
-.sec-top {
-  --hero-text: #171321;
-  --hero-sub: rgba(23, 19, 33, 0.62);
-  --text: #171321;
-  --dim: rgba(23, 19, 33, 0.62);
-  --surface: #ffffff;
-  --surface-2: #f3f3f1;
-  --header-chip: rgba(23, 19, 33, 0.05);
-  --border: rgba(23, 19, 33, 0.08);
-  color: #171321;
-  background: #ffffff;
-  background-image: none;
-  border-radius: 28px;
-}
-.sec-top::before {
-  height: 4px;
-  background: var(--sec-accent, #cdf463);
-}
-[data-theme="dark"] .sec-top {
-  --hero-text: #fff8f1;
-  --hero-sub: rgba(255, 248, 241, 0.72);
-  --text: #fff8f1;
-  --dim: rgba(255, 248, 241, 0.72);
-  --surface: rgba(255, 255, 255, 0.06);
-  --surface-2: rgba(255, 255, 255, 0.08);
-  --header-chip: rgba(255, 255, 255, 0.08);
-  --border: rgba(255, 255, 255, 0.1);
-  color: #fff8f1;
-  background: #1c1424;
-  background-image: none;
+/* Many-tab segments on phones: labels only, icons return on wider screens. */
+@media (max-width: 519px) {
+  .owl-segment-many .icon-disc { display: none; }
 }
