@@ -14,10 +14,10 @@ export function fmt(cents: number | null | undefined): string {
 }
 
 export const inputCls =
-  "min-h-12 w-full min-w-0 rounded-full border-0 bg-[var(--surface-2)] px-5 py-3 text-base text-[var(--text)] placeholder:text-[var(--dim)] ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
-export const labelCls = "mb-1.5 block text-sm font-semibold text-[var(--text)]";
+  "min-h-12 w-full min-w-0 rounded-2xl border-0 bg-[var(--surface-2)] px-4 py-3 text-base text-[var(--text)] placeholder:text-[var(--dim)] ring-1 ring-[var(--border)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]";
+export const labelCls = "mb-1.5 block text-[13px] font-bold text-[var(--text)]";
 export const btnPrimary =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_8px_20px_rgba(23,18,33,0.22)] ring-1 ring-black/10 transition-transform active:scale-[0.98] disabled:opacity-50";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-bold tracking-tight text-[var(--on-accent)] shadow-[0_6px_16px_rgba(23,18,33,0.18)] ring-1 ring-black/10 transition-transform active:scale-[0.98] disabled:opacity-50";
 export const btnLime =
   "inline-flex items-center justify-center gap-2 rounded-full bg-[#cdf463] px-7 py-3.5 text-[15px] font-bold tracking-tight text-black shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 min-h-12 w-full sm:w-auto";
 export const btnGhost =
