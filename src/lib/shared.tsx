@@ -110,7 +110,8 @@ export function installErrorCapture() {
 export type ConsentChoice = { decided: boolean; optional: boolean };
 const CONSENT_KEY = "owlget-consent-v1";
 function optionalStoreKeys(): string[] {
-  return ["modo-chat-v1", "owlget-deck-v1", "owlget-deck-streak", ERROR_LOG_KEY, "modo-onboarding-dismissed"];
+  return ["modo-chat-v1",
+    "modo-last-deal-v1", "owlget-deck-v1", "owlget-deck-streak", ERROR_LOG_KEY, "modo-onboarding-dismissed"];
 }
 export function readConsent(): ConsentChoice {
   // Read from every store the choice was written to: localStorage is
