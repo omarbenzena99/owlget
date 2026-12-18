@@ -831,3 +831,20 @@ input, textarea { caret-color: #ff7a59; }
 @media (max-width: 519px) {
   .owl-segment-many .icon-disc { display: none; }
 }
+
+/* P1 hardening: date fields never overflow their card on narrow
+   phones; disabled controls visibly read as disabled in both themes;
+   decorative section glows stay behind content. */
+input[type="date"], input[type="time"], input[type="datetime-local"] {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+button:disabled, [aria-disabled="true"] {
+  opacity: 0.45;
+  filter: saturate(0.55);
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.sec-top::after { z-index: 0; }

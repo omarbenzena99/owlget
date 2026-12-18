@@ -309,8 +309,35 @@ function clientIsRefurbOffer(o: ClientOffer): boolean {
 }
 function clientHeadlineEligible(o: ClientOffer, allowRefurb: boolean): boolean {
   if (o.stock === "out") return false;
-  if (!allowRefurb && clientIsRefurbOffer(o)) return false;
+  // Mirror the server: used cars are the normal market, not
+  // refurbished electronics — a "gebraucht" car stays headline-eligible.
+  const isCar = o.carYear != null || o.carKm != null || o.carFuel != null || o.carSellerKind != null || o.carAuction;
+  if (!allowRefurb && !isCar && clientIsRefurbOffer(o)) return false;
   return true;
+}
+// The offers chat may show, in the order it shows them: headline-
+// eligible, non-risky, cheapest true total first. With a budget,
+// within-budget offers win; if none fit, only the cheapest is shown
+// and the summary labels it over budget — never silently mixed in.
+export function chatDisplayOffers(deal: Deal): { offers: ClientOffer[]; overBudget: boolean } {
+  const allowRefurb = clientWantsRefurbished(deal.query);
+  const eligible = deal.offers
+    .filter((o) => clientHeadlineEligible(o, allowRefurb) && !o.isRisky)
+    .sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents) || a.priceCents - b.priceCents);
+  if (deal.budgetCents != null) {
+    const within = eligible.filter((o) => (o.totalCents || o.priceCents) <= deal.budgetCents!);
+    if (within.length > 0) return { offers: within.slice(0, 4), overBudget: false };
+    return { offers: eligible.slice(0, 1), overBudget: eligible.length > 0 };
+  }
+  return { offers: eligible.slice(0, 4), overBudget: false };
+}
+function chatDealSummary(deal: Deal): string {
+  const { offers, overBudget } = chatDisplayOffers(deal);
+  const best = offers[0];
+  if (!best) return t("chat.none");
+  return overBudget && deal.budgetCents != null
+    ? t("chat.foundOver", { n: String(deal.offers.length), budget: fmt(deal.budgetCents), price: fmt(best.priceCents), retailer: best.retailer })
+    : t("chat.found", { n: String(deal.offers.length), price: fmt(best.priceCents), retailer: best.retailer });
 }
 // Index of the ONE best offer, or -1 when nothing is eligible.
 // Flagged (server) offer wins; otherwise the cheapest eligible
@@ -498,6 +525,8 @@ function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal
   const [url, setUrl] = useState("");
   const [budget, setBudget] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
   const profQ = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
   const [payMode, setPayMode] = useState<"cash" | "installments">("cash");
   const [payTerm, setPayTerm] = useState<number | null>(12);
@@ -530,16 +559,20 @@ function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal
       });
     },
     onSuccess: (res) => {
+      // Inputs stay filled: clearing them on an empty/failed search
+      // read as a silent failure, and keeping them lets the user
+      // tweak and retry. A visible status always announces the outcome.
       setLastDeal(res.deal.id === -1 ? res.deal : null);
-      setQuery("");
-      setUrl("");
-      setBudget("");
-      // Only the deals list changed — invalidating EVERY query
-      // refetched profile/dashboard/etc. behind the result.
+      const best = clientBestOffer(res.deal.offers, res.deal.query);
+      setStatus(res.deal.offers.length > 0 && best
+        ? t("deals.ask.found", { n: String(res.deal.offers.length), price: fmt(best.priceCents), retailer: best.retailer })
+        : t("deals.ask.none"));
+      setError(null);
       queryClient.invalidateQueries({ queryKey: ["deals"] });
       onDone(res.deal);
+      window.setTimeout(() => statusRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : t("deals.ask.errSearch")),
+    onError: () => { setStatus(null); setError(t("deals.ask.failed")); },
   });
   const trackTransient = useMutation({
     mutationFn: async (d: Deal) => api.addWishlistItem({ name: dealTitle(d.query), category: "Other", ...(d.budgetCents != null ? { targetPriceCents: d.budgetCents } : {}) }),
@@ -632,6 +665,9 @@ function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal
           <p className="min-w-0 flex-1 text-xs font-medium leading-snug text-[var(--hero-sub)]">{payMode === "cash" ? t("pay.hintCash") : t("pay.hintInst")}</p>
         </div>
         <FormError message={error} />
+        {status && (
+          <div ref={statusRef} role="status" className="rounded-2xl bg-[var(--surface)] px-4 py-3 text-sm font-bold leading-relaxed text-[var(--text)] ring-1 ring-[var(--border)]">{status}</div>
+        )}
         <button type="submit" className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#171321] px-7 py-3.5 text-[15px] font-bold tracking-tight text-white shadow-[0_12px_30px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.98] disabled:opacity-50 sm:w-auto" disabled={run.isPending}>
           {run.isPending ? (
             <>
@@ -971,16 +1007,18 @@ function DealCard({ deal }: { deal: Deal }) {
   const negotiateOffer = useMutation({
     mutationFn: (o: Deal["offers"][number]) =>
       api.createNegotiation({
-        productName: dealTitle(deal.query),
+        productName: (o.title ?? dealTitle(deal.query)).slice(0, 200),
         retailer: o.retailer,
-        dealRequestId: deal.id,
-        ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}),
+        ...(deal.id > 0 ? { dealRequestId: deal.id } : {}),
+        sellerPriceCents: o.totalCents || o.priceCents,
+        ...(o.url ? { productUrl: o.url } : {}),
+        ...(deal.budgetCents != null ? { targetPriceCents: Math.min(deal.budgetCents, 100_000_000) } : {}),
       }),
     onSuccess: (r) => {
       setNegMsg(t("deal.negReady", { retailer: r.negotiation.retailer }));
       queryClient.invalidateQueries();
     },
-    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setNegMsg(t("deal.negFailed")),
   });
   const startGroup = useMutation({
     mutationFn: () =>
@@ -995,7 +1033,7 @@ function DealCard({ deal }: { deal: Deal }) {
       setNegMsg(t("deal.groupStarted", { code: r.group.code }));
       queryClient.invalidateQueries();
     },
-    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setNegMsg(t("deal.negFailed")),
   });
   const [actionError, setActionError] = useState<string | null>(null);
   const setStatus = useMutation({
@@ -1640,10 +1678,12 @@ function CarSearchForm({ onResult }: { onResult: (deal: Deal) => void }) {
       }),
     onSuccess: (r) => {
       setResult(r.deal);
+      setErr(null);
       onResult(r.deal);
       queryClient.invalidateQueries({ queryKey: ["deals"] });
+      window.setTimeout(() => document.getElementById("car-search-status")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
     },
-    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setErr(t("car.failed")),
   });
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1716,8 +1756,12 @@ function CarSearchForm({ onResult }: { onResult: (deal: Deal) => void }) {
           {err && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{err}</p>}
         </div>
       </form>
-      {result && result.id === -1 && (
-        <p role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm leading-relaxed text-[var(--text)]">{result.verdict}</p>
+      {result && (
+        <p id="car-search-status" role="status" className="mt-3 rounded-[20px] bg-[var(--surface-2)] px-3 py-2 text-sm font-bold leading-relaxed text-[var(--text)]">
+          {result.offers.length > 0
+            ? t("car.found", { n: String(result.offers.length), price: fmt(Math.min(...result.offers.map((o) => o.priceCents))), retailer: [...result.offers].sort((a, b) => a.priceCents - b.priceCents)[0]!.retailer })
+            : t("car.none")}
+        </p>
       )}
     </section>
   );
@@ -1851,16 +1895,18 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
   const negotiateOffer = useMutation({
     mutationFn: () =>
       api.createNegotiation({
-        productName: offer.title ?? dealTitle(deal.query),
+        productName: (offer.title ?? dealTitle(deal.query)).slice(0, 200),
         retailer: offer.retailer,
-        dealRequestId: deal.id > 0 ? deal.id : undefined,
-        ...(deal.budgetCents != null ? { targetPriceCents: deal.budgetCents } : {}),
+        ...(deal.id > 0 ? { dealRequestId: deal.id } : {}),
+        sellerPriceCents: offer.priceCents,
+        ...(offer.url ? { productUrl: offer.url } : {}),
+        ...(deal.budgetCents != null ? { targetPriceCents: Math.min(deal.budgetCents, 100_000_000) } : {}),
       }),
     onSuccess: (r) => {
       setNegMsg(t("deal.negReady", { retailer: r.negotiation.retailer }));
       queryClient.invalidateQueries();
     },
-    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setNegMsg(t("deal.negFailed")),
   });
   const track = useMutation({
     mutationFn: () =>
@@ -1874,7 +1920,7 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
       setTracked(true);
       queryClient.invalidateQueries({ queryKey: ["wishlist"] });
     },
-    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setNegMsg(t("deal.negFailed")),
   });
   const href = safeHref(offer.url);
   const specs: string[] = [
@@ -6474,7 +6520,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
               rendered blank. The phone is visible immediately;
               the text column keeps the staggered entrance. */}
           <div className="phone-settle relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:max-w-[560px]">
-            <div aria-hidden className="absolute left-[54%] top-1/2 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
+            <div aria-hidden className="pointer-events-none absolute left-[54%] top-1/2 z-0 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
             {/* Real items float around the phone — wireless
                 headphones, watch, controller, sneakers, espresso
                 machine, earbuds and (centred under the phone, in
@@ -7767,13 +7813,17 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
   );
 }
 
+let chatMemory: ChatMsg[] | null = null;
+let chatSeedHandledNonce = 0;
 function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, customUrl }: { seed: { text: string; nonce: number }; go: (t: Tab) => void; prefs: VoicePrefs; onPrefs: (p: VoicePrefs) => void; displayName: string; avatar: string; avatarColor: string; customUrl: string | null }) {
   const queryClient = useQueryClient();
   useLang();
   const greeting = t("chat.greeting", { name: displayName });
   const [messages, setMessages] = useState<ChatMsg[]>(() => {
-    // Chat history on this device is OPTIONAL storage (consent
-    // choice): with "Essential only" the chat always starts fresh.
+    // In-session memory first: navigating away and back must not reset
+    // the chat even when optional storage is declined. Reload
+    // persistence below stays consent-gated localStorage.
+    if (chatMemory && chatMemory.length > 0) return chatMemory;
     if (!optionalStorageAllowed()) return [{ id: 0, role: "assistant", text: greeting }];
     try {
       const raw = window.localStorage.getItem("modo-chat-v1");
@@ -7838,7 +7888,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   const idRef = useRef(1);
   const restoredScroll = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
-  const lastSeed = useRef(0);
+  const lastSeed = useRef(chatSeedHandledNonce);
   // The user's most recent message — the voice must never read it
   // back (see stripUserEcho). Live voice mode: while the orb session
   // is open, replies are always spoken (that is the point of the
@@ -7940,6 +7990,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   // Continue ids after any restored history, persist every change, and
   // restore the scroll position once after a reload/remount.
   useEffect(() => {
+    chatMemory = messages;
     const maxId = messages.reduce((mx, m) => Math.max(mx, m.id), 0);
     if (idRef.current <= maxId) idRef.current = maxId + 1;
     try {
@@ -7999,6 +8050,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     // voice lock (one provider + one voice ID) starts fresh here.
     resetVoiceSession();
     idRef.current = 1;
+    chatMemory = null;
     try { window.localStorage.removeItem("modo-chat-v1"); } catch { /* ignore */ }
     setMessages([{ id: 0, role: "assistant", text: greeting }]);
     setInput("");
@@ -8026,6 +8078,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
   useEffect(() => {
     if (seed.nonce > 0 && seed.nonce !== lastSeed.current) {
       lastSeed.current = seed.nonce;
+      chatSeedHandledNonce = seed.nonce;
       if (seed.text.trim()) void send(seed.text);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -8118,14 +8171,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
         });
         queryClient.invalidateQueries();
-        const chatBest = clientBestOffer(deal.offers, deal.query);
-        push(
-          "assistant",
-          chatBest && deal.bestPriceCents != null
-            ? `${deal.verdict} ${t("chat.ans.foundTail", { price: fmt(deal.bestPriceCents), retailer: chatBest.retailer })}`
-            : deal.verdict,
-          { deal },
-        );
+        push("assistant", chatDealSummary(deal), { deal });
       } else if (plan.intent === "deal_search" && plan.product) {
         push("assistant", plan.reply || t("chat.ans.searching", { product: plan.product }));
         const { deal } = await api.runDealSearch({
@@ -8135,14 +8181,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
         });
         queryClient.invalidateQueries();
-        const chatBest = clientBestOffer(deal.offers, deal.query);
-        push(
-          "assistant",
-          chatBest && deal.bestPriceCents != null
-            ? `${deal.verdict} ${t("chat.ans.foundTail", { price: fmt(deal.bestPriceCents), retailer: chatBest.retailer })}`
-            : deal.verdict,
-          { deal },
-        );
+        push("assistant", chatDealSummary(deal), { deal });
       } else if (plan.intent === "wishlist_add" && plan.product) {
         await api.addWishlistItem({
           name: plan.product,
@@ -8168,9 +8207,10 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             push("assistant", t("chat.ans.negMarketplaceOnly"));
           } else {
             const { negotiation: pack } = await api.createNegotiation({
-              productName: orderItem.name,
+              productName: orderItem.name.slice(0, 200),
               retailer: orderItem.retailer,
-              ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : {}),
+              sellerPriceCents: orderItem.pricePaidCents,
+              ...(plan.budgetCents != null ? { targetPriceCents: Math.min(plan.budgetCents, 100_000_000) } : {}),
             });
             queryClient.invalidateQueries();
             const opener = pack.log.find((l) => l.kind === "draft_opener");
@@ -8208,10 +8248,12 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             const mktOffers = eligibleMkt(target);
             const bestOffer = clientBestOffer(mktOffers, target.query) ?? mktOffers[0]!;
             const { negotiation: pack } = await api.createNegotiation({
-              productName: target.query,
+              productName: (bestOffer.title ?? target.query).slice(0, 200),
               retailer: bestOffer.retailer,
               dealRequestId: target.id,
-              ...(plan.budgetCents != null ? { targetPriceCents: plan.budgetCents } : target.budgetCents != null ? { targetPriceCents: target.budgetCents } : {}),
+              sellerPriceCents: bestOffer.totalCents || bestOffer.priceCents,
+              ...(bestOffer.url ? { productUrl: bestOffer.url } : {}),
+              ...(plan.budgetCents != null ? { targetPriceCents: Math.min(plan.budgetCents, 100_000_000) } : target.budgetCents != null ? { targetPriceCents: Math.min(target.budgetCents, 100_000_000) } : {}),
             });
             queryClient.invalidateQueries();
             const opener = pack.log.find((l) => l.kind === "draft_opener");
@@ -8324,6 +8366,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
             <div className="mx-auto w-full max-w-3xl px-4 py-4">
               <p className="font-display mb-3 text-base font-extrabold text-[var(--text)]">{t("chat.settings")}</p>
               <VoiceSettings prefs={prefs} onChange={onPrefs} />
+              {accessQ.data?.signedIn && accessQ.data?.isOwner && (
               <div className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
                 <p className="text-sm font-bold text-[var(--text)]">{t("chat.aiTitle")}</p>
                 <p className="mt-0.5 text-sm text-[var(--dim)]">
@@ -8331,12 +8374,11 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                     ? aiConnChat.data.providers.map((p) => `${{ gemini: "Gemini", google_tts: "Google voice", groq: "Groq", tavily: "Tavily", cartesia: "Cartesia", elevenlabs: "ElevenLabs", cloudflare: "Cloudflare", openrouter: "OpenRouter" }[p.id] ?? p.id}: ${p.connected ? t("chat.aiConnected") : t("chat.aiNotConnected")}`).join(" · ")
                     : t("chat.aiChecking")}
                 </p>
-                {accessQ.data?.signedIn && accessQ.data?.isOwner && (
-                  <button type="button" onClick={() => go("admin")} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)]">
-                    <Sparkles className="h-4 w-4" aria-hidden /> {t("chat.aiManage")}
-                  </button>
-                )}
+                <button type="button" onClick={() => go("admin")} className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface)] px-4 text-sm font-bold text-[var(--text)]">
+                  <Sparkles className="h-4 w-4" aria-hidden /> {t("chat.aiManage")}
+                </button>
               </div>
+              )}
             </div>
           </div>
         )}
@@ -8374,7 +8416,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
               <p>{renderChatText(m.text, m.deal)}</p>
               {m.deal && m.deal.offers.length > 0 && (
                 <ul className="mt-3 grid min-w-0 gap-2">
-                  {m.deal.offers.slice(0, 4).map((o, i) => (
+                  {chatDisplayOffers(m.deal).offers.map((o, i) => (
                     <li key={`${o.retailer}-${i}`} className="flex min-w-0 max-w-full items-center justify-between gap-3 overflow-hidden rounded-2xl bg-[var(--surface)] px-3 py-2">
                       {/* flex-1 + min-w-0 + wrap: a long retailer
                           (notebooksbilliger.de) plus cheapest/stock
@@ -8387,7 +8429,8 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                         ) : (
                           <span className="min-w-0 truncate font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
                         )}
-                        {o.isBestPrice && <span className="shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {i === 0 && <span className="shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
+                        {m.deal?.budgetCents != null && (o.totalCents || o.priceCents) > m.deal.budgetCents && <span className="shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.overBudget")}</span>}
                         {o.stock === "out" && <span className="shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
                         {(!o.stock || o.stock === "unknown") && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
                         </span>
@@ -8987,12 +9030,12 @@ function NegotiationsSection() {
   const [showCreate, setShowCreate] = useState(false);
   const create = useMutation({
     mutationFn: async () => api.createNegotiation({
-      productName: product.trim(),
+      productName: product.trim().slice(0, 200),
       retailer: retailer.trim(),
-      ...(parseEurToCents(target) != null ? { targetPriceCents: parseEurToCents(target)! } : {}),
+      ...(parseEurToCents(target) != null ? { targetPriceCents: Math.min(parseEurToCents(target)!, 100_000_000) } : {}),
     }),
     onSuccess: () => { setProduct(""); setRetailer(""); setTarget(""); setMsg(null); setShowCreate(false); queryClient.invalidateQueries(); },
-    onError: (e) => setMsg(e instanceof Error ? e.message : t("common.error")),
+    onError: () => setMsg(t("deal.negFailed")),
   });
   const list = negs.data?.negotiations ?? [];
   // Best counter per product: the lowest seller offer wins the badge.
@@ -9064,11 +9107,13 @@ function GroupBuyCard({ g }: { g: GroupBuy }) {
       const best = clientBestOffer(deal.offers, deal.query);
       if (!best) throw new Error(t("group.noOffers"));
       return api.createNegotiation({
-        productName: g.productName,
+        productName: g.productName.slice(0, 200),
         retailer: best.retailer,
         groupBuyId: g.id,
-        dealRequestId: deal.id > 0 ? deal.id : undefined,
-        ...(g.targetPriceCents != null ? { targetPriceCents: g.targetPriceCents } : {}),
+        ...(deal.id > 0 ? { dealRequestId: deal.id } : {}),
+        sellerPriceCents: best.totalCents || best.priceCents,
+        ...(best.url ? { productUrl: best.url } : {}),
+        ...(g.targetPriceCents != null ? { targetPriceCents: Math.min(g.targetPriceCents, 100_000_000) } : {}),
       });
     },
     onSuccess: () => { setMsg(t("group.packReady")); queryClient.invalidateQueries(); },
@@ -9434,10 +9479,6 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
           </div>
         </div>
         <p className="mt-4 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{t("premium.honest")}</p>
-        <div className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3">
-          <p className="text-sm font-bold text-[var(--text)]">{t("premium.setupTitle")}</p>
-          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("premium.setupBody")}</p>
-        </div>
         <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) join.mutate(); else setMsg(t("premium.errEmail")); }}>
           <div className="min-w-0 flex-1">
             <Field label={t("premium.email")}><input aria-label={t("premium.email")} {...FIELDS.joinPremiumWaitlist.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></Field>
@@ -9534,7 +9575,10 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
   const [token, setToken] = useState<string>(() => getSessionToken());
   const account = useQuery({ queryKey: ["account", token], queryFn: () => api.getAccount({ token }), enabled: token.length > 0 });
   const oauthCfg = useQuery({ queryKey: ["oauth-config"], queryFn: () => api.getOAuthConfig({}) });
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset">(() => {
+    try { return window.location.hash.includes("reset=") ? "reset" : "signin"; } catch { return "signin"; }
+  });
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -9571,7 +9615,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
       setErr(null);
       // Attach the account identity to the editable profile. Nothing else
       // in the profile, and no saved data, is touched.
-      const next: Profile = { ...profile, name: res.user.name || profile.name, email: res.user.email };
+      const next: Profile = { ...profile, name: res.user.name || profile.name, email: res.user.email || profile.email };
       void api.updateProfile(next).then(() => {
         onProfileSync(next);
         queryClient.invalidateQueries({ queryKey: ["profile"] });
@@ -9589,9 +9633,41 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
     onError: () => setErr(t("auth.errGeneric")),
   });
 
+  const forgotMut = useMutation({
+    mutationFn: async () => api.requestPasswordReset({ email: email.trim(), returnUrl: pageAddress }),
+    onSuccess: (r) => setResetMsg(r.emailConfigured ? t("auth.resetSent") : t("auth.resetNotConfigured")),
+    onError: () => setResetMsg(t("auth.errGeneric")),
+  });
+  const resetMut = useMutation({
+    mutationFn: async () => {
+      const token = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("reset") ?? "";
+      return api.resetPassword({ token, password });
+    },
+    onSuccess: (r) => {
+      if (r.ok) {
+        try { window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/profile"); } catch { /* ignore */ }
+        setPassword("");
+        setMode("signin");
+        setResetMsg(t("auth.resetDone"));
+      } else setResetMsg(t("auth.resetExpired"));
+    },
+    onError: () => setResetMsg(t("auth.resetExpired")),
+  });
+
   function submitEmail(e: FormEvent) {
     e.preventDefault();
     setErr(null);
+    setResetMsg(null);
+    if (mode === "forgot") {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setErr(t("auth.errInvalid")); return; }
+      forgotMut.mutate();
+      return;
+    }
+    if (mode === "reset") {
+      if (password.length < 8) { setErr(t("auth.errInvalid")); return; }
+      resetMut.mutate();
+      return;
+    }
     if (mode === "signup" && !name.trim()) { setErr(t("auth.errName")); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !password || (mode === "signup" && password.length < 8)) {
       setErr(t("auth.errInvalid"));
@@ -9627,7 +9703,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
     if (provider === "google") {
       url = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=id_token&scope=${encodeURIComponent("openid email profile")}&state=${state}&nonce=${Math.random().toString(36).slice(2)}`;
     } else if (provider === "facebook") {
-      url = `https://www.facebook.com/v19.0/dialog/oauth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${encodeURIComponent("email,public_profile")}&state=${state}`;
+      url = `https://www.facebook.com/v19.0/dialog/oauth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${encodeURIComponent("public_profile")}&state=${state}`;
     } else {
       url = `https://appleid.apple.com/auth/authorize?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=${encodeURIComponent("code id_token")}&response_mode=fragment&scope=${encodeURIComponent("name email")}&state=${state}`;
     }
@@ -9652,8 +9728,8 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
           <div className="flex items-center gap-4">
             <AvatarDisplay avatar={profile.avatar} avatarColor={profile.avatarColor} name={user.name || profile.name} customUrl={null} sizeCls="h-14 w-14" textCls="text-xl" />
             <div className="min-w-0">
-              <p className="font-display truncate text-lg font-extrabold text-[var(--text)]">{user.name || user.email}</p>
-              <p className="truncate text-sm text-[var(--dim)]">{t("auth.signedInAs", { email: user.email })}</p>
+              <p className="font-display truncate text-lg font-extrabold text-[var(--text)]">{user.name || user.email || t("auth.title")}</p>
+              {user.email && <p className="truncate text-sm text-[var(--dim)]">{t("auth.signedInAs", { email: user.email })}</p>}
               <p className="text-sm text-[var(--dim)]">{t("auth.viaProvider", { provider: user.provider === "email" ? t("auth.email") : user.provider })}</p>
             </div>
           </div>
@@ -9671,12 +9747,16 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
           {(
             <>
               <div className="mt-4 grid gap-2.5">
+                {oauthCfg.data?.googleClientId && (
                 <button type="button" className={socialBtn} onClick={() => startOAuth("google")}>
                   <GoogleIcon className="h-5 w-5" /> {t("auth.google")}
                 </button>
+                )}
+                {oauthCfg.data?.facebookAppId && (
                 <button type="button" className={socialBtn} onClick={() => startOAuth("facebook")}>
                   <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebook")}
                 </button>
+                )}
                 {oauthCfg.data?.appleClientId && (
                   <button type="button" className={socialBtn} onClick={() => startOAuth("apple")}>
                     <AppleIcon className="h-5 w-5" /> {t("auth.apple")}
@@ -9684,36 +9764,64 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
                 )}
               </div>
               {setupMsg && <p role="status" className="mt-3 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{setupMsg}</p>}
+              {(oauthCfg.data?.googleClientId || oauthCfg.data?.facebookAppId || oauthCfg.data?.appleClientId) && (
               <div className="my-4 flex items-center gap-3" aria-hidden>
                 <span className="h-px flex-1 bg-[var(--border)]" />
                 <span className="text-xs font-bold uppercase tracking-wide text-[var(--dim)]">{t("auth.or")}</span>
                 <span className="h-px flex-1 bg-[var(--border)]" />
               </div>
+              )}
             </>
           )}
-          <form className="grid gap-3" onSubmit={submitEmail}>
+          {(mode === "forgot" || mode === "reset") && (
+            <div className="mt-3">
+              <p className="font-display text-base font-extrabold text-[var(--text)]">{mode === "forgot" ? t("auth.resetTitle") : t("auth.resetNew")}</p>
+              {mode === "forgot" && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("auth.resetBody")}</p>}
+            </div>
+          )}
+          <form className="mt-3 grid gap-3" onSubmit={submitEmail}>
             {mode === "signup" && (
               <Field label={t("auth.name")}>
                 <input {...FIELDS.registerWithEmail.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-label={t("auth.name")} />
               </Field>
             )}
+            {mode !== "reset" && (
             <Field label={t("auth.email")}>
               <input {...FIELDS.signInWithEmail.email} type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" aria-label={t("auth.email")} />
             </Field>
-            <Field label={t("auth.password")}>
-              <input {...FIELDS.signInWithEmail.password} type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" ? "new-password" : "current-password"} aria-label={t("auth.password")} />
+            )}
+            {mode !== "forgot" && (
+            <Field label={mode === "reset" ? t("auth.resetNew") : t("auth.password")}>
+              <input {...FIELDS.signInWithEmail.password} type="password" className={inputCls} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "signup" || mode === "reset" ? "new-password" : "current-password"} aria-label={mode === "reset" ? t("auth.resetNew") : t("auth.password")} />
             </Field>
-            {mode === "signup" && <p className="-mt-1 text-xs text-[var(--dim)]">{t("auth.passwordHint")}</p>}
+            )}
+            {(mode === "signup" || mode === "reset") && <p className="-mt-1 text-xs text-[var(--dim)]">{t("auth.passwordHint")}</p>}
             {err && <p role="alert" className="text-sm font-semibold text-[var(--danger)]">{err}</p>}
-            <button type="submit" className={btnPrimary} disabled={emailAuth.isPending}>
-              {emailAuth.isPending ? t("auth.working") : mode === "signup" ? t("auth.signUp") : t("auth.signIn")}
+            {resetMsg && <p role="status" className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{resetMsg}</p>}
+            <button type="submit" className={btnPrimary} disabled={emailAuth.isPending || forgotMut.isPending || resetMut.isPending}>
+              {(emailAuth.isPending || forgotMut.isPending || resetMut.isPending) ? t("auth.working") : mode === "signup" ? t("auth.signUp") : mode === "forgot" ? t("auth.resetSend") : mode === "reset" ? t("auth.resetSave") : t("auth.signIn")}
             </button>
           </form>
+          {mode === "signin" && (
+            <p className="mt-3">
+              <button type="button" className="text-sm font-bold text-[var(--text)] underline underline-offset-2" onClick={() => { setMode("forgot"); setErr(null); setResetMsg(null); }}>
+                {t("auth.forgot")}
+              </button>
+            </p>
+          )}
           <p className="mt-3 text-sm text-[var(--dim)]">
-            {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
-            <button type="button" className="font-bold text-[var(--text)] underline underline-offset-2" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setErr(null); }}>
-              {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
-            </button>
+            {mode === "forgot" || mode === "reset" ? (
+              <button type="button" className="font-bold text-[var(--text)] underline underline-offset-2" onClick={() => { setMode("signin"); setErr(null); setResetMsg(null); }}>
+                {t("auth.backToSignIn")}
+              </button>
+            ) : (
+              <>
+                {mode === "signin" ? t("auth.noAccount") : t("auth.haveAccount")}{" "}
+                <button type="button" className="font-bold text-[var(--text)] underline underline-offset-2" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setErr(null); }}>
+                  {mode === "signin" ? t("auth.signUp") : t("auth.signIn")}
+                </button>
+              </>
+            )}
           </p>
         </div>
       )}
@@ -9801,7 +9909,7 @@ function ApiRow({ name, color, connected, canDisconnect, keyUrl, fields, onConne
         <span aria-hidden className="icon-disc h-10 w-10 font-display text-base font-black text-black ring-1 ring-black/10" style={{ backgroundColor: color }}>{name.charAt(0)}</span>
         <span className="min-w-0 flex-1 truncate text-[15px] font-bold text-[var(--text)]">{name}</span>
         {connected ? (
-          <button type="button" disabled={!canDisconnect} aria-expanded={open} aria-label={`${name} — ${t("api.connected")}`} onClick={() => setOpen((o) => !o)} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#cdf463] px-4 text-sm font-extrabold text-black disabled:opacity-100">
+          <button type="button" disabled={!canDisconnect} aria-expanded={open} aria-label={`${name} — ${t("api.connected")}`} onClick={() => setOpen((o) => !o)} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#cdf463] px-4 text-sm font-extrabold text-black disabled:opacity-70">
             <Check className="h-4 w-4" aria-hidden /> {t("api.connected")}
           </button>
         ) : (
@@ -12527,13 +12635,27 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
 
 // ---------------------------------------------------------- Roadmap (private, owner only)
 
+const ROUTE_TABS = ["home", "chat", "deals", "wishlist", "messages", "library", "sell", "lists", "profile", "admin", "premium", "info"] as const;
+const ROUTE_INFO = ["features", "about", "careers", "contact", "help", "trust", "privacy", "terms", "app", "affiliate", "imprint", "deploy", "status"] as const;
+function parseRoute(): { tab: Tab; infoPage: InfoPage } | null {
+  try {
+    const h = window.location.hash;
+    if (h.includes("reset=")) return { tab: "profile", infoPage: "about" };
+    if (!h.startsWith("#/")) return null;
+    const parts = h.slice(2).split("/").filter(Boolean);
+    if (parts[0] === "info" && parts[1] && (ROUTE_INFO as readonly string[]).includes(parts[1])) return { tab: "info", infoPage: parts[1] as InfoPage };
+    if (parts[0] && (ROUTE_TABS as readonly string[]).includes(parts[0])) return { tab: parts[0] as Tab, infoPage: "about" };
+    return null;
+  } catch { return null; }
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const lang = useLang();
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTab] = useState<Tab>(() => parseRoute()?.tab ?? "home");
   const [apiNonce, setApiNonce] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [infoPage, setInfoPage] = useState<InfoPage>("about");
+  const [infoPage, setInfoPage] = useState<InfoPage>(() => parseRoute()?.infoPage ?? "about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
   // Consent & storage choice: shown on first visit, reopenable any
   // time from the footer's "Privacy choices" link. `consentHidden`
@@ -12700,10 +12822,11 @@ export function App() {
     };
   }, [tab, infoPage]);
 
-  function go(t: Tab) {
+  function go(t: Tab, infoOverride?: InfoPage) {
     const samePage = t === tab;
     setTab(t);
     setMenuOpen(false);
+    try { window.history.pushState(null, "", t === "info" ? `#/info/${infoOverride ?? infoPage}` : `#/${t}`); } catch { /* ignore */ }
     if (samePage) {
       // State won't change, so the effect above won't run — scroll now,
       // after this tap's render settles.
@@ -12724,12 +12847,13 @@ export function App() {
       providerRaw === "google" || providerRaw === "facebook" || providerRaw === "apple" ? providerRaw : null;
     const token = provider === "facebook" ? params.get("access_token") : params.get("id_token");
     if (!provider || !token) return;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/profile");
     void api
       .signInWithOAuthToken({ provider, token })
       .then((res) => {
         if (res.ok && res.token) {
           try { window.localStorage.setItem("modo-session", res.token); } catch { /* private mode */ }
+          setTab("profile");
           queryClient.invalidateQueries({ queryKey: ["account"] });
         }
       })
@@ -12739,8 +12863,22 @@ export function App() {
   function openApi() { setApiNonce((n) => n + 1); go("profile"); }
   function goInfo(p: InfoPage) {
     setInfoPage(p);
-    go("info");
+    go("info", p);
   }
+  // Deep links: back/forward and pasted #/… links restore the section.
+  // OAuth fragments (#access_token=…) and reset links are not routes.
+  useEffect(() => {
+    const onRoute = () => {
+      const r = parseRoute();
+      if (!r) return;
+      setTab(r.tab);
+      if (r.tab === "info") setInfoPage(r.infoPage);
+      setMenuOpen(false);
+    };
+    window.addEventListener("hashchange", onRoute);
+    window.addEventListener("popstate", onRoute);
+    return () => { window.removeEventListener("hashchange", onRoute); window.removeEventListener("popstate", onRoute); };
+  }, []);
   function ask(text: string) {
     if (text.trim()) setSeed((s) => ({ text, nonce: s.nonce + 1 }));
     go("chat");
@@ -13013,7 +13151,7 @@ export function App() {
       )}
 
       {tab !== "chat" && (
-        <nav aria-label={t("nav.sections")} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-safe backdrop-blur lg:hidden">
+        <nav aria-label={t("nav.sections")} className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-10px_30px_rgba(0,0,0,0.14)] lg:hidden">
           <div className="mx-auto grid max-w-md grid-cols-5">
             {([
               { id: "home" as Tab, label: t("nav.home") },
@@ -13022,10 +13160,10 @@ export function App() {
               { id: "library" as Tab, label: t("sec.own") },
               { id: "profile" as Tab, label: t("header.profile") },
             ]).map((b) => (
-              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id || b.id === "chat" ? "text-[var(--text)]" : "text-[var(--dim)]"}`}>
+              <button key={b.id} type="button" aria-current={tab === b.id ? "page" : undefined} onClick={() => (b.id === "chat" ? ask("") : go(b.id))} className={`flex min-h-[58px] flex-col items-center justify-center gap-1 py-1 text-[10.5px] font-bold transition-transform active:scale-95 ${tab === b.id ? "text-[var(--text)]" : "text-[var(--dim)]"}`}>
                 {b.id === "chat"
-                  ? <span className="flex h-8 w-11 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[var(--on-sec)] ring-1 ring-black/10"><MessageCircle className="h-5 w-5" aria-hidden /></span>
-                  : <span className={tab === b.id ? "" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}
+                  ? <span className={`flex h-8 w-11 items-center justify-center rounded-full ring-1 ${(tab as Tab) === b.id ? "bg-[var(--sec-chat)] text-[var(--on-sec)] ring-black/20" : "bg-[var(--surface-2)] text-[var(--dim)] ring-[var(--border)]"}`}><MessageCircle className="h-5 w-5" aria-hidden /></span>
+                  : <span className={tab === b.id ? "rounded-full ring-2 ring-[var(--text)]/25" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}
                 <span className="max-w-full truncate px-0.5">{b.label}</span>
               </button>
             ))}
