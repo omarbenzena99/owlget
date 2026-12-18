@@ -1510,7 +1510,10 @@ const authResultSchema = z.object({
 type AuthResult = z.infer<typeof authResultSchema>;
 const authFail = (error: string): AuthResult => ({ ok: false, error, token: null, user: null });
 function toAccountUser(row: typeof schema.users.$inferSelect): AccountUser {
-  return { id: row.id, name: row.name, email: row.email, provider: row.provider };
+  // Facebook public_profile sign-ins may have no email: the stored
+  // value is an internal identity key, never shown as an address.
+  const email = row.email.startsWith("facebook:") ? "" : row.email;
+  return { id: row.id, name: row.name, email, provider: row.provider };
 }
 async function createSession(ctx: Ctx, userId: number): Promise<string> {
   const db = ctx.db<typeof schema>();
@@ -1633,7 +1636,7 @@ const ALL_ENV_NAMES = [
   "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENROUTER_API_KEY", "DATABASE_URL", "AUTH_SECRET",
   "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "APPLE_CLIENT_ID",
   "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
-  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY",
+  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY", "RESEND_FROM", "APP_URL",
   "AWIN_PUBLISHER_ID", "AWIN_FEED_API_KEY",
   "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME", "EBAY_CAMPAIGN_ID",
   "OWLGET_REQUIRE_AUTH", "OWLGET_SETTINGS_KEY",
@@ -6695,12 +6698,14 @@ async function searchCars(
   // validation dropped some of them, that narration would describe
   // cars the report does not contain, so fall back to the factual
   // found-line built from the surviving offers only.
-  const nothingDropped = (extracted?.listings?.length ?? 0) === shown.length;
-  const modelVerdict = (extracted?.verdict ?? "").trim();
-  const verdict = shown.length > 0
-    ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, shown.length, fmtEur(shown[0]!.priceCents, lang), shown[0]!.retailer))
+  // Deterministic verdict from the surviving cards ONLY. The model's
+  // free-form narration quoted prices/listings that did not match the
+  // cards shown (chat summary mismatch), so it is never used.
+  const sortedShown = [...shown].sort((a, b) => a.priceCents - b.priceCents);
+  const verdict = sortedShown.length > 0
+    ? VERDICT_T[lang].found(specLabel, sortedShown.length, fmtEur(sortedShown[0]!.priceCents, lang), sortedShown[0]!.retailer)
     : CAR_NONE_T[lang](specLabel, checkedNames || domains.join(", "));
-  return { offers: shown, verdict, checkedNames };
+  return { offers: sortedShown, verdict, checkedNames };
 }
 
 // The deal-search pipeline as a callable unit: the Find deals form
@@ -8619,11 +8624,19 @@ export const Actions = {
     description:
       "Prepares a full negotiation pack for one seller: strategy numbers computed only from verified offers (the source deal report, or a fresh live search), plus ready-to-send opener, price-match and bundle-ask drafts in the user's language. Nothing is sent — the user sends with one tap.",
     request: z.object({ sessionToken: optSessionToken,
-      productName: z.string().trim().min(2).max(200),
+      // Long marketplace/car listing titles are truncated, never a
+      // raw validation crash on the Negotiate tap.
+      productName: z.string().trim().min(2).max(600).transform((v) => v.slice(0, 200)),
       retailer: z.string().trim().min(1).max(120),
       targetPriceCents: z.number().int().positive().max(100_000_000).optional(),
       dealRequestId: z.number().int().positive().optional(),
       groupBuyId: z.number().int().positive().optional(),
+      // The exact listing the user tapped (price + URL from its card).
+      // This is the anchor: a car listing must never trigger a fresh
+      // generic product search for its title, and a retailer-name
+      // mismatch must never lose the seller's real price.
+      sellerPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      productUrl: z.string().trim().max(2000).optional(),
     }),
     response: z.object({ negotiation: negotiationRow }),
     async handler(ctx, args) {
@@ -8667,23 +8680,43 @@ export const Actions = {
           } catch { offers = []; }
         }
       }
-      if (offers.length === 0) {
-        const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
-        offers = res.offers;
+      // Idempotent tap: an open pack for the same listing is returned
+      // as-is instead of stacking duplicates (double-tap / retry).
+      if (!args.groupBuyId && (args.productUrl || args.dealRequestId)) {
+        const mine = await db.select().from(schema.negotiations)
+          .where(and(inArray(schema.negotiations.userId, scope.visible), eq(schema.negotiations.retailer, args.retailer)))
+          .orderBy(desc(schema.negotiations.id)).limit(20);
+        const dupe = mine.find((n) => n.status !== "bought" && n.status !== "rejected" &&
+          ((args.productUrl && n.productUrl === args.productUrl) ||
+           (!args.productUrl && args.dealRequestId != null && n.dealRequestId === args.dealRequestId)));
+        if (dupe) return { negotiation: toNegotiation(dupe) };
+      }
+      if (offers.length === 0 && args.sellerPriceCents == null) {
+        try {
+          const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
+          offers = res.offers;
+        } catch { offers = []; }
       }
       const eligibleOffers = offers.filter((o) => headlineEligible(o, wantsRefurbished(args.productName)));
-      const totals = eligibleOffers.map((o) => o.totalCents || o.priceCents);
-      const bestVerified = totals.length ? Math.min(...totals) : null;
-      const sellerOffer = offers.filter((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase()).sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))[0];
-      const sellerPrice = sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified;
+      const totals = eligibleOffers.map((o) => o.totalCents || o.priceCents).filter((v) => Number.isFinite(v) && v > 0);
+      const bestVerified = totals.length ? Math.min(...totals) : (args.sellerPriceCents ?? null);
+      const sellerOffer =
+        (args.productUrl ? offers.find((o) => o.url === args.productUrl) : undefined) ??
+        offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase() &&
+          (args.sellerPriceCents == null || Math.abs((o.totalCents || o.priceCents) - args.sellerPriceCents) <= 1)) ??
+        offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase());
+      const sellerPrice = args.sellerPriceCents ?? (sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified);
       let memberCount = 0;
       if (args.groupBuyId) {
         const ms = await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, args.groupBuyId));
         memberCount = ms.length;
       }
       const anchor = sellerPrice ?? bestVerified ?? args.targetPriceCents ?? 0;
+      if (!Number.isFinite(anchor) || anchor <= 0) {
+        throw new Error("I couldn't verify this listing's price, so I didn't start a negotiation with made-up numbers. Open the listing to check its price, then tap Negotiate again.");
+      }
       let opening = args.targetPriceCents != null ? Math.min(args.targetPriceCents, Math.round(anchor * 0.92)) : Math.round(anchor * 0.88);
-      if (bestVerified != null) opening = Math.min(opening, bestVerified);
+      opening = Math.max(1, Math.min(anchor, opening));
       if (memberCount >= 5) opening = Math.round(opening * 0.93);
       else if (memberCount >= 2) opening = Math.round(opening * 0.96);
       const walkaway = Math.max(opening, Math.min(anchor, Math.round((bestVerified ?? anchor) * 1.02)));
@@ -8713,11 +8746,11 @@ export const Actions = {
           groupBuyId: args.groupBuyId ?? null,
           targetPriceCents: args.targetPriceCents ?? null,
           bestVerifiedCents: bestVerified,
-          openingCents: opening || null,
-          walkawayCents: walkaway || null,
-          landingLowCents: landingLow || null,
-          landingHighCents: landingHigh || null,
-          productUrl: sellerOffer?.url ?? null,
+          openingCents: opening,
+          walkawayCents: walkaway,
+          landingLowCents: landingLow,
+          landingHighCents: landingHigh,
+          productUrl: args.productUrl ?? sellerOffer?.url ?? offers[0]?.url ?? null,
           logJson: JSON.stringify(log),
         })
         .returning({ id: schema.negotiations.id });
@@ -12452,6 +12485,100 @@ export const Actions = {
     },
   }),
 
+
+  requestPasswordReset: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Starts a password reset: if an email/password account exists for the address and reset email is configured (Resend), a single-use link valid for one hour is emailed. The response never reveals whether the account exists.",
+    request: z.object({
+      email: z.string().trim().toLowerCase().min(3).max(160),
+      returnUrl: z.string().trim().max(500).optional(),
+    }),
+    response: z.object({ ok: z.boolean(), emailConfigured: z.boolean() }),
+    handler: async (ctx, args) => {
+      rateLimit("passwordReset", 5, 60_000);
+      const resendKey = await envValue(ctx, "RESEND_API_KEY");
+      const from = await envValue(ctx, "RESEND_FROM");
+      const emailConfigured = !!(resendKey && from);
+      // Generic response either way — no account enumeration. When
+      // email is not configured the UI says so honestly instead of
+      // pretending a message was sent.
+      if (!emailConfigured) return { ok: true, emailConfigured: false };
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
+      const user = rows[0];
+      if (!user || !user.passwordHash) return { ok: true, emailConfigured: true };
+      // Only link back to Owlget itself: the configured APP_URL wins;
+      // otherwise the caller's origin must be an Owlget/Vercel/local
+      // host, so a reset token can never be mailed pointing at an
+      // attacker's site.
+      let base = await envValue(ctx, "APP_URL");
+      if (!base && args.returnUrl) {
+        try {
+          const u = new URL(args.returnUrl);
+          const host = u.hostname.toLowerCase();
+          const allowed = host === "owlget.vercel.app" || host.endsWith(".vercel.app") ||
+            host === "localhost" || host === "127.0.0.1";
+          if (allowed && (u.protocol === "https:" || host === "localhost" || host === "127.0.0.1")) {
+            base = `${u.origin}${u.pathname}`;
+          }
+        } catch { base = null; }
+      }
+      if (!base) return { ok: true, emailConfigured: true };
+      const token = bytesToB64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+      await db.insert(schema.passwordResetTokens).values({
+        userId: user.id,
+        tokenHash: await sha256Hex(token),
+        expiresAt: Date.now() + 60 * 60 * 1000,
+      });
+      const link = `${base.replace(/\/$/, "")}/#reset=${encodeURIComponent(token)}`;
+      try {
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from,
+            to: [args.email],
+            subject: "Reset your Owlget password",
+            text: `Someone asked to reset the password for this Owlget account.\n\nOpen this link within one hour to choose a new password:\n${link}\n\nIf this wasn't you, ignore this email — your password stays unchanged.`,
+          }),
+        });
+      } catch { /* generic response regardless */ }
+      return { ok: true, emailConfigured: true };
+    },
+  }),
+
+  resetPassword: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Completes a password reset with the emailed single-use token: sets the new password (PBKDF2 hash), burns the token and signs out every existing session.",
+    request: z.object({
+      token: z.string().trim().min(20).max(300),
+      password: z.string().min(8).max(200),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+    handler: async (ctx, args) => {
+      rateLimit("passwordResetUse", 10, 60_000);
+      const db = ctx.db<typeof schema>();
+      const tokenHash = await sha256Hex(args.token);
+      const rows = await db.select().from(schema.passwordResetTokens)
+        .where(eq(schema.passwordResetTokens.tokenHash, tokenHash));
+      const row = rows[0];
+      if (!row || row.usedAt != null || row.expiresAt < Date.now()) {
+        return { ok: false, error: "expired" };
+      }
+      await db.update(schema.passwordResetTokens)
+        .set({ usedAt: Date.now() })
+        .where(eq(schema.passwordResetTokens.id, row.id));
+      await db.update(schema.users)
+        .set({ passwordHash: await hashPassword(args.password) })
+        .where(eq(schema.users.id, row.userId));
+      await db.delete(schema.authSessions).where(eq(schema.authSessions.userId, row.userId));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
   signInWithOAuthToken: defineAction({
     privileged: [privileged.readEnv],
     description:
@@ -12482,7 +12609,7 @@ export const Actions = {
           name = typeof info.name === "string" ? info.name : "";
           sub = typeof info.sub === "string" ? info.sub : null;
         } else if (args.provider === "facebook") {
-          const fbAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
+          const fbAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_client_id")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
           const fbSecret = await envValue(ctx, "FACEBOOK_APP_SECRET");
           if (!fbAppId || !fbSecret) return authFail("oauth");
           const dbg = await fetch(`https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(args.token)}`, {
@@ -12492,15 +12619,18 @@ export const Actions = {
           const dbgInfo = (await dbg.json()) as { data?: { app_id?: string; is_valid?: boolean } };
           if (!dbgInfo.data?.is_valid || String(dbgInfo.data.app_id) !== String(fbAppId)) return authFail("oauth");
           // Bearer header, not a query string, so the token stays out of URLs.
-          const res = await fetch("https://graph.facebook.com/me?fields=id,name,email", {
+          // Only public_profile is requested (the app's valid scope),
+          // so email is optional: identity is the verified Facebook
+          // user id, matched below by provider + subject.
+          const res = await fetch("https://graph.facebook.com/me?fields=id,name", {
             headers: { Authorization: `Bearer ${args.token}` },
           });
           if (!res.ok) return authFail("oauth");
           const info = (await res.json()) as Record<string, unknown>;
-          if (typeof info.email !== "string") return authFail("oauth");
-          email = info.email.toLowerCase();
+          if (typeof info.id !== "string" || !info.id) return authFail("oauth");
+          email = typeof info.email === "string" && info.email.includes("@") ? info.email.toLowerCase() : null;
           name = typeof info.name === "string" ? info.name : "";
-          sub = typeof info.id === "string" ? info.id : null;
+          sub = info.id;
         } else {
           // Apple sign-in DISABLED until ID-token signature is verified
           // against Apple JWKS (iss/aud/exp): payload-only decoding is
@@ -12510,14 +12640,28 @@ export const Actions = {
       } catch {
         return authFail("oauth");
       }
-      if (!email) return authFail("oauth");
+      if (!email && !(args.provider === "facebook" && sub)) return authFail("oauth");
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.users).where(eq(schema.users.email, email));
-      let user = rows[0];
+      let user: typeof schema.users.$inferSelect | undefined;
+      if (sub) {
+        const bySub = await db.select().from(schema.users)
+          .where(and(eq(schema.users.provider, args.provider), eq(schema.users.providerSub, sub)));
+        user = bySub[0];
+      }
+      if (!user && email) {
+        const rows = await db.select().from(schema.users).where(eq(schema.users.email, email));
+        user = rows[0];
+        // Link the verified provider identity to the matched account
+        // so later sign-ins match by subject even without an email.
+        if (user && sub && !user.providerSub) {
+          await db.update(schema.users).set({ providerSub: sub }).where(eq(schema.users.id, user.id));
+        }
+      }
       if (!user) {
+        const storedEmail = email ?? `facebook:${sub}`;
         const inserted = await db
           .insert(schema.users)
-          .values({ email, name, passwordHash: null, provider: args.provider, providerSub: sub })
+          .values({ email: storedEmail, name, passwordHash: null, provider: args.provider, providerSub: sub })
           .returning();
         user = inserted[0];
         if (!user) return authFail("oauth");
