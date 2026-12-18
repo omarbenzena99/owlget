@@ -30,7 +30,10 @@ export function isRtl(_l: Lang): boolean {
 let current: Lang = "en";
 let currency = "EUR";
 const listeners = new Set<() => void>();
-function emit() { listeners.forEach((f) => f()); }
+// Bumped on every emit. useLang() subscribes to this, not to the language code, so a lazy translation chunk landing triggers a re-render.
+let version = 0;
+function emit() { version++; listeners.forEach((f) => f()); }
+const getVersion = () => version;
 export function getLang(): Lang { return current; }
 export function getCurrency(): string { return currency; }
 export function setCurrency(c: string) { if (c && c !== currency) { currency = c; emit(); } }
@@ -59,11 +62,12 @@ export function initLang(): Lang {
   return current;
 }
 export function useLang(): Lang {
-  return useSyncExternalStore(
+  useSyncExternalStore(
     (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
-    () => current,
-    () => current,
+    getVersion,
+    getVersion,
   );
+  return current;
 }
 
 type Dict = Record<string, string>;
