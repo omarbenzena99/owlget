@@ -416,3 +416,14 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+// Password reset tokens: SHA-256 hash only, single use, short expiry.
+// expires_at/used_at hold epoch milliseconds (bigint, mode number).
+export const passwordResetTokens = pgTable("password_reset_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
+  usedAt: bigint("used_at", { mode: "number" }),
+  createdAt: createdAt(),
+});

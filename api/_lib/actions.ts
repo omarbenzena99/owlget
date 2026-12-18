@@ -32,14 +32,6 @@ import {
   type PushPayload,
   type VapidKeys,
 } from "./push.js";
-import {
-  entitlementFromSession,
-  priceLabel as stripePriceLabel,
-  publicOrigin,
-  readEntitlements,
-  saveEntitlement,
-  stripeRequest,
-} from "./premium.js";
 
 
 // ---- Real calendar dates + agent quantity ----
@@ -1301,31 +1293,6 @@ function titleMatchesProduct(title: string, product: string): boolean {
   const hits = tokens.filter((w) => hay.includes(w)).length;
   return hits >= Math.max(1, Math.ceil(tokens.length / 2));
 }
-// Category words are not a product. "Wireless headphones" must not
-// match a different branded headphone, and a price drop only counts
-// when the listing names the same model (or the same distinctive words).
-const GENERIC_PRODUCT_WORDS = new Set([
-  "wireless", "headphones", "headphone", "bluetooth", "noise", "cancelling", "canceling",
-  "over", "ear", "ears", "black", "white", "new", "with", "for", "the", "and", "pro",
-  "mini", "plus", "smart", "watch", "laptop", "sneakers", "shoes", "speaker", "camera",
-  "phone", "tablet", "console", "machine", "coffee", "espresso", "refurbished", "used",
-  "original", "genuine", "official", "kopfhorer", "kopfhörer", "auriculares", "casque",
-]);
-function distinctiveProductTokens(product: string): string[] {
-  return product.toLowerCase().replace(/[^a-z0-9]+/g, " ").split(/\s+/).filter((w) => (w.length >= 3 || /\d/.test(w)) && !GENERIC_PRODUCT_WORDS.has(w));
-}
-export function offerNamesProduct(title: string, url: string, product: string): boolean {
-  if (hasWrongSiblingModel(title, url, product)) return false;
-  const codes = modelCodes(product);
-  if (codes.length > 0) {
-    const hay = `${title} ${url}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!modelVariants(product).some((v) => hay.includes(v))) return false;
-  }
-  const want = distinctiveProductTokens(product);
-  if (want.length === 0) return false;
-  const hay = `${title} ${url}`.toLowerCase();
-  return want.filter((w) => hay.includes(w)).length >= Math.max(1, Math.ceil(want.length * 0.67));
-}
 const NICHE_RE = /sleep|schlaf|sleeping|tv headphones|fernseh|television|baby|kleinkind|kids|kinder|children|junior|toddler|gecko|pogs|swim|schwimm/i;
 function isNiche(title: string, product: string): boolean {
   if (modelCodes(product).length > 0) return false;
@@ -1560,7 +1527,10 @@ const authResultSchema = z.object({
 type AuthResult = z.infer<typeof authResultSchema>;
 const authFail = (error: string): AuthResult => ({ ok: false, error, token: null, user: null });
 function toAccountUser(row: typeof schema.users.$inferSelect): AccountUser {
-  return { id: row.id, name: row.name, email: row.email, provider: row.provider };
+  // Facebook public_profile sign-ins may have no email: the stored
+  // value is an internal identity key, never shown as an address.
+  const email = row.email.startsWith("facebook:") ? "" : row.email;
+  return { id: row.id, name: row.name, email, provider: row.provider };
 }
 async function createSession(ctx: Ctx, userId: number): Promise<string> {
   const db = ctx.db<typeof schema>();
@@ -1633,12 +1603,6 @@ async function firstUserId(ctx: Ctx): Promise<number | null> {
 async function requireAuthEnabled(ctx: Ctx): Promise<boolean> {
   return (await envValue(ctx, "OWLGET_REQUIRE_AUTH")) === "1";
 }
-// Guest = owner only for the private test harness (db.__setDbForTests
-// sets OWLGET_GUEST_IS_OWNER). On the public site a missing session is
-// a visitor: they cannot read or write anyone's rows.
-function guestLegacyScope(): boolean {
-  return process.env.OWLGET_GUEST_IS_OWNER === "1";
-}
 async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnonymous?: boolean }): Promise<Scope> {
   const ownerId = await firstUserId(ctx);
   const user = token ? await userForToken(ctx, token) : null;
@@ -1646,26 +1610,20 @@ async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnony
   if (hardAuth && !user && !opts?.allowAnonymous) {
     throw new Error("Please sign in to use Owlget on this deployment.");
   }
-  const legacyGuest = !hardAuth && !user && guestLegacyScope();
-  const isOwner = user != null
-    ? ownerId == null || user.id === ownerId
-    : legacyGuest;
-  const visible = !user
-    ? (legacyGuest ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [])
-    : isOwner
-      ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])]
-      : [user.id];
+  const isOwner = hardAuth
+    ? user != null && (ownerId == null || user.id === ownerId)
+    : user == null || ownerId == null || user.id === ownerId;
+  const visible = hardAuth && !user ? [] : !user || isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
   const own = user != null && !isOwner;
-  const publicGuest = !user && !legacyGuest;
   return {
     user,
     isOwner,
     visible,
-    writeId: user ? user.id : legacyGuest ? 0 : -1,
-    profileKey: own ? `u:${user.id}:profile_json` : publicGuest ? "guest:none" : "profile_json",
-    budgetKey: own ? `u:${user.id}:monthly_budget_cents` : publicGuest ? "guest:none:budget" : "monthly_budget_cents",
-    householdKey: own ? `u:${user.id}:household_json` : publicGuest ? "guest:none:household" : "household_json",
-    referralKey: own ? `u:${user.id}:referral_code` : publicGuest ? "guest:none:referral" : "referral_code",
+    writeId: user ? user.id : 0,
+    profileKey: own ? `u:${user.id}:profile_json` : "profile_json",
+    budgetKey: own ? `u:${user.id}:monthly_budget_cents` : "monthly_budget_cents",
+    householdKey: own ? `u:${user.id}:household_json` : "household_json",
+    referralKey: own ? `u:${user.id}:referral_code` : "referral_code",
   };
 }
 
@@ -1674,9 +1632,6 @@ async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnony
 // are the artifact owner in this private deployment (see header note).
 async function requireOwner(ctx: Ctx, token?: string | null): Promise<Scope> {
   const scope = await resolveScope(ctx, token);
-  if (!scope.user && !guestLegacyScope()) {
-    throw new Error("Please sign in to use Owlget on this deployment.");
-  }
   if (scope.user && !scope.isOwner) {
     throw new Error("Owner only — this is restricted to the Owlget owner account. Sign in with the owner account to manage API keys, OAuth setup, exports and the roadmap.");
   }
@@ -1697,8 +1652,8 @@ const ALL_ENV_NAMES = [
   "GROQ_API_KEY", "TAVILY_API_KEY", "CARTESIA_API_KEY", "ELEVENLABS_API_KEY",
   "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "OPENROUTER_API_KEY", "DATABASE_URL", "AUTH_SECRET",
   "GOOGLE_OAUTH_CLIENT_ID", "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET", "APPLE_CLIENT_ID",
-  "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID", "STRIPE_WEBHOOK_SECRET",
-  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY",
+  "STRIPE_SECRET_KEY", "STRIPE_PUBLISHABLE_KEY", "STRIPE_PRICE_ID",
+  "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "RESEND_API_KEY", "RESEND_FROM", "APP_URL",
   "AWIN_PUBLISHER_ID", "AWIN_FEED_API_KEY",
   "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME", "EBAY_CAMPAIGN_ID",
   "OWLGET_REQUIRE_AUTH", "OWLGET_SETTINGS_KEY",
@@ -5103,8 +5058,7 @@ async function runProtectionCheck(
   checkedAt: string;
 }> {
   const { lang } = await profileLocale(ctx, profileKey);
-  const searched = await searchOffers(ctx, exactProductName(item.name), null, lang, "cash", null, { profileKey });
-  const offers = searched.offers.filter((o) => offerNamesProduct(o.title ?? "", o.url ?? "", exactProductName(item.name)));
+  const { offers } = await searchOffers(ctx, exactProductName(item.name), null, lang, "cash", null, { profileKey });
   // A price drop only counts against a price the user could actually
   // pay: an out-of-stock offer is not a buyable price, and neither is
   // refurbished stock standing in for the new item the user bought —
@@ -5865,97 +5819,26 @@ const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
   refurbished_only:
     "Every in-stock verified offer for this product is refurbished or used stock, and you did not ask for refurbished — Owlget will not buy it as if it were new. Search again asking for refurbished if that is what you want.",
 };
-// How far a URL can legally take a buy without Owlget being the
-// merchant or driving the shop's logged-in checkout:
-//   basket   — the link itself adds the item (Amazon cart-add,
-//              Shopify /cart/<variant>:<qty>, WooCommerce add-to-cart)
-//   checkout — the link opens that listing's pay step (eBay Buy It Now,
-//              a checkout URL the store's own catalog returned)
-//   product  — no public basket/checkout link exists; the exact
-//              product page is the furthest honest step
-export type CheckoutLevel = "basket" | "checkout" | "product";
-export type CheckoutKind = "amazon_cart" | "shopify_cart" | "ebay_bin" | "woo_cart" | "catalog_checkout" | "product";
-export type CheckoutHandoff = { url: string; level: CheckoutLevel; kind: CheckoutKind };
-
-export function checkoutHandoff(offer: Offer, quantity = 1): CheckoutHandoff {
-  const q = Math.min(10, Math.max(1, Math.floor(Number.isFinite(quantity) ? quantity : 1) || 1));
-  const raw = offer.url ?? "";
-  const product = (): CheckoutHandoff => ({ url: raw, level: "product", kind: "product" });
-  if (!/^https?:\/\//i.test(raw)) return product();
-
-  // Shopify cart permalink — documented public URL. Puts this variant
-  // and quantity in the basket. Address is whatever the shopper enters
-  // or already saved at the shop; Owlget does not put an address in the URL.
-  const variant =
-    (offer.shopVariantId && /^\d{6,}$/.test(offer.shopVariantId) ? offer.shopVariantId : null)
-    ?? ((offer.shopDomain || /myshopify\.com/i.test(raw)) ? /[?&]variant=(\d{6,})/i.exec(raw)?.[1] ?? null : null);
-  if (variant) {
-    let origin = "";
-    try {
-      const base = offer.shopDomain
-        ? (offer.shopDomain.startsWith("http") ? offer.shopDomain : `https://${offer.shopDomain}`)
-        : raw;
-      origin = new URL(base).origin;
-    } catch { origin = ""; }
-    if (origin) return { url: `${origin}/cart/${variant}:${q}`, level: "basket", kind: "shopify_cart" };
-  }
-
-  // A checkout URL the store's own catalog returned (Shop / UCP).
-  const catalog = offer.shopCheckoutUrl?.trim();
-  if (catalog && /^https:\/\//i.test(catalog)) {
-    return { url: catalog, level: "checkout", kind: "catalog_checkout" };
-  }
-
-  // Amazon add-to-cart. Lands in the basket with this ASIN and quantity.
-  // Shipping is the address on the Amazon account after sign-in.
-  if (/amazon\./i.test(offer.retailer) || /amazon\./i.test(raw)) {
-    const asin =
-      /\/(?:dp|gp\/product|gp\/aw\/d|exec\/obidos\/ASIN)\/([A-Z0-9]{10})(?:[/?#]|$)/i.exec(raw)?.[1]
-      ?? /[?&]asin=([A-Z0-9]{10})(?:&|#|$)/i.exec(raw)?.[1];
+// The deepest honest handoff a link can make: where the retailer
+// supports a prefilled basket (Amazon, when the product URL carries
+// an ASIN), approval lands on a basket already holding the exact
+// item. Everywhere else the handoff is the exact product page
+// itself — a web app cannot drive a third-party shop's checkout
+// across origins, past its login or CAPTCHA, and Owlget never
+// pretends otherwise; the user confirms payment there, with their
+// own saved card or wallet, and nowhere else.
+function checkoutDeepLink(offer: Offer, quantity = 1): string {
+  const url = offer.url ?? "";
+  if (/amazon\./i.test(offer.retailer) || /amazon\./i.test(url)) {
+    const asin = /\/dp\/([A-Z0-9]{10})/i.exec(url)?.[1] ?? /\/gp\/product\/([A-Z0-9]{10})/i.exec(url)?.[1];
     if (asin) {
       try {
-        const u = new URL(raw);
-        return {
-          url: `${u.origin}/gp/aws/cart/add.html?ASIN.1=${asin.toUpperCase()}&Quantity.1=${q}`,
-          level: "basket",
-          kind: "amazon_cart",
-        };
-      } catch { /* product page */ }
+        const u = new URL(url);
+        return `${u.origin}/gp/aws/cart/add.html?ASIN.1=${asin}&Quantity.1=${quantity}`;
+      } catch { /* fall through to the product page */ }
     }
   }
-
-  // eBay Buy It Now checkout. Auction-only listings have no BIN step.
-  if ((/ebay\./i.test(offer.retailer) || /ebay\./i.test(raw)) && !offer.carAuction && !/\bauction\b/i.test(`${offer.note ?? ""} ${offer.title ?? ""}`)) {
-    const item =
-      /\/itm\/(?:[^/?#]+\/)?(\d{9,15})(?:[/?#]|$)/i.exec(raw)?.[1]
-      ?? /[?&](?:item|itemId)=(\d{9,15})(?:&|#|$)/i.exec(raw)?.[1];
-    if (item) {
-      try {
-        const u = new URL(raw);
-        return { url: `${u.origin}/bin/purchase?item=${item}&quantity=${q}`, level: "checkout", kind: "ebay_bin" };
-      } catch { /* product page */ }
-    }
-  }
-
-  // WooCommerce's public add-to-cart GET, only when the product id is
-  // already in the URL. Guessing an id from a slug would add the wrong item.
-  const woo =
-    /[?&]add-to-cart=(\d+)/i.exec(raw)?.[1]
-    ?? (/\/product\//i.test(raw) ? /[?&](?:product_id)=(\d+)/i.exec(raw)?.[1] ?? null : null);
-  if (woo) {
-    try {
-      const u = new URL(raw);
-      u.searchParams.set("add-to-cart", woo);
-      u.searchParams.set("quantity", String(q));
-      return { url: u.toString(), level: "basket", kind: "woo_cart" };
-    } catch { /* product page */ }
-  }
-
-  return product();
-}
-
-function checkoutDeepLink(offer: Offer, quantity = 1): string {
-  return checkoutHandoff(offer, quantity).url;
+  return url;
 }
 async function loadDealForBuy(
   ctx: Ctx,
@@ -6832,12 +6715,14 @@ async function searchCars(
   // validation dropped some of them, that narration would describe
   // cars the report does not contain, so fall back to the factual
   // found-line built from the surviving offers only.
-  const nothingDropped = (extracted?.listings?.length ?? 0) === shown.length;
-  const modelVerdict = (extracted?.verdict ?? "").trim();
-  const verdict = shown.length > 0
-    ? (nothingDropped && modelVerdict ? modelVerdict : VERDICT_T[lang].found(specLabel, shown.length, fmtEur(shown[0]!.priceCents, lang), shown[0]!.retailer))
+  // Deterministic verdict from the surviving cards ONLY. The model's
+  // free-form narration quoted prices/listings that did not match the
+  // cards shown (chat summary mismatch), so it is never used.
+  const sortedShown = [...shown].sort((a, b) => a.priceCents - b.priceCents);
+  const verdict = sortedShown.length > 0
+    ? VERDICT_T[lang].found(specLabel, sortedShown.length, fmtEur(sortedShown[0]!.priceCents, lang), sortedShown[0]!.retailer)
     : CAR_NONE_T[lang](specLabel, checkedNames || domains.join(", "));
-  return { offers: shown, verdict, checkedNames };
+  return { offers: sortedShown, verdict, checkedNames };
 }
 
 // The deal-search pipeline as a callable unit: the Find deals form
@@ -6876,7 +6761,7 @@ async function executeDealSearch(
       if (deal.offers.length > 0) return { deal };
     }
   }
-  let { offers, verdict } = await searchOffers(
+  const { offers, verdict } = await searchOffers(
     ctx,
     args.query,
     args.budgetCents ?? null,
@@ -6885,35 +6770,6 @@ async function executeDealSearch(
     termMonths,
     { forceFresh: args.forceFresh ?? false, scannedUrl: args.inputUrl ?? null, profileKey: scope.profileKey },
   );
-  const namedOffers = offers.filter((o) => offerNamesProduct(o.title ?? "", o.url ?? "", args.query));
-  if (namedOffers.length !== offers.length) {
-    offers = namedOffers;
-    if (offers.length === 0) {
-      const vague = distinctiveProductTokens(args.query).length === 0 && modelCodes(args.query).length === 0;
-      verdict = vague
-        ? `“${args.query}” is a category, not one product. Name the brand and model (for example Sony WH-1000XM5) and Owlget will compare that exact item. Nothing was invented.`
-        : `No listing named “${args.query}” exactly. Owlget did not substitute a different model. Check the spelling or add the model code.`;
-    }
-  }
-  // A logged-out search is a live answer only. It is not saved onto
-  // the owner's account and does not show up for the next visitor.
-  if (!scope.user && !guestLegacyScope()) {
-    return {
-      deal: {
-        id: -1,
-        query: args.query,
-        inputUrl: args.inputUrl ?? null,
-        budgetCents: args.budgetCents ?? null,
-        status: "report",
-        offers,
-        verdict,
-        negotiationDraft: null,
-        bestPriceCents: bestPriceOfOffers(offers, args.query),
-        createdAt: new Date().toISOString(),
-        lastCheckedAt: new Date().toISOString(),
-      },
-    };
-  }
   // Price history: every verified check is recorded so Shop can
   // chart how this product's best price moves over time.
   if (offers.length > 0) {
@@ -7742,11 +7598,11 @@ export const Actions = {
           ean: r.ean,
           mpn: r.mpn,
           notes: [r.notes, unreleasedModelNote(exactProductName(r.name))].filter(Boolean).join(" · ") || null,
-          protectionStatus: (r.protectionStatus === "drop_found" && !offerNamesProduct(r.protectionRetailer ?? "", r.protectionUrl ?? "", exactProductName(r.name))) ? "watching" : r.protectionStatus,
+          protectionStatus: r.protectionStatus,
           protectionUntil: r.protectionUntil,
-          protectionBestCents: (r.protectionStatus === "drop_found" && !offerNamesProduct(r.protectionRetailer ?? "", r.protectionUrl ?? "", exactProductName(r.name))) ? null : r.protectionBestCents,
-          protectionRetailer: (r.protectionStatus === "drop_found" && !offerNamesProduct(r.protectionRetailer ?? "", r.protectionUrl ?? "", exactProductName(r.name))) ? null : r.protectionRetailer,
-          protectionUrl: (r.protectionStatus === "drop_found" && !offerNamesProduct(r.protectionRetailer ?? "", r.protectionUrl ?? "", exactProductName(r.name))) ? null : r.protectionUrl,
+          protectionBestCents: r.protectionBestCents,
+          protectionRetailer: r.protectionRetailer,
+          protectionUrl: r.protectionUrl,
           protectionCheckedAt: r.protectionCheckedAt ? r.protectionCheckedAt.toISOString() : null,
           resaleStatus: r.resaleStatus,
           resalePriceCents: r.resalePriceCents,
@@ -7807,7 +7663,6 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      if (!scope.user && !guestLegacyScope()) throw new Error("Please sign in to save a product.");
       const db = ctx.db<typeof schema>();
       let protectionStatus = "none";
       let protectionUntil: string | null = null;
@@ -8786,11 +8641,19 @@ export const Actions = {
     description:
       "Prepares a full negotiation pack for one seller: strategy numbers computed only from verified offers (the source deal report, or a fresh live search), plus ready-to-send opener, price-match and bundle-ask drafts in the user's language. Nothing is sent — the user sends with one tap.",
     request: z.object({ sessionToken: optSessionToken,
-      productName: z.string().trim().min(2).max(200),
+      // Long marketplace/car listing titles are truncated, never a
+      // raw validation crash on the Negotiate tap.
+      productName: z.string().trim().min(2).max(600).transform((v) => v.slice(0, 200)),
       retailer: z.string().trim().min(1).max(120),
       targetPriceCents: z.number().int().positive().max(100_000_000).optional(),
       dealRequestId: z.number().int().positive().optional(),
       groupBuyId: z.number().int().positive().optional(),
+      // The exact listing the user tapped (price + URL from its card).
+      // This is the anchor: a car listing must never trigger a fresh
+      // generic product search for its title, and a retailer-name
+      // mismatch must never lose the seller's real price.
+      sellerPriceCents: z.number().int().positive().max(100_000_000).optional(),
+      productUrl: z.string().trim().max(2000).optional(),
     }),
     response: z.object({ negotiation: negotiationRow }),
     async handler(ctx, args) {
@@ -8834,23 +8697,43 @@ export const Actions = {
           } catch { offers = []; }
         }
       }
-      if (offers.length === 0) {
-        const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
-        offers = res.offers;
+      // Idempotent tap: an open pack for the same listing is returned
+      // as-is instead of stacking duplicates (double-tap / retry).
+      if (!args.groupBuyId && (args.productUrl || args.dealRequestId)) {
+        const mine = await db.select().from(schema.negotiations)
+          .where(and(inArray(schema.negotiations.userId, scope.visible), eq(schema.negotiations.retailer, args.retailer)))
+          .orderBy(desc(schema.negotiations.id)).limit(20);
+        const dupe = mine.find((n) => n.status !== "bought" && n.status !== "rejected" &&
+          ((args.productUrl && n.productUrl === args.productUrl) ||
+           (!args.productUrl && args.dealRequestId != null && n.dealRequestId === args.dealRequestId)));
+        if (dupe) return { negotiation: toNegotiation(dupe) };
+      }
+      if (offers.length === 0 && args.sellerPriceCents == null) {
+        try {
+          const res = await searchOffers(ctx, args.productName, args.targetPriceCents ?? null, lang, "cash", null, { profileKey: scope.profileKey });
+          offers = res.offers;
+        } catch { offers = []; }
       }
       const eligibleOffers = offers.filter((o) => headlineEligible(o, wantsRefurbished(args.productName)));
-      const totals = eligibleOffers.map((o) => o.totalCents || o.priceCents);
-      const bestVerified = totals.length ? Math.min(...totals) : null;
-      const sellerOffer = offers.filter((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase()).sort((a, b) => (a.totalCents || a.priceCents) - (b.totalCents || b.priceCents))[0];
-      const sellerPrice = sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified;
+      const totals = eligibleOffers.map((o) => o.totalCents || o.priceCents).filter((v) => Number.isFinite(v) && v > 0);
+      const bestVerified = totals.length ? Math.min(...totals) : (args.sellerPriceCents ?? null);
+      const sellerOffer =
+        (args.productUrl ? offers.find((o) => o.url === args.productUrl) : undefined) ??
+        offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase() &&
+          (args.sellerPriceCents == null || Math.abs((o.totalCents || o.priceCents) - args.sellerPriceCents) <= 1)) ??
+        offers.find((o) => o.retailer.trim().toLowerCase() === args.retailer.trim().toLowerCase());
+      const sellerPrice = args.sellerPriceCents ?? (sellerOffer ? (sellerOffer.totalCents || sellerOffer.priceCents) : bestVerified);
       let memberCount = 0;
       if (args.groupBuyId) {
         const ms = await db.select().from(schema.groupBuyMembers).where(eq(schema.groupBuyMembers.groupBuyId, args.groupBuyId));
         memberCount = ms.length;
       }
       const anchor = sellerPrice ?? bestVerified ?? args.targetPriceCents ?? 0;
+      if (!Number.isFinite(anchor) || anchor <= 0) {
+        throw new Error("I couldn't verify this listing's price, so I didn't start a negotiation with made-up numbers. Open the listing to check its price, then tap Negotiate again.");
+      }
       let opening = args.targetPriceCents != null ? Math.min(args.targetPriceCents, Math.round(anchor * 0.92)) : Math.round(anchor * 0.88);
-      if (bestVerified != null) opening = Math.min(opening, bestVerified);
+      opening = Math.max(1, Math.min(anchor, opening));
       if (memberCount >= 5) opening = Math.round(opening * 0.93);
       else if (memberCount >= 2) opening = Math.round(opening * 0.96);
       const walkaway = Math.max(opening, Math.min(anchor, Math.round((bestVerified ?? anchor) * 1.02)));
@@ -8880,11 +8763,11 @@ export const Actions = {
           groupBuyId: args.groupBuyId ?? null,
           targetPriceCents: args.targetPriceCents ?? null,
           bestVerifiedCents: bestVerified,
-          openingCents: opening || null,
-          walkawayCents: walkaway || null,
-          landingLowCents: landingLow || null,
-          landingHighCents: landingHigh || null,
-          productUrl: sellerOffer?.url ?? null,
+          openingCents: opening,
+          walkawayCents: walkaway,
+          landingLowCents: landingLow,
+          landingHighCents: landingHigh,
+          productUrl: args.productUrl ?? sellerOffer?.url ?? offers[0]?.url ?? null,
           logJson: JSON.stringify(log),
         })
         .returning({ id: schema.negotiations.id });
@@ -9473,9 +9356,6 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      if (!scope.user && !guestLegacyScope()) {
-        throw new Error("Please sign in to save your profile.");
-      }
       const db = ctx.db<typeof schema>();
       // The session token is a credential — it is never persisted into
       // the stored profile document.
@@ -11113,8 +10993,6 @@ export const Actions = {
       deliveryAtCheckout: z.boolean(),
       deliveryTime: z.string().nullable(),
       checkoutUrl: z.string().nullable(),
-      handoff: z.enum(["basket", "checkout", "product"]),
-      handoffKind: z.enum(["amazon_cart", "shopify_cart", "ebay_bin", "woo_cart", "catalog_checkout", "product"]),
       status: z.string(),
       // Risk is SHOWN, never silently routed around: when the pick
       // is a trust-flagged seller, isRisky + trustReasons tell the
@@ -11156,7 +11034,7 @@ export const Actions = {
           imageUrl: null,
           retailer: null, priceCents: null, deliveryCents: null, totalCents: null,
           deliveryAtCheckout: false,
-          deliveryTime: null, checkoutUrl: null, handoff: "product" as const, handoffKind: "product" as const, status: deal.status,
+          deliveryTime: null, checkoutUrl: null, status: deal.status,
           isRisky: false, trustLabel: null, trustReasons: [], offerUrl: null,
           alternatives: [], skippedCheaper: null,
         };
@@ -11173,9 +11051,7 @@ export const Actions = {
         totalCents: pick.totalCents,
         deliveryAtCheckout: pick.deliveryAtCheckout,
         deliveryTime: o.deliveryTime ?? null,
-        checkoutUrl: checkoutHandoff(o).url,
-        handoff: checkoutHandoff(o).level,
-        handoffKind: checkoutHandoff(o).kind,
+        checkoutUrl: checkoutDeepLink(o),
         status: deal.status,
         isRisky: o.isRisky ?? false,
         trustLabel: o.trustLabel ?? null,
@@ -11204,10 +11080,7 @@ export const Actions = {
     response: z.object({
       retailer: z.string(), totalCents: z.number(), productTitle: z.string(),
       deliveryAtCheckout: z.boolean(),
-      checkoutUrl: z.string(),
-      handoff: z.enum(["basket", "checkout", "product"]),
-      handoffKind: z.enum(["amazon_cart", "shopify_cart", "ebay_bin", "woo_cart", "catalog_checkout", "product"]),
-      status: z.literal("pending_payment"),
+      checkoutUrl: z.string(), status: z.literal("pending_payment"),
     }),
     async handler(ctx, args) {
       const { deal, offers } = await loadDealForBuy(ctx, (args as { sessionToken?: string }).sessionToken, args.dealId);
@@ -11222,15 +11095,12 @@ export const Actions = {
       await db.update(schema.dealRequests).set({ status: "approved", approvedOfferUrl: pick.offer.url ?? null }).where(eq(schema.dealRequests.id, deal.id));
       ctx.invalidateQueries();
       const o = pick.offer;
-      const hand = checkoutHandoff(o);
       return {
         retailer: o.retailer,
         totalCents: pick.totalCents,
         productTitle: o.title?.trim() ? o.title.trim() : (nameFromOfferUrl(o.url) ?? cleanDealTitle(deal.query)),
         deliveryAtCheckout: pick.deliveryAtCheckout,
-        checkoutUrl: hand.url,
-        handoff: hand.level,
-        handoffKind: hand.kind,
+        checkoutUrl: checkoutDeepLink(o),
         status: "pending_payment" as const,
       };
     },
@@ -11687,9 +11557,7 @@ export const Actions = {
         checkoutTotalCents: null,
         checkoutCurrency: null,
         status: "pending_payment" as const,
-        note: checkoutHandoff(o, quantity).level === "product"
-          ? `${o.retailer} has no public basket or checkout link. Owlget opens the exact product page — you add it and pay there. Nothing is ordered until you confirm you paid.`
-          : `${o.retailer}: the link adds the item or opens that shop's checkout (${checkoutHandoff(o, quantity).kind.replaceAll("_", " ")}). You still sign in and confirm payment on the shop. Owlget is not the seller and does not place the order.`,
+        note: `${o.retailer} offers no agent checkout, so Owlget prepared the free browser-agent package below: run it on your computer (Stagehand or browser-use + your own free Gemini/Groq key) and it fills the basket and stops at sign-in, CAPTCHA and payment — you confirm only those. Or simply open the product page and check out as usual.`,
         ucp: ucpOut,
         handoff: browserAgentHandoff(o, totalCents, pick.deliveryAtCheckout, quantity),
       };
@@ -12189,24 +12057,41 @@ export const Actions = {
         cached: false,
         note,
       });
-      // ONE voice: Cartesia Sonic, voice id Katie. ElevenLabs and
-      // Gemini are not in the chain. A failure retries this same
-      // voice once, then silence — never another provider, never
-      // the device voice.
-      const cartesiaKey = await getAiKey(ctx, "cartesia");
-      if (!cartesiaKey) {
+      // Key lookups run in parallel — sequential round-trips here
+      // directly delayed the first spoken word. The voice chain has
+      // exactly three providers; no other key is even read here.
+      const [cartesiaKey, elevenKey, geminiKey] = await Promise.all([
+        getAiKey(ctx, "cartesia"),
+        getAiKey(ctx, "elevenlabs"),
+        getAiKey(ctx, "gemini"),
+      ]);
+      if (!cartesiaKey && !elevenKey && !geminiKey) {
         return fallback(VOICE_FAIL_NOTE[uiLang]("noKey"));
       }
-      if (lockedProvider && lockedProvider !== "cartesia") {
-        await logVoiceError(ctx, {
-          provider: "cartesia",
-          voiceId: LOCKED_VOICE_IDS.cartesia,
-          error: `Session was pinned to ${lockedProvider}; staying silent instead of switching voices.`,
-          session,
-        });
-        return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
-      }
-      chosenProvider = "cartesia";
+      const usage = await getAiUsage(ctx);
+      // THE PIN, deterministic and BEFORE the first attempt: a new
+      // session's voice is the highest-priority CONNECTED provider —
+      // Cartesia, then ElevenLabs, then Gemini — chosen by priority,
+      // NOT by whoever happens to answer first, and persisted
+      // server-side before any provider is called. From then on the
+      // pin rules the whole session: if the pinned provider fails
+      // (timeout, abort, 402, any error), the SAME provider + SAME
+      // voice ID is retried once and then Owlget stays silent — no
+      // other provider is ever attempted for the session, for any
+      // reason, and the device voice is never used.
+      const connectedOrder: VoiceProviderId[] = [];
+      if (cartesiaKey) connectedOrder.push("cartesia");
+      if (elevenKey) connectedOrder.push("elevenlabs");
+      if (geminiKey) connectedOrder.push("gemini");
+      // Pin on first SUCCESS, not on key presence: a dead Cartesia
+      // key used to silence the whole chat while ElevenLabs/Gemini
+      // worked. Before any voice has been heard, fall through in
+      // priority order and pin whoever first speaks; once heard,
+      // the lock is strict (same voice, retry once, then silence).
+      const heard = pin?.heard === true;
+      const chosen: VoiceProviderId | null = heard ? pin!.provider : connectedOrder[0] ?? null;
+      chosenProvider = chosen;
+      const mayTry = (p: VoiceProviderId) => heard ? p === chosen : connectedOrder.includes(p);
       type VoiceOut = { audioBase64: string; mimeType: string; provider: string; voiceId: string; cached: boolean; note: null };
       const succeed = (p: VoiceProviderId, out: { audioBase64: string; mimeType: string }, cached: boolean): VoiceOut => ({
         audioBase64: out.audioBase64,
@@ -12255,13 +12140,61 @@ export const Actions = {
         throw lastErr instanceof Error ? lastErr : new Error("Voice generation failed.");
       };
 
-      try {
-        return await attempt("cartesia", () => cartesiaTts(cartesiaKey, args.text, uiLang), async () => {
-          await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
-        });
-      } catch {
-        return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+      // --- Priority 1: Cartesia Sonic (locked voice: Katie) ---
+      if (cartesiaKey && mayTry("cartesia")) {
+        try {
+          return await attempt("cartesia", () => cartesiaTts(cartesiaKey, args.text, uiLang), async () => {
+            await bumpAiUsage(ctx, { cartesiaChars: args.text.length } as never);
+          });
+        } catch {
+          if (heard) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+          // Not heard yet: fall through to the next locked voice.
+        }
       }
+      // --- Priority 2: ElevenLabs (locked voice: Rachel) ---
+      if (elevenKey && mayTry("elevenlabs")) {
+        try {
+          return await attempt("elevenlabs", () => elevenLabsTts(elevenKey, args.text), async () => {
+            await bumpAiUsage(ctx, { elevenChars: args.text.length } as never);
+          });
+        } catch {
+          if (heard) return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+        }
+      }
+      // --- Priority 3: Gemini Flash TTS (locked voice: Sulafat) ---
+      if (geminiKey && mayTry("gemini")) {
+        if (usage.dayVoiceGenerations >= AI_DAILY_CAPS.voiceGenerations) {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("limit", String(AI_DAILY_CAPS.voiceGenerations)));
+        }
+        if (usage.voiceGenerations >= AI_LIMITS.voiceGenerations) {
+          return fallback(VOICE_FAIL_NOTE[uiLang]("limit"));
+        }
+        try {
+          return await attempt("gemini", () => geminiTts(geminiKey, args.text, uiLang), async () => {
+            await bumpAiUsage(ctx, { voiceGenerations: 1 });
+          });
+        } catch (e) {
+          const msg = errText(e);
+          if (msg.includes("429")) {
+            return fallback(VOICE_FAIL_NOTE[uiLang]("busy"));
+          }
+          if (msg.includes("400") || msg.includes("401") || msg.includes("403")) {
+            return fallback(VOICE_FAIL_NOTE[uiLang]("rejected"));
+          }
+          return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
+        }
+      }
+      if (lockedProvider && pin) {
+        // The pinned provider's key was removed mid-conversation:
+        // stay silent rather than switch to another voice.
+        await logVoiceError(ctx, {
+          provider: lockedProvider,
+          voiceId: pin.voiceId,
+          error: "Pinned voice provider is not connected (its key was removed) — stayed silent instead of switching voices.",
+          session,
+        });
+      }
+      return fallback(VOICE_FAIL_NOTE[uiLang]("failed"));
     },
   }),
 
@@ -12286,6 +12219,8 @@ export const Actions = {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       const lockedVoices = [
         { provider: "cartesia", voiceId: LOCKED_VOICE_IDS.cartesia },
+        { provider: "elevenlabs", voiceId: LOCKED_VOICE_IDS.elevenlabs },
+        { provider: "gemini", voiceId: LOCKED_VOICE_IDS.gemini },
       ];
       let entries: VoiceLogEntry[] = [];
       const raw = await getSettingValue(ctx, "voice_error_log");
@@ -12567,6 +12502,100 @@ export const Actions = {
     },
   }),
 
+
+  requestPasswordReset: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Starts a password reset: if an email/password account exists for the address and reset email is configured (Resend), a single-use link valid for one hour is emailed. The response never reveals whether the account exists.",
+    request: z.object({
+      email: z.string().trim().toLowerCase().min(3).max(160),
+      returnUrl: z.string().trim().max(500).optional(),
+    }),
+    response: z.object({ ok: z.boolean(), emailConfigured: z.boolean() }),
+    handler: async (ctx, args) => {
+      rateLimit("passwordReset", 5, 60_000);
+      const resendKey = await envValue(ctx, "RESEND_API_KEY");
+      const from = await envValue(ctx, "RESEND_FROM");
+      const emailConfigured = !!(resendKey && from);
+      // Generic response either way — no account enumeration. When
+      // email is not configured the UI says so honestly instead of
+      // pretending a message was sent.
+      if (!emailConfigured) return { ok: true, emailConfigured: false };
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.users).where(eq(schema.users.email, args.email));
+      const user = rows[0];
+      if (!user || !user.passwordHash) return { ok: true, emailConfigured: true };
+      // Only link back to Owlget itself: the configured APP_URL wins;
+      // otherwise the caller's origin must be an Owlget/Vercel/local
+      // host, so a reset token can never be mailed pointing at an
+      // attacker's site.
+      let base = await envValue(ctx, "APP_URL");
+      if (!base && args.returnUrl) {
+        try {
+          const u = new URL(args.returnUrl);
+          const host = u.hostname.toLowerCase();
+          const allowed = host === "owlget.vercel.app" || host.endsWith(".vercel.app") ||
+            host === "localhost" || host === "127.0.0.1";
+          if (allowed && (u.protocol === "https:" || host === "localhost" || host === "127.0.0.1")) {
+            base = `${u.origin}${u.pathname}`;
+          }
+        } catch { base = null; }
+      }
+      if (!base) return { ok: true, emailConfigured: true };
+      const token = bytesToB64(crypto.getRandomValues(new Uint8Array(32))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+      await db.insert(schema.passwordResetTokens).values({
+        userId: user.id,
+        tokenHash: await sha256Hex(token),
+        expiresAt: Date.now() + 60 * 60 * 1000,
+      });
+      const link = `${base.replace(/\/$/, "")}/#reset=${encodeURIComponent(token)}`;
+      try {
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from,
+            to: [args.email],
+            subject: "Reset your Owlget password",
+            text: `Someone asked to reset the password for this Owlget account.\n\nOpen this link within one hour to choose a new password:\n${link}\n\nIf this wasn't you, ignore this email — your password stays unchanged.`,
+          }),
+        });
+      } catch { /* generic response regardless */ }
+      return { ok: true, emailConfigured: true };
+    },
+  }),
+
+  resetPassword: defineAction({
+    privileged: [privileged.readEnv],
+    description:
+      "Completes a password reset with the emailed single-use token: sets the new password (PBKDF2 hash), burns the token and signs out every existing session.",
+    request: z.object({
+      token: z.string().trim().min(20).max(300),
+      password: z.string().min(8).max(200),
+    }),
+    response: z.object({ ok: z.boolean(), error: z.string().nullable() }),
+    handler: async (ctx, args) => {
+      rateLimit("passwordResetUse", 10, 60_000);
+      const db = ctx.db<typeof schema>();
+      const tokenHash = await sha256Hex(args.token);
+      const rows = await db.select().from(schema.passwordResetTokens)
+        .where(eq(schema.passwordResetTokens.tokenHash, tokenHash));
+      const row = rows[0];
+      if (!row || row.usedAt != null || row.expiresAt < Date.now()) {
+        return { ok: false, error: "expired" };
+      }
+      await db.update(schema.passwordResetTokens)
+        .set({ usedAt: Date.now() })
+        .where(eq(schema.passwordResetTokens.id, row.id));
+      await db.update(schema.users)
+        .set({ passwordHash: await hashPassword(args.password) })
+        .where(eq(schema.users.id, row.userId));
+      await db.delete(schema.authSessions).where(eq(schema.authSessions.userId, row.userId));
+      ctx.invalidateQueries();
+      return { ok: true, error: null };
+    },
+  }),
+
   signInWithOAuthToken: defineAction({
     privileged: [privileged.readEnv],
     description:
@@ -12597,7 +12626,7 @@ export const Actions = {
           name = typeof info.name === "string" ? info.name : "";
           sub = typeof info.sub === "string" ? info.sub : null;
         } else if (args.provider === "facebook") {
-          const fbAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
+          const fbAppId = (await envValue(ctx, "FACEBOOK_APP_ID")) ?? (await getSettingValue(ctx, "oauth_facebook_client_id")) ?? (await getSettingValue(ctx, "oauth_facebook_app_id"));
           const fbSecret = await envValue(ctx, "FACEBOOK_APP_SECRET");
           if (!fbAppId || !fbSecret) return authFail("oauth");
           const dbg = await fetch(`https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(args.token)}`, {
@@ -12607,15 +12636,18 @@ export const Actions = {
           const dbgInfo = (await dbg.json()) as { data?: { app_id?: string; is_valid?: boolean } };
           if (!dbgInfo.data?.is_valid || String(dbgInfo.data.app_id) !== String(fbAppId)) return authFail("oauth");
           // Bearer header, not a query string, so the token stays out of URLs.
-          const res = await fetch("https://graph.facebook.com/me?fields=id,name,email", {
+          // Only public_profile is requested (the app's valid scope),
+          // so email is optional: identity is the verified Facebook
+          // user id, matched below by provider + subject.
+          const res = await fetch("https://graph.facebook.com/me?fields=id,name", {
             headers: { Authorization: `Bearer ${args.token}` },
           });
           if (!res.ok) return authFail("oauth");
           const info = (await res.json()) as Record<string, unknown>;
-          if (typeof info.email !== "string") return authFail("oauth");
-          email = info.email.toLowerCase();
+          if (typeof info.id !== "string" || !info.id) return authFail("oauth");
+          email = typeof info.email === "string" && info.email.includes("@") ? info.email.toLowerCase() : null;
           name = typeof info.name === "string" ? info.name : "";
-          sub = typeof info.id === "string" ? info.id : null;
+          sub = info.id;
         } else {
           // Apple sign-in DISABLED until ID-token signature is verified
           // against Apple JWKS (iss/aud/exp): payload-only decoding is
@@ -12625,14 +12657,28 @@ export const Actions = {
       } catch {
         return authFail("oauth");
       }
-      if (!email) return authFail("oauth");
+      if (!email && !(args.provider === "facebook" && sub)) return authFail("oauth");
       const db = ctx.db<typeof schema>();
-      const rows = await db.select().from(schema.users).where(eq(schema.users.email, email));
-      let user = rows[0];
+      let user: typeof schema.users.$inferSelect | undefined;
+      if (sub) {
+        const bySub = await db.select().from(schema.users)
+          .where(and(eq(schema.users.provider, args.provider), eq(schema.users.providerSub, sub)));
+        user = bySub[0];
+      }
+      if (!user && email) {
+        const rows = await db.select().from(schema.users).where(eq(schema.users.email, email));
+        user = rows[0];
+        // Link the verified provider identity to the matched account
+        // so later sign-ins match by subject even without an email.
+        if (user && sub && !user.providerSub) {
+          await db.update(schema.users).set({ providerSub: sub }).where(eq(schema.users.id, user.id));
+        }
+      }
       if (!user) {
+        const storedEmail = email ?? `facebook:${sub}`;
         const inserted = await db
           .insert(schema.users)
-          .values({ email, name, passwordHash: null, provider: args.provider, providerSub: sub })
+          .values({ email: storedEmail, name, passwordHash: null, provider: args.provider, providerSub: sub })
           .returning();
         user = inserted[0];
         if (!user) return authFail("oauth");
@@ -12751,7 +12797,6 @@ export const Actions = {
         stripeSecretSet: z.boolean(),
         stripePublishableSet: z.boolean(),
         stripePriceSet: z.boolean(),
-        stripeWebhookSet: z.boolean(),
       }),
       alerts: z.object({
         vapidPublicSet: z.boolean(),
@@ -12796,12 +12841,10 @@ export const Actions = {
           const price = await envValue(ctx, "STRIPE_PRICE_ID");
           const secretMode = secret?.match(/^(?:sk|rk)_(live|test)_/)?.[1] ?? null;
           const publishableMode = publishable?.match(/^pk_(live|test)_/)?.[1] ?? null;
-          const webhook = await envValue(ctx, "STRIPE_WEBHOOK_SECRET");
           return {
             stripeSecretSet: secretMode != null,
             stripePublishableSet: publishableMode != null && (secretMode == null || publishableMode === secretMode),
             stripePriceSet: price != null && /^price_/.test(price),
-            stripeWebhookSet: webhook != null && webhook.startsWith("whsec_"),
           };
         })(),
         alerts: {
@@ -13063,96 +13106,6 @@ export const Actions = {
         `Summarise this product manual / warranty text for "${args.title}" in plain language. Cover: what the warranty covers and for how long, the 3 most useful care or usage points, and anything the owner must do to keep the warranty valid. Max 130 words, short lines, no markdown headings.\n\nTEXT:\n${args.text}`,
       );
       return { summary: out, provider: out ? "ai" : "none" };
-    },
-  }),
-
-  getPremiumStatus: defineAction({
-    privileged: [privileged.readEnv],
-    description:
-      "Premium checkout readiness (booleans only), the live Stripe price label when the price can be read, and whether the signed-in account has an active entitlement. Never returns keys.",
-    request: z.object({ sessionToken: optSessionToken }),
-    response: z.object({
-      signedIn: z.boolean(),
-      active: z.boolean(),
-      checkoutReady: z.boolean(),
-      webhookConfigured: z.boolean(),
-      priceLabel: z.string().nullable(),
-      webhookUrl: z.string(),
-    }),
-    async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken, { allowAnonymous: true });
-      const secret = await envValue(ctx, "STRIPE_SECRET_KEY");
-      const price = await envValue(ctx, "STRIPE_PRICE_ID");
-      const webhook = await envValue(ctx, "STRIPE_WEBHOOK_SECRET");
-      const checkoutReady = Boolean(secret && /^(?:sk|rk)_(live|test)_/.test(secret) && price && /^price_/.test(price));
-      let label: string | null = null;
-      if (checkoutReady && secret && price) {
-        try {
-          label = stripePriceLabel(await stripeRequest(secret, "GET", `prices/${encodeURIComponent(price)}`));
-        } catch { label = null; }
-      }
-      const all = scope.user ? await readEntitlements(ctx.db()) : {};
-      return {
-        signedIn: scope.user != null,
-        active: scope.user ? all[String(scope.user.id)]?.status === "active" : false,
-        checkoutReady,
-        webhookConfigured: Boolean(webhook && webhook.startsWith("whsec_")),
-        priceLabel: label,
-        webhookUrl: `${publicOrigin()}/api/stripe-webhook`,
-      };
-    },
-  }),
-
-  createPremiumCheckout: defineAction({
-    privileged: [privileged.readEnv],
-    description:
-      "Starts a Stripe Checkout subscription for the signed-in user. Does not mark Premium active — that happens after payment, on return (confirmPremiumCheckout) or via the webhook. Refuses when Stripe keys are missing.",
-    request: z.object({ sessionToken: optSessionToken }),
-    response: z.object({ url: z.string() }),
-    async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      if (!scope.user) throw new Error("Please sign in before starting Premium checkout.");
-      const secret = await envValue(ctx, "STRIPE_SECRET_KEY");
-      const price = await envValue(ctx, "STRIPE_PRICE_ID");
-      if (!secret || !/^(?:sk|rk)_(live|test)_/.test(secret) || !price || !/^price_/.test(price)) {
-        throw new Error("Premium checkout is not available yet. STRIPE_SECRET_KEY and STRIPE_PRICE_ID must be set in Vercel.");
-      }
-      const origin = publicOrigin();
-      const body = new URLSearchParams();
-      body.set("mode", "subscription");
-      body.set("line_items[0][price]", price);
-      body.set("line_items[0][quantity]", "1");
-      body.set("success_url", `${origin}/?premium=success&session_id={CHECKOUT_SESSION_ID}`);
-      body.set("cancel_url", `${origin}/?premium=cancel`);
-      body.set("client_reference_id", String(scope.user.id));
-      body.set("metadata[userId]", String(scope.user.id));
-      if (scope.user.email) body.set("customer_email", scope.user.email);
-      const session = await stripeRequest(secret, "POST", "checkout/sessions", body);
-      const url = session.url;
-      if (typeof url !== "string" || !url.startsWith("https://")) throw new Error("Stripe did not return a checkout link.");
-      return { url };
-    },
-  }),
-
-  confirmPremiumCheckout: defineAction({
-    privileged: [privileged.readEnv],
-    description:
-      "After Stripe redirects back, retrieves the Checkout Session and grants Premium only if Stripe says it is paid and the session belongs to this user. Does not invent a subscription.",
-    request: z.object({ sessionToken: optSessionToken, sessionId: z.string().trim().min(8).max(200) }),
-    response: z.object({ active: z.boolean() }),
-    async handler(ctx, args) {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      if (!scope.user) throw new Error("Please sign in to confirm Premium.");
-      if (!args.sessionId.startsWith("cs_")) throw new Error("That is not a Stripe Checkout session.");
-      const secret = await envValue(ctx, "STRIPE_SECRET_KEY");
-      if (!secret) throw new Error("STRIPE_SECRET_KEY is not set, so this payment cannot be confirmed.");
-      const session = await stripeRequest(secret, "GET", `checkout/sessions/${encodeURIComponent(args.sessionId)}`);
-      const ref = session.client_reference_id;
-      if (String(ref ?? "") !== String(scope.user.id)) throw new Error("This checkout belongs to a different account.");
-      const paid = session.payment_status === "paid" || session.status === "complete";
-      if (!paid) return { active: false };
-      await saveEntitlement(ctx.db(), entitlementFromSession(scope.user.id, session, true));
-      return { active: true };
     },
   }),
 } satisfies ActionsModule;
