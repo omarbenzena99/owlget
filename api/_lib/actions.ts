@@ -5341,6 +5341,45 @@ const GENERIC_PRODUCT_REPLY: Record<UiLang, string> = {
   pl: "Jasne — jakiego produktu szukasz? Podaj markę i model, jeśli je znasz, oraz budżet, jeśli go masz, a ja znajdę najlepszą cenę w prawdziwych sklepach.",
   tr: "Tabii — hangi ürünü arıyorsunuz? Marka ve modeli biliyorsanız söyleyin, bütçeniz varsa onu da ekleyin; gerçek mağazalarda en iyi fiyatı arayayım.",
 };
+// The hero car pill (and anyone typing the same words) names NO make
+// or model: "Find a car" / "Auto finden" is a request to START a car
+// search, not a search for a make literally called "car". Without
+// this guard the classifier returned car_search with product "car"
+// (or null) and the client either dead-ended on "Searching for cars
+// now…" or ran the full marketplace pipeline for make="car", which
+// ground past 60s with nothing to show (live retest 2026-12-18).
+// Deterministic, like the generic-product guard above: a generic car
+// ask becomes a plain question — which make and model, what budget?
+const GENERIC_CAR_PATTERNS: RegExp[] = [
+  /^(please\s+)?(find|search|buy|get|look\s+for|show\s+me)\s+(a\s+|an\s+|the\s+)?(used\s+)?(car|auto)(\s+for\s+me)?$/,
+  /^(a\s+|the\s+)?(used\s+)?(car|auto)$/,
+  /^(finde|such(e|en)?|kauf(e|en)?)\s+(mir\s+)?(ein|eine|einen)\s+(auto|gebrauchtwagen)$/,
+  /^(ein\s+)?(auto|gebrauchtwagen)\s+finden$/,
+  /^(auto|gebrauchtwagen)$/,
+  /^busca(r)?\s+un\s+(coche|auto)$/,
+  /^trouver\s+une\s+voiture$/,
+  /^trova\s+un['’]auto$/,
+  /^vind\s+een\s+auto$/,
+  /^znajdź\s+(samochód|auto)$/,
+  /^bir\s+(araba|otomobil)\s+bul$/,
+];
+const GENERIC_CAR_NAME =
+  /^(a\s+|an\s+|the\s+|ein\s+|eine\s+|einen\s+|un\s+|una\s+|une\s+|een\s+|bir\s+)?(used\s+)?(car|cars|auto|autos|gebrauchtwagen|coche|voiture|samochód|araba|otomobil)$/i;
+function isGenericCarAsk(message: string, product: string | null): boolean {
+  const msg = message.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.!?]+$/, "");
+  if (GENERIC_CAR_PATTERNS.some((re) => re.test(msg))) return true;
+  return product != null && GENERIC_CAR_NAME.test(product.trim());
+}
+const GENERIC_CAR_REPLY: Record<UiLang, string> = {
+  en: "Of course — which car are you looking for? Tell me the make and model (for example VW Golf or BMW 320d), and your budget if you have one, and I will search live car listings for the best price.",
+  de: "Sehr gern — welches Auto suchen Sie? Nennen Sie mir Marke und Modell (zum Beispiel VW Golf oder BMW 320d) und gern Ihr Budget, dann durchsuche ich Live-Auto-Inserate nach dem besten Preis.",
+  es: "Claro — ¿qué coche buscas? Dime la marca y el modelo (por ejemplo VW Golf o BMW 320d) y tu presupuesto si tienes uno, y buscaré el mejor precio en anuncios reales.",
+  fr: "Bien sûr — quelle voiture cherchez-vous ? Dites-moi la marque et le modèle (par exemple VW Golf ou BMW 320d) et votre budget si vous en avez un, et je chercherai le meilleur prix dans les annonces réelles.",
+  it: "Certo — quale auto stai cercando? Dimmi marca e modello (ad esempio VW Golf o BMW 320d) e il tuo budget se ne hai uno, e cercherò il prezzo migliore negli annunci reali.",
+  nl: "Natuurlijk — welke auto zoek je? Vertel me het merk en model (bijvoorbeeld VW Golf of BMW 320d) en je budget als je dat hebt, dan zoek ik de beste prijs in echte advertenties.",
+  pl: "Jasne — jakiego samochodu szukasz? Podaj markę i model (na przykład VW Golf lub BMW 320d) oraz budżet, jeśli go masz, a znajdę najlepszą cenę w prawdziwych ogłoszeniach.",
+  tr: "Tabii — hangi arabayı arıyorsunuz? Marka ve modeli söyleyin (örneğin VW Golf veya BMW 320d), bütçeniz varsa onu da ekleyin; gerçek ilanlarda en iyi fiyatı arayayım.",
+};
 const CHAT_FALLBACK_REPLY: Record<UiLang, string> = {
   en: "I can find products cheaper, track prices, draft negotiations, and answer questions about your library, warranties, money and reminders.",
   de: "Ich kann Produkte günstiger finden, Preise verfolgen, Verhandlungen entwerfen und Fragen zu Ihrer Bibliothek, Garantien, Geld und Erinnerungen beantworten.",
@@ -7062,7 +7101,12 @@ export const Actions = {
           }
         }
       }
-      const searched = await searchCars(ctx, spec, lang);
+      // Hard overall deadline: never leave chat/form spinning past ~35s.
+      const searched = await withDeadline(searchCars(ctx, spec, lang), 35_000, {
+        offers: [] as Offer[],
+        verdict: CAR_NONE_T[lang](carSpecLabel(spec), "the car marketplaces (the search took too long this time — please try again)"),
+        checkedNames: "",
+      });
       // Enforce the stated filters on known specs: a listing whose
       // own page states a year/km/price outside the ask never shows.
       // Fuel/gearbox are strict when asked: unknown or wrong fuel
@@ -9720,6 +9764,17 @@ export const Actions = {
         isGenericProductAsk(args.message, out.product)
       ) {
         out = { intent: "general", product: null, budgetEur: null, topic: null, reply: GENERIC_PRODUCT_REPLY[uiLang] };
+      }
+      // "Find a car" names no make/model: never let it become a car
+      // search for make="car" (the stuck-searching live failure) —
+      // ask which car instead. Covers the hero car pill, the same
+      // words typed or spoken, and a classifier that extracted the
+      // generic word as the product.
+      if (
+        (out.intent === "car_search" || out.intent === "deal_search" || out.intent === "general") &&
+        isGenericCarAsk(args.message, out.product)
+      ) {
+        out = { intent: "general", product: null, budgetEur: null, topic: null, reply: GENERIC_CAR_REPLY[uiLang] };
       }
       const paymentMode = /\b(installments?|instalments?|monthly|raten|monatlich|finanzierung|pay\s*monthly|in\s*raten)\b/i.test(args.message)
         ? ("installments" as const)
@@ -12697,6 +12752,8 @@ export const Actions = {
       googleClientId: z.string().nullable(),
       facebookAppId: z.string().nullable(),
       appleClientId: z.string().nullable(),
+      facebookLoginApproved: z.boolean(),
+      passwordResetEmailConfigured: z.boolean(),
     }),
     handler: async (ctx) => {
       // Production deployments can provide the public client IDs as
@@ -12712,6 +12769,10 @@ export const Actions = {
         // Apple sign-in is disabled until JWKS verification exists;
         // never render a button that cannot succeed.
         appleClientId: null,
+        facebookLoginApproved:
+          (await envValue(ctx, "FACEBOOK_LOGIN_APPROVED")) === "true" ||
+          (await getSettingValue(ctx, "oauth_facebook_approved")) === "true",
+        passwordResetEmailConfigured: !!((await envValue(ctx, "RESEND_API_KEY")) && (await envValue(ctx, "RESEND_FROM"))),
       };
     },
   }),
@@ -12723,13 +12784,24 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken,
       provider: z.enum(["google", "facebook", "apple"]),
       clientId: z.string().trim().max(300),
+      // Facebook only: owner flips this on once Meta Login Review
+      // approves the app; until then the public button is disabled.
+      facebookApproved: z.boolean().optional(),
     }),
     response: z.object({ ok: z.boolean() }),
     handler: async (ctx, args) => {
       await requireOwner(ctx, (args as { sessionToken?: string }).sessionToken);
       const key = `oauth_${args.provider}_client_id`;
+      // A Facebook-approval toggle call carries no client ID and must
+      // never clear the saved app ID; an explicit empty save (no
+      // toggle field) still clears it.
       if (args.clientId) await setSettingValue(ctx, key, args.clientId);
-      else await deleteSettingValue(ctx, key);
+      else if (args.facebookApproved === undefined) await deleteSettingValue(ctx, key);
+      if (args.provider === "facebook" && args.facebookApproved !== undefined) {
+        if (args.facebookApproved) await setSettingValue(ctx, "oauth_facebook_approved", "true");
+        else await deleteSettingValue(ctx, "oauth_facebook_approved");
+      }
+      ctx.invalidateQueries();
       return { ok: true };
     },
   }),
@@ -13024,7 +13096,7 @@ export const Actions = {
   getLegalDetails: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Returns the operator's public legal details for the Imprint page (legal name, address, contact, content responsibility, VAT ID, dispute-resolution note) as saved by the owner, plus whether the imprint is complete. Fields the owner has not filled yet come back empty — the Imprint shows honest placeholders for those, never invented details.",
+      "Returns the operator's public legal details for the Imprint page (legal name, address, contact, content responsibility, VAT ID, dispute-resolution note) as saved by the owner, plus whether the imprint is complete. Fields the owner has not filled yet come back empty — the Imprint omits those lines entirely, never invented details.",
     request: z.object({}),
     response: z.object({
       operatorName: z.string(),
@@ -13069,7 +13141,7 @@ export const Actions = {
   saveLegalDetails: defineAction({
     privileged: [privileged.readEnv],
     description:
-      "Saves the operator's public legal details shown on the Imprint page. Owner-only. Empty fields stay placeholders on the Imprint — nothing is invented.",
+      "Saves the operator's public legal details shown on the Imprint page. Owner-only. Empty fields are omitted on the Imprint — nothing is invented.",
     request: z.object({ sessionToken: optSessionToken,
       operatorName: z.string().trim().max(160),
       street: z.string().trim().max(160),
