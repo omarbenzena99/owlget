@@ -513,6 +513,25 @@ function derivedBestPriceCents(row: typeof schema.dealRequests.$inferSelect): nu
   return bestPriceOfOffers(offers, row.query);
 }
 
+function rebuildVerdict(row: typeof schema.dealRequests.$inferSelect, offers: Offer[]): string {
+  // Found N must equal cards shown and cheapest must be the true
+  // total: the stored verdict was written before read-path hygiene
+  // dropped offers, so rebuild it from the shown offers every read.
+  if (offers.length === 0) return row.verdict;
+  const lang: UiLang = /gefunden|günstigste|Angebote/i.test(row.verdict) ? "de" : /ofertas|más barata/i.test(row.verdict) ? "es" : /offres|moins chère/i.test(row.verdict) ? "fr" : /offerte|economica/i.test(row.verdict) ? "it" : /aanbiedingen|goedkoopste/i.test(row.verdict) ? "nl" : /ofert|najtańsza/i.test(row.verdict) ? "pl" : /teklif|ucuzu/i.test(row.verdict) ? "tr" : "en";
+  const T = VERDICT_T[lang];
+  const best = offers[bestOfferIndex(offers, row.query)] ?? offers[0]!;
+  const bestTotal = best.totalCents || best.priceCents;
+  const parts = [T.found(row.query, offers.length, fmtEur(bestTotal, lang), best.retailer)];
+  if (row.budgetCents != null) {
+    if (bestTotal <= row.budgetCents) parts.push(T.under(fmtEur(row.budgetCents - bestTotal, lang), fmtEur(row.budgetCents, lang)));
+    else parts.push(T.over(fmtEur(bestTotal - row.budgetCents, lang), fmtEur(row.budgetCents, lang)));
+  } else parts.push(T.noBudget);
+  const xn = excludedCheaperNote(offers, row.query, lang);
+  if (xn) parts.push(xn);
+  parts.push(T.checkedAt(fmtTime(row.createdAt, lang)));
+  return parts.join(" ");
+}
 function toDeal(row: typeof schema.dealRequests.$inferSelect) {
   let offers: Offer[] = [];
   try {
@@ -575,7 +594,7 @@ function toDeal(row: typeof schema.dealRequests.$inferSelect) {
     budgetCents: row.budgetCents,
     status: row.status,
     offers,
-    verdict: row.verdict,
+    verdict: rebuildVerdict(row, offers),
     negotiationDraft: row.negotiationDraft,
     // "Best price" is ALWAYS the cheapest price among the offers the
     // report actually shows — never the first offer's price (a
@@ -657,7 +676,7 @@ async function profileLocale(ctx: Ctx, profileKey: string | null = "profile_json
 // the owner profile is never read for a signed-out caller.
 async function profileKeyForToken(ctx: Ctx, token?: string | null): Promise<string | null> {
   const scope = await resolveScope(ctx, token, { allowAnonymous: true });
-  if (!scope.user && (await requireAuthEnabled(ctx))) return null;
+  if (!scope.user) return null;
   return scope.profileKey;
 }
 function fmtEur(cents: number, lang: UiLang): string {
@@ -1593,20 +1612,25 @@ async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnony
   if (hardAuth && !user && !opts?.allowAnonymous) {
     throw new Error("Please sign in to use Owlget on this deployment.");
   }
-  const isOwner = hardAuth
-    ? user != null && (ownerId == null || user.id === ownerId)
-    : user == null || ownerId == null || user.id === ownerId;
-  const visible = hardAuth && !user ? [] : !user || isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
+  // Signed-out is NEVER the owner (2026-12-20 A-Z: seeded/test data
+  // showed to every signed-out visitor because anonymous mapped to
+  // the legacy owner scope). Anonymous sees an empty scope and a
+  // guest profile key that is never written with owner data; writes
+  // that need an account fail in requireSignedIn below. The owner
+  // account (first registered) keeps [0, ownerId] so legacy rows
+  // stay theirs once signed in.
+  const isOwner = user != null && (ownerId == null || user.id === ownerId);
+  const visible = !user ? [] : isOwner ? [...new Set([0, ...(ownerId != null ? [ownerId] : [])])] : [user.id];
   const own = user != null && !isOwner;
   return {
     user,
     isOwner,
     visible,
     writeId: user ? user.id : 0,
-    profileKey: own ? `u:${user.id}:profile_json` : "profile_json",
-    budgetKey: own ? `u:${user.id}:monthly_budget_cents` : "monthly_budget_cents",
-    householdKey: own ? `u:${user.id}:household_json` : "household_json",
-    referralKey: own ? `u:${user.id}:referral_code` : "referral_code",
+    profileKey: !user ? "guest:profile_json" : own ? `u:${user.id}:profile_json` : "profile_json",
+    budgetKey: !user ? "guest:monthly_budget_cents" : own ? `u:${user.id}:monthly_budget_cents` : "monthly_budget_cents",
+    householdKey: !user ? "guest:household_json" : own ? `u:${user.id}:household_json` : "household_json",
+    referralKey: !user ? "guest:referral_code" : own ? `u:${user.id}:referral_code` : "referral_code",
   };
 }
 
@@ -1615,7 +1639,7 @@ async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnony
 // are the artifact owner in this private deployment (see header note).
 async function requireOwner(ctx: Ctx, token?: string | null): Promise<Scope> {
   const scope = await resolveScope(ctx, token);
-  if (scope.user && !scope.isOwner) {
+  if (!scope.user || !scope.isOwner) {
     throw new Error("Owner only — this is restricted to the Owlget owner account. Sign in with the owner account to manage API keys, OAuth setup, exports and the roadmap.");
   }
   return scope;
@@ -1709,7 +1733,7 @@ const PRICE_BANDS: { re: RegExp; floorCents: number; ceilCents: number }[] = [
   // name) names the make, and real car prices run from a few hundred
   // euros to well past €100k — the generic €20,000 ceiling would
   // purge legitimate listings. Deliberately wide, like every band.
-  { re: /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|maserati|bentley|rolls-royce|land rover|range rover|jaguar|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chrysler|chevrolet|dodge|ram|cadillac|gmc|rivian|lucid|polestar|mg|byd|nio|xpeng|gebrauchtwagen|used car)\b/i, floorCents: 30000, ceilCents: 50000000 },
+  { re: /\b(volkswagen|vw|bmw|mercedes(?:-benz)?|audi|opel|ford|toyota|honda|nissan|renault|peugeot|citro[eë]n|fiat|skoda|škoda|seat|cupra|hyundai|kia|mazda|volvo|tesla|porsche|ferrari|lamborghini|maserati|bentley|rolls-royce|land rover|range rover|jaguar|mini|smart|dacia|suzuki|mitsubishi|subaru|lexus|alfa romeo|jeep|chrysler|chevrolet|dodge|ram|cadillac|gmc|rivian|lucid|polestar|mg|byd|nio|xpeng|gebrauchtwagen|used car)\b/i, floorCents: 30000, ceilCents: 50000000 },
   { re: /playstation\s*5|ps5|playstation5/, floorCents: 28000, ceilCents: 130000 },
   { re: /xbox series x/, floorCents: 28000, ceilCents: 120000 },
   { re: /nintendo switch 2/, floorCents: 25000, ceilCents: 90000 },
@@ -5410,6 +5434,7 @@ function toNegotiation(row: typeof schema.negotiations.$inferSelect) {
     const checked = negotiationRow.shape.log.safeParse(parsed);
     if (checked.success) log = checked.data;
   } catch { log = []; }
+  { const seen = new Set<string>(); log = log.filter((l) => { const k = `${l.kind}|${l.text.trim().toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; }); }
   // Landing-zone hygiene on read (display-only): packs written by
   // the old formula can carry an INVERTED zone (low above high —
   // e.g. €198.90 – €194.08) whenever the walkaway had been clamped
@@ -5606,6 +5631,13 @@ function extractCouponsFromEvidence(items: EvidenceItem[], retailer = ""): Found
           if (fix && fix[1]) { const v = Number(fix[1]); if (v >= 2 && v <= 500) fixedOffCents = v * 100; }
         }
         if (pctOff == null && fixedOffCents == null) continue;
+        // Source must actually be about THIS retailer: name in the
+        // title/url or near the code, else a code for another shop
+        // was shown under this retailer's heading.
+        if (retailerNorm) {
+          const hay = `${it.title} ${it.url ?? ""} ${text.slice(Math.max(0, m.index - 300), m.index + 300)}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
+          if (!hay.includes(retailerNorm)) continue;
+        }
         found.set(raw, { code: raw, pctOff, fixedOffCents, sourceUrl: it.url, sourceName: it.source });
         if (found.size >= 4) break;
       }
@@ -7095,9 +7127,9 @@ export const Actions = {
       // Fuel/gearbox are strict when asked: unknown or wrong fuel
       // never passes a Petrol filter (was: "Not stated" rows shown).
       let offers = searched.offers.filter((o) =>
-        (spec.yearFrom == null || (o.carYear != null && o.carYear >= spec.yearFrom)) &&
-        (spec.yearTo == null || (o.carYear != null && o.carYear <= spec.yearTo)) &&
-        (spec.maxKm == null || (o.carKm != null && o.carKm <= spec.maxKm)) &&
+        (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
+        (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
+        (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
         (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
         (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));
@@ -7367,6 +7399,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.dealRequests)
@@ -7384,7 +7417,7 @@ export const Actions = {
     response: z.object({ items: z.array(wishlistRow) }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
-      rateLimit("wishlistCheck", 20, 60_000, scope.profileKey);
+      rateLimit("wishlistCheck", 20, 60_000);
       // Automatic misprice cleanup (see listDealRequests).
       await purgeImplausiblePricesForScope(ctx, scope);
       const db = ctx.db<typeof schema>();
@@ -7431,7 +7464,11 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to track prices in your wishlist.");
       const db = ctx.db<typeof schema>();
+      const existingWish = await db.select().from(schema.wishlistItems).where(inArray(schema.wishlistItems.userId, scope.visible));
+      const dupeWish = existingWish.find((w) => w.name.trim().toLowerCase() === args.name.trim().toLowerCase() && (w.productUrl ?? "") === (args.productUrl ?? ""));
+      if (dupeWish) return { id: dupeWish.id };
       const inserted = await db
         .insert(schema.wishlistItems).values({ userId: scope.writeId,
           name: args.name,
@@ -7462,6 +7499,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const updated = await db
         .update(schema.wishlistItems)
@@ -7487,6 +7525,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.wishlistItems)
@@ -7508,6 +7547,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db
         .select()
@@ -7558,7 +7598,7 @@ export const Actions = {
       ctx.invalidateQueries();
       return {
         found: best != null,
-        currentPriceCents: best ? (best.totalCents || best.priceCents) : item.currentPriceCents,
+        currentPriceCents: best?.priceCents ?? null,
         retailer: best?.retailer ?? null,
       };
     },
@@ -7690,6 +7730,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       let protectionStatus = "none";
       let protectionUntil: string | null = null;
@@ -7769,6 +7810,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const { id, sessionToken: _sessionToken, documents, ...rest } = args;
       await db
@@ -7795,6 +7837,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const { id, ...rest } = args;
       const patch: Record<string, string | null> = {};
@@ -7818,6 +7861,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.ownedItems)
@@ -7893,6 +7937,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.subscriptions).values({ userId: scope.writeId, name: args.name, amountCents: args.amountCents, cycle: args.cycle, nextRenewalDate: args.nextRenewalDate, category: args.category, active: 1 })
@@ -7919,6 +7964,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const { id, active, sessionToken: _sessionToken, ...rest } = args;
       await db
@@ -7937,6 +7983,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.subscriptions)
@@ -7958,6 +8005,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.expenses)
@@ -7977,6 +8025,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db.delete(schema.expenses).where(and(eq(schema.expenses.id, args.id), inArray(schema.expenses.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -7993,6 +8042,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       if (args.budgetCents == null) {
         await db
@@ -8025,6 +8075,8 @@ export const Actions = {
         z.object({
           id: z.number(),
           name: z.string(),
+          shareCode: z.string().nullable(),
+          members: z.array(z.string()),
           items: z.array(
             z.object({
               id: z.number(),
@@ -8042,17 +8094,26 @@ export const Actions = {
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const [lists, items] = await Promise.all([
-        db.select().from(schema.sharedLists).where(inArray(schema.sharedLists.userId, scope.visible)).orderBy(desc(schema.sharedLists.id)),
-        db
-          .select()
-          .from(schema.sharedListItems).where(inArray(schema.sharedListItems.userId, scope.visible))
-          .orderBy(asc(schema.sharedListItems.id)),
-      ]);
+      const memberRows = scope.visible.length ? await db.select().from(schema.sharedListMembers).where(inArray(schema.sharedListMembers.userId, scope.visible)) : [];
+      const memberListIds = [...new Set(memberRows.map((m) => m.listId))];
+      const allLists = await db.select().from(schema.sharedLists).orderBy(desc(schema.sharedLists.id));
+      const lists = allLists.filter((l) => scope.visible.includes(l.userId) || memberListIds.includes(l.id));
+      const listIds = lists.map((l) => l.id);
+      const items = listIds.length ? await db.select().from(schema.sharedListItems).where(inArray(schema.sharedListItems.listId, listIds)).orderBy(asc(schema.sharedListItems.id)) : [];
+      const allMembers = listIds.length ? await db.select().from(schema.sharedListMembers).where(inArray(schema.sharedListMembers.listId, listIds)) : [];
+      // Backfill share codes for lists created before sharing existed.
+      for (const l of lists) {
+        if (!l.shareCode && scope.visible.includes(l.userId)) {
+          l.shareCode = Math.random().toString(36).slice(2, 8).toUpperCase();
+          await db.update(schema.sharedLists).set({ shareCode: l.shareCode }).where(eq(schema.sharedLists.id, l.id));
+        }
+      }
       return {
         lists: lists.map((l) => ({
           id: l.id,
           name: l.name,
+          shareCode: l.shareCode ?? null,
+          members: allMembers.filter((m) => m.listId === l.id).map((m) => m.name).filter(Boolean),
           items: items
             .filter((i) => i.listId === l.id)
             .map((i) => ({
@@ -8078,12 +8139,33 @@ export const Actions = {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
       const inserted = await db
-        .insert(schema.sharedLists).values({ userId: scope.writeId, name: args.name })
+        .insert(schema.sharedLists).values({ userId: scope.writeId, name: args.name, shareCode: Math.random().toString(36).slice(2, 8).toUpperCase() })
         .returning({ id: schema.sharedLists.id });
       const row = inserted[0];
       if (!row) throw new Error("Could not create the list.");
       ctx.invalidateQueries();
       return { id: row.id };
+    },
+  }),
+
+  joinSharedList: defineAction({
+    privileged: [privileged.readEnv],
+    description: "Joins a shared shopping list by its share code, so the list and its items appear in your Shop together section.",
+    request: z.object({ sessionToken: optSessionToken, code: z.string().trim().min(4).max(12), name: z.string().trim().max(60).optional() }),
+    response: z.object({ ok: z.boolean(), listId: z.number().nullable() }),
+    async handler(ctx, args) {
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to join a shared list.");
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.sharedLists).where(eq(schema.sharedLists.shareCode, args.code.trim().toUpperCase()));
+      const list = rows[0];
+      if (!list) return { ok: false, listId: null };
+      if (!scope.visible.includes(list.userId)) {
+        const mine = await db.select().from(schema.sharedListMembers).where(and(eq(schema.sharedListMembers.listId, list.id), inArray(schema.sharedListMembers.userId, scope.visible)));
+        if (mine.length === 0) await db.insert(schema.sharedListMembers).values({ userId: scope.writeId, listId: list.id, name: args.name?.trim() || scope.user.name || "" });
+      }
+      ctx.invalidateQueries();
+      return { ok: true, listId: list.id };
     },
   }),
 
@@ -8118,7 +8200,11 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to add to a shared list.");
       const db = ctx.db<typeof schema>();
+      const listRows = await db.select().from(schema.sharedLists).where(eq(schema.sharedLists.id, args.listId));
+      const mem = listRows[0] && !scope.visible.includes(listRows[0].userId) ? await db.select().from(schema.sharedListMembers).where(and(eq(schema.sharedListMembers.listId, args.listId), inArray(schema.sharedListMembers.userId, scope.visible))) : [];
+      if (!listRows[0] || (!scope.visible.includes(listRows[0].userId) && mem.length === 0)) throw new Error("That shared list was not found in your account.");
       const inserted = await db
         .insert(schema.sharedListItems).values({ userId: scope.writeId,
           listId: args.listId,
@@ -8146,7 +8232,12 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to update a shared list.");
       const db = ctx.db<typeof schema>();
+      const itemRows = await db.select().from(schema.sharedListItems).where(eq(schema.sharedListItems.id, args.id));
+      const listRows2 = itemRows[0] ? await db.select().from(schema.sharedLists).where(eq(schema.sharedLists.id, itemRows[0].listId)) : [];
+      const mem2 = listRows2[0] && !scope.visible.includes(listRows2[0].userId) ? await db.select().from(schema.sharedListMembers).where(and(eq(schema.sharedListMembers.listId, listRows2[0].id), inArray(schema.sharedListMembers.userId, scope.visible))) : [];
+      if (!itemRows[0] || !listRows2[0] || (!scope.visible.includes(listRows2[0].userId) && mem2.length === 0)) throw new Error("That shared list item was not found in your account.");
       await db
         .update(schema.sharedListItems)
         .set({
@@ -8154,7 +8245,7 @@ export const Actions = {
           bought: args.bought ? 1 : 0,
           priceCents: args.priceCents,
         })
-        .where(and(eq(schema.sharedListItems.id, args.id), inArray(schema.sharedListItems.userId, scope.visible)));
+        .where(eq(schema.sharedListItems.id, args.id));
       ctx.invalidateQueries();
       return { ok: true as const };
     },
@@ -8167,6 +8258,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.sharedListItems)
@@ -8291,6 +8383,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const inserted = await db
         .insert(schema.reminders).values({ userId: scope.writeId,
@@ -8316,6 +8409,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .update(schema.reminders)
@@ -8333,6 +8427,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .delete(schema.reminders)
@@ -8359,6 +8454,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       const item = rows[0];
@@ -8390,6 +8486,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       const item = rows[0];
@@ -8429,6 +8526,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.ownedItems).where(and(eq(schema.ownedItems.id, args.ownedId), inArray(schema.ownedItems.userId, scope.visible)));
       const item = rows[0];
@@ -8515,6 +8613,7 @@ export const Actions = {
     response: z.object({ group: groupBuyRow }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
       let code = "";
@@ -8557,6 +8656,7 @@ export const Actions = {
     response: z.object({ group: groupBuyRow.nullable() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.groupBuys).where(eq(schema.groupBuys.code, args.code.trim().toUpperCase()));
       const g = rows[0];
@@ -8640,6 +8740,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db
         .update(schema.groupBuys)
@@ -8685,6 +8786,7 @@ export const Actions = {
     response: z.object({ negotiation: negotiationRow }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const { lang } = await profileLocale(ctx, scope.profileKey);
       // Seller-chat marketplaces only (group buys are exempt: a group
@@ -8726,13 +8828,14 @@ export const Actions = {
       }
       // Idempotent tap: an open pack for the same listing is returned
       // as-is instead of stacking duplicates (double-tap / retry).
-      if (!args.groupBuyId && (args.productUrl || args.dealRequestId)) {
+      if (!args.groupBuyId) {
         const mine = await db.select().from(schema.negotiations)
           .where(and(inArray(schema.negotiations.userId, scope.visible), eq(schema.negotiations.retailer, args.retailer)))
           .orderBy(desc(schema.negotiations.id)).limit(20);
         const dupe = mine.find((n) => n.status !== "bought" && n.status !== "rejected" &&
           ((args.productUrl && n.productUrl === args.productUrl) ||
-           (!args.productUrl && args.dealRequestId != null && n.dealRequestId === args.dealRequestId)));
+           (args.dealRequestId != null && n.dealRequestId === args.dealRequestId) ||
+           n.productName.trim().toLowerCase() === args.productName.trim().toLowerCase()));
         if (dupe) return { negotiation: toNegotiation(dupe) };
       }
       if (offers.length === 0 && args.sellerPriceCents == null) {
@@ -8832,6 +8935,7 @@ export const Actions = {
     }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
       const n = rows[0];
@@ -8907,7 +9011,12 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
+      if (args.status === "accepted" || args.status === "bought") {
+        const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
+        if (!rows[0] || rows[0].sellerOfferCents == null) throw new Error("No seller offer yet — there is nothing to accept.");
+      }
       await db.update(schema.negotiations).set({ status: args.status, updatedAt: new Date() }).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
       ctx.invalidateQueries();
       return { ok: true as const };
@@ -8925,6 +9034,7 @@ export const Actions = {
     response: z.object({ ownedId: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.negotiations).where(and(eq(schema.negotiations.id, args.id), inArray(schema.negotiations.userId, scope.visible)));
       const n = rows[0];
@@ -8935,7 +9045,8 @@ export const Actions = {
         if (existing[0]) return { ownedId: existing[0].id };
         throw new Error("This negotiation is already bought and filed in your products.");
       }
-      const price = args.agreedPriceCents ?? n.sellerOfferCents ?? n.walkawayCents ?? n.bestVerifiedCents;
+      if (n.sellerOfferCents == null) throw new Error("No seller offer yet — log the seller's reply with their price before accepting.");
+      const price = args.agreedPriceCents ?? n.sellerOfferCents;
       if (price == null) throw new Error("No agreed price yet — log the seller's offer first.");
       const today = new Date().toISOString().slice(0, 10);
       const until = new Date(`${today}T00:00:00`);
@@ -9824,6 +9935,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { program: args.program, kind: args.kind, memberNumber: args.memberNumber ?? null, points: args.points, valueCents: args.valueCents ?? null, expiryDate: args.expiryDate ?? null, note: args.note ?? null };
       if (args.id) {
@@ -9844,6 +9956,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db.delete(schema.loyaltyAccounts).where(and(eq(schema.loyaltyAccounts.id, args.id), inArray(schema.loyaltyAccounts.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -9888,6 +10001,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { store: args.store, balanceCents: args.balanceCents, codeHint: args.codeHint ?? null, expiryDate: args.expiryDate ?? null };
       if (args.id) { await db.update(schema.giftCards).set(vals).where(and(eq(schema.giftCards.id, args.id), inArray(schema.giftCards.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -9904,6 +10018,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db.delete(schema.giftCards).where(and(eq(schema.giftCards.id, args.id), inArray(schema.giftCards.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -9926,6 +10041,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { title: args.title, store: args.store ?? null, code: args.code ?? null, discountText: args.discountText ?? null, expiryDate: args.expiryDate ?? null, used: args.used ? 1 : 0 };
       if (args.id) { await db.update(schema.coupons).set(vals).where(and(eq(schema.coupons.id, args.id), inArray(schema.coupons.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -9942,6 +10058,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db.delete(schema.coupons).where(and(eq(schema.coupons.id, args.id), inArray(schema.coupons.userId, scope.visible)));
       ctx.invalidateQueries();
@@ -10007,7 +10124,7 @@ export const Actions = {
       const checks = checkMinSeries(rows);
       const latest = checks[checks.length - 1]!.minCents;
       const best = Math.min(...checks.map((c) => c.minCents));
-      if (checks.length < 2) return { points, averageCents: latest, bestCents: best, latestCents: latest, verdict: "unknown" as const };
+      if (checks.length < 2) return { points, averageCents: null, bestCents: best, latestCents: latest, verdict: "unknown" as const };
       const earlier = checks.slice(0, -1);
       const avg = Math.round(earlier.reduce((sum, c) => sum + c.minCents, 0) / earlier.length);
       const verdict = latest <= avg * 0.92 ? "great" as const : latest <= avg * 0.99 ? "good" as const : latest <= avg * 1.05 ? "fair" as const : "high" as const;
@@ -10190,6 +10307,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { name: args.name, retailer: args.retailer ?? null, monthlyCents: args.monthlyCents, termMonths: args.termMonths, paidMonths: Math.min(args.paidMonths, args.termMonths), totalCents: args.monthlyCents * args.termMonths, startDate: args.startDate };
       if (args.id) { await db.update(schema.installmentPlans).set(vals).where(and(eq(schema.installmentPlans.id, args.id), inArray(schema.installmentPlans.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -10204,7 +10322,8 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.installmentPlans).where(and(eq(schema.installmentPlans.id, args.id), inArray(schema.installmentPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature."); const db = ctx.db<typeof schema>(); await db.delete(schema.installmentPlans).where(and(eq(schema.installmentPlans.id, args.id), inArray(schema.installmentPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
   }),
 
   saveContract: defineAction({
@@ -10214,6 +10333,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { name: args.name, kind: args.kind, provider: args.provider ?? null, monthlyCents: args.monthlyCents ?? null, renewalDate: args.renewalDate ?? null, cancelByDate: args.cancelByDate ?? null, note: args.note ?? null };
       if (args.id) { await db.update(schema.contracts).set(vals).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -10228,7 +10348,8 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.contracts).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature."); const db = ctx.db<typeof schema>(); await db.delete(schema.contracts).where(and(eq(schema.contracts.id, args.id), inArray(schema.contracts.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
   }),
 
   draftContractNegotiation: defineAction({
@@ -10256,6 +10377,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { name: args.name, targetCents: args.targetCents, savedCents: args.savedCents };
       if (args.id) { await db.update(schema.savingsGoals).set(vals).where(and(eq(schema.savingsGoals.id, args.id), inArray(schema.savingsGoals.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -10270,7 +10392,8 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.savingsGoals).where(and(eq(schema.savingsGoals.id, args.id), inArray(schema.savingsGoals.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature."); const db = ctx.db<typeof schema>(); await db.delete(schema.savingsGoals).where(and(eq(schema.savingsGoals.id, args.id), inArray(schema.savingsGoals.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
   }),
 
   listGiftPlans: defineAction({
@@ -10293,6 +10416,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const vals = { person: args.person, occasion: args.occasion, date: args.date, budgetCents: args.budgetCents ?? null, idea: args.idea ?? null };
       if (args.id) { await db.update(schema.giftPlans).set(vals).where(and(eq(schema.giftPlans.id, args.id), inArray(schema.giftPlans.userId, scope.visible))); ctx.invalidateQueries(); return { id: args.id }; }
@@ -10307,7 +10431,8 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, id: z.number().int().positive() }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); const db = ctx.db<typeof schema>(); await db.delete(schema.giftPlans).where(and(eq(schema.giftPlans.id, args.id), inArray(schema.giftPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature."); const db = ctx.db<typeof schema>(); await db.delete(schema.giftPlans).where(and(eq(schema.giftPlans.id, args.id), inArray(schema.giftPlans.userId, scope.visible))); ctx.invalidateQueries(); return { ok: true as const }; },
   }),
 
   getHousehold: defineAction({
@@ -10329,7 +10454,8 @@ export const Actions = {
     request: z.object({ sessionToken: optSessionToken, members: z.array(z.object({ name: z.string().trim().min(1).max(60), role: z.string().trim().max(30) })).max(12) }),
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
-      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken); await setSettingValue(ctx, scope.householdKey, JSON.stringify({ members: args.members })); ctx.invalidateQueries(); return { ok: true as const }; },
+      const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature."); await setSettingValue(ctx, scope.householdKey, JSON.stringify({ members: args.members })); ctx.invalidateQueries(); return { ok: true as const }; },
   }),
 
   // ----- Negotiate Hub: real Owlget-to-Owlget threads + rooms -----
@@ -10358,6 +10484,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const ins = await db.insert(schema.threads).values({ userId: scope.writeId, kind: args.kind, title: args.title, productName: args.productName ?? null, groupBuyId: args.groupBuyId ?? null, listingId: args.listingId ?? null }).returning({ id: schema.threads.id });
       ctx.invalidateQueries();
@@ -10395,6 +10522,7 @@ export const Actions = {
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.threads).where(and(eq(schema.threads.id, args.threadId), inArray(schema.threads.userId, scope.visible)));
       const th = rows[0]; if (!th) throw new Error("Thread not found.");
@@ -10412,6 +10540,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const patch: { blocked?: number; reported?: number } = {};
       if (args.blocked != null) patch.blocked = args.blocked ? 1 : 0;
@@ -10444,6 +10573,7 @@ export const Actions = {
     response: z.object({ reactions: z.array(z.object({ emoji: z.string(), count: z.number(), mine: z.boolean() })) }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.threadMessages).where(and(eq(schema.threadMessages.id, args.messageId), inArray(schema.threadMessages.userId, scope.visible)));
       const msg = rows[0];
@@ -10483,6 +10613,7 @@ export const Actions = {
       listings: z.array(z.object({
         id: z.number(), ownedItemId: z.number().nullable(), title: z.string(), askingPriceCents: z.number(),
         status: z.string(), soldPriceCents: z.number().nullable(), soldPlatform: z.string().nullable(), createdAt: z.string(),
+        description: z.string().nullable(), condition: z.string().nullable(), shipping: z.string().nullable(), photoUrl: z.string().nullable(),
         channels: z.array(z.object({ id: z.number(), platform: z.string(), url: z.string().nullable(), status: z.string(), views: z.number(), watchers: z.number(), inquiries: z.number() })),
       })),
       totals: z.object({ views: z.number(), watchers: z.number(), messages: z.number(), sales: z.number(), revenueCents: z.number(), activeListings: z.number(), conversionPct: z.number().nullable() }),
@@ -10501,12 +10632,14 @@ export const Actions = {
         const msgs = await db.select({ id: schema.threadMessages.id }).from(schema.threadMessages).where(inArray(schema.threadMessages.threadId, sellerThreads.map((th) => th.id)));
         threadMessages = msgs.length;
       }
-      const listings = rows.map((l) => ({
+      const listings = await Promise.all(rows.map(async (l) => ({
         id: l.id, ownedItemId: l.ownedItemId ?? null, title: l.title, askingPriceCents: l.askingPriceCents,
         status: l.status, soldPriceCents: l.soldPriceCents ?? null, soldPlatform: l.soldPlatform ?? null,
         createdAt: l.createdAt.toISOString(),
+        description: l.description ?? null, condition: l.condition ?? null, shipping: l.shipping ?? null,
+        photoUrl: l.photoBlobKey ? await ctx.blobs.getUrl(l.photoBlobKey).catch(() => null) : null,
         channels: chans.filter((c) => c.listingId === l.id).map((c) => ({ id: c.id, platform: c.platform, url: c.url ?? null, status: c.status, views: c.views, watchers: c.watchers, inquiries: c.inquiries })),
-      }));
+      })));
       const views = chans.reduce((s, c) => s + c.views, 0);
       const watchers = chans.reduce((s, c) => s + c.watchers, 0);
       const inquiries = chans.reduce((s, c) => s + c.inquiries, 0);
@@ -10539,12 +10672,19 @@ export const Actions = {
     // connect a seller's OWN shop/store with its own credentials.
     // Channels without a completed connection are tracked manually
     // (link + stats entered by the user) — never faked as synced.
-    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "vinted", "facebook", "etsy", "shopify", "woocommerce", "amazon", "mobilede", "autoscout24", "ebaymotors"])).min(1).max(8) }),
+    request: z.object({ sessionToken: optSessionToken, title: z.string().trim().min(1).max(200), askingPriceCents: z.number().int().positive().max(100_000_000), ownedItemId: z.number().int().positive().optional(), platforms: z.array(z.enum(["ebay", "kleinanzeigen", "vinted", "facebook", "etsy", "shopify", "woocommerce", "amazon", "mobilede", "autoscout24", "ebaymotors"])).max(8).default([]), description: z.string().trim().max(2000).optional(), condition: z.string().trim().max(60).optional(), shipping: z.string().trim().max(200).optional(), photo: z.object({ dataBase64: z.string().max(8_000_000), mimeType: z.string().max(60) }).optional() }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
       const db = ctx.db<typeof schema>();
-      const ins = await db.insert(schema.listings).values({ userId: scope.writeId, title: args.title, askingPriceCents: args.askingPriceCents, ownedItemId: args.ownedItemId ?? null, status: "draft" }).returning({ id: schema.listings.id });
+      if (!scope.user) throw new Error("Please sign in to create a listing.");
+      let photoBlobKey: string | null = null;
+      if (args.photo && /^image\/(jpeg|png|webp)$/.test(args.photo.mimeType)) {
+        const bytes = Uint8Array.from(atob(args.photo.dataBase64), (c) => c.charCodeAt(0));
+        photoBlobKey = `listing-photo-${scope.writeId}-${Date.now()}`;
+        await ctx.blobs.put(photoBlobKey, bytes, { contentType: args.photo.mimeType });
+      }
+      const ins = await db.insert(schema.listings).values({ userId: scope.writeId, title: args.title, askingPriceCents: args.askingPriceCents, ownedItemId: args.ownedItemId ?? null, status: "draft", description: args.description ?? null, condition: args.condition ?? null, shipping: args.shipping ?? null, photoBlobKey }).returning({ id: schema.listings.id });
       const listingId = ins[0]!.id;
       for (const platform of [...new Set(args.platforms)]) {
         await db.insert(schema.listingChannels).values({ userId: scope.writeId, listingId, platform, status: "not_listed" });
@@ -10561,6 +10701,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const patch: { url?: string | null; status?: "not_listed" | "listed" | "sold"; views?: number; watchers?: number; inquiries?: number; updatedAt: Date } = { updatedAt: new Date() };
       if (args.url !== undefined) patch.url = args.url && args.url.length > 0 ? args.url : null;
@@ -10588,6 +10729,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.listings).where(and(eq(schema.listings.id, args.listingId), inArray(schema.listings.userId, scope.visible)));
       const listing = rows[0];
@@ -10615,6 +10757,7 @@ export const Actions = {
     response: okResponse,
     handler: async (ctx, args): Promise<z.infer<typeof okResponse>> => {
       const scope = await resolveScope(ctx, (args as { sessionToken?: string }).sessionToken);
+      if (!scope.user) throw new Error("Please sign in to use this Owlget feature.");
       const db = ctx.db<typeof schema>();
       await db.delete(schema.listingChannels).where(and(eq(schema.listingChannels.listingId, args.listingId), inArray(schema.listingChannels.userId, scope.visible)));
       await db.delete(schema.listings).where(and(eq(schema.listings.id, args.listingId), inArray(schema.listings.userId, scope.visible)));

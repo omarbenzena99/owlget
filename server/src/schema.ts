@@ -21,11 +21,17 @@ export const dealRequests = sqliteTable("deal_requests", {
   verdict: text("verdict").notNull().default(""),
   negotiationDraft: text("negotiation_draft"),
   bestPriceCents: integer("best_price_cents"),
+  // The exact offer URL the user approved (buyDealForMe /
+  // prepareAgentCheckout). confirmDealBought files THIS offer, so a
+  // different offerUrl at confirm time can never swap the purchase.
   approvedOfferUrl: text("approved_offer_url"),
   preparedCheckoutKey: text("prepared_checkout_key"),
   preparedCheckoutState: text("prepared_checkout_state"),
   preparedCheckoutJson: text("prepared_checkout_json"),
   preparedCheckoutAt: text("prepared_checkout_at"),
+  // Durable repeat-search cache: same exact ask checked <10min ago
+  // returns this saved report instead of re-running the pipeline.
+  // last_checked_at is an ISO instant (text), set on every fresh run.
   searchCacheKey: text("search_cache_key"),
   lastCheckedAt: text("last_checked_at"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -213,6 +219,17 @@ export const sharedLists = sqliteTable("shared_lists", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   userId: integer("user_id").notNull().default(0),
   name: text("name").notNull(),
+  shareCode: text("share_code"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const sharedListMembers = sqliteTable("shared_list_members", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull().default(0),
+  listId: integer("list_id").notNull(),
+  name: text("name").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -243,6 +260,19 @@ export const users = sqliteTable("users", {
   passwordHash: text("password_hash"),
   provider: text("provider").notNull().default("email"),
   providerSub: text("provider_sub"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Password reset: only a SHA-256 hash of the emailed token is stored,
+// with a short expiry and a used-at stamp (single use).
+export const passwordResetTokens = sqliteTable("password_reset_tokens", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: integer("user_id").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  usedAt: integer("used_at"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -412,6 +442,10 @@ export const listings = sqliteTable("listings", {
     .default("draft"),
   soldPriceCents: integer("sold_price_cents"),
   soldPlatform: text("sold_platform"),
+  description: text("description"),
+  condition: text("condition"),
+  shipping: text("shipping"),
+  photoBlobKey: text("photo_blob_key"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
@@ -445,15 +479,4 @@ export const listingChannels = sqliteTable("listing_channels", {
   watchers: integer("watchers").notNull().default(0),
   inquiries: integer("inquiries").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
-});
-
-// Password reset: only a SHA-256 hash of the emailed token is stored,
-// with a short expiry and a used-at stamp (single use).
-export const passwordResetTokens = sqliteTable("password_reset_tokens", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  userId: integer("user_id").notNull(),
-  tokenHash: text("token_hash").notNull(),
-  expiresAt: integer("expires_at").notNull(),
-  usedAt: integer("used_at"),
-  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
