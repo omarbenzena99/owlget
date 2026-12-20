@@ -39,7 +39,7 @@
   --surface-2: #32233d;
   --ink: #fff8f1;
   --text: #fff8f1;
-  --dim: #d3c0d2;
+  --dim: #e3d3e2;
   --border: #3d2b47;
   --accent: #ffa08a;
   --on-accent: #1c1020;
@@ -56,7 +56,7 @@
   /* Header / hero / app card / footer — deep brown-plum with light text */
   --header-bg: #1d1220;
   --header-text: #ffffff;
-  --header-dim: rgba(255,255,255,0.65);
+  --header-dim: rgba(255,255,255,0.85);
   --header-chip: rgba(255,255,255,0.10);
   --hero-bg: #37232d;
   --hero-bg-2: #2b1b27;
@@ -69,7 +69,7 @@
   --app-sub: rgba(255,255,255,0.85);
   --footer-bg: #0d0810;
   --footer-text: #ffffff;
-  --footer-dim: rgba(255,255,255,0.7);
+  --footer-dim: rgba(255,255,255,0.88);
   --deal-hero-bg: #37232d;
   --plan-bg: #171321;
   --plan-text: #ffffff;
@@ -117,7 +117,7 @@
   /* Lighter versions of the brown sections, dark text on top */
   --header-bg: #f6e8da;
   --header-text: #241016;
-  --header-dim: rgba(36,16,22,0.65);
+  --header-dim: rgba(36,16,22,0.85);
   --header-chip: rgba(36,16,22,0.08);
   --hero-bg: #f4e0cb;
   --hero-bg-2: #ecd2b4;
@@ -130,7 +130,7 @@
   --app-sub: rgba(36,16,22,0.78);
   --footer-bg: #f1e3d5;
   --footer-text: #241016;
-  --footer-dim: rgba(36,16,22,0.72);
+  --footer-dim: rgba(36,16,22,0.88);
   --deal-hero-bg: #f4e0cb;
   --plan-bg: #efe6fb;
   --plan-text: #171321;
@@ -517,7 +517,7 @@ body {
   --surface: #2b1e35;
   --surface-2: rgba(255, 255, 255, 0.06);
   --text: #fff8f1;
-  --dim: #d3c0d2;
+  --dim: #e3d3e2;
   --border: rgba(255, 255, 255, 0.10);
   --shadow-card: 0 24px 60px rgba(4, 2, 10, 0.55);
   color: var(--text);
@@ -718,7 +718,7 @@ input, textarea { caret-color: #ff7a59; }
   --bg: #150e1b;
   --surface: #231830;
   --surface-2: #2e213d;
-  --dim: #cfc0d4;
+  --dim: #e0d2e4;
   --border: #3d2c4c;
   --header-bg: #1a1122;
   --footer-bg: #100a16;

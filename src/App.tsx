@@ -361,8 +361,8 @@ function chatDealSummary(deal: Deal): string {
   const best = offers[0];
   if (!best) return t("chat.none");
   return overBudget && deal.budgetCents != null
-    ? t("chat.foundOver", { n: String(deal.offers.length), budget: fmt(deal.budgetCents), price: fmt(best.priceCents), retailer: best.retailer })
-    : t("chat.found", { n: String(deal.offers.length), price: fmt(best.priceCents), retailer: best.retailer });
+    ? t("chat.foundOver", { n: String(offers.length), budget: fmt(deal.budgetCents), price: fmt(best.totalCents || best.priceCents), retailer: best.retailer })
+    : t("chat.found", { n: String(offers.length), price: fmt(best.totalCents || best.priceCents), retailer: best.retailer });
 }
 // Index of the ONE best offer, or -1 when nothing is eligible.
 // Flagged (server) offer wins; otherwise the cheapest eligible
@@ -560,7 +560,7 @@ function AskOwlget({ onDone, category = null, onClearCategory, seed }: { onDone:
   // user sees (and can tweak/re-run) exactly what chat searched.
   const seedNonce = seed?.nonce ?? 0;
   useEffect(() => {
-    if (!seed || seedNonce === 0) return;
+    if (!seed || seedNonce === 0 || isCarDeal(seed.deal)) return;
     setQuery(seed.deal.query);
     setUrl(seed.deal.inputUrl ?? "");
     setBudget(seed.deal.budgetCents != null ? String(seed.deal.budgetCents / 100) : "");
@@ -678,7 +678,7 @@ function AskOwlget({ onDone, category = null, onClearCategory, seed }: { onDone:
             <input
               id="deal-budget"
               className="min-h-[52px] w-full rounded-2xl border-0 bg-white px-3 py-3 text-base font-medium text-black placeholder:text-black/35 shadow-[0_8px_20px_rgba(0,0,0,0.08)] focus:outline-none focus:ring-2 focus:ring-[#cdf463]"
-              placeholder="€ 250"
+              placeholder={`${getCurrency()} 250`}
               inputMode="decimal"
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
@@ -697,7 +697,7 @@ function AskOwlget({ onDone, category = null, onClearCategory, seed }: { onDone:
           />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl bg-[var(--surface)] px-3 py-2 ring-1 ring-[var(--border)]">
-          <PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); }} />
+          <PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); const pr = profQ.data?.profile; if (pr) void api.updateProfile({ ...pr, payMode: m, payTermMonths: tm ?? 12 }).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {}); }} />
           <p className="min-w-0 flex-1 text-xs font-medium leading-snug text-[var(--hero-sub)]">{payMode === "cash" ? t("pay.hintCash") : t("pay.hintInst")}</p>
         </div>
         <FormError message={error} />
@@ -881,10 +881,12 @@ function CouponFinder({ deal }: { deal: Deal }) {
   const retailers = useMemo(() => {
     const best = new Map<string, number>();
     for (const o of deal.offers) {
+      if (o.isRisky || o.stock === "out") continue;
+      const tot = o.totalCents || o.priceCents;
       const cur = best.get(o.retailer);
-      if (cur == null || o.priceCents < cur) best.set(o.retailer, o.priceCents);
+      if (cur == null || tot < cur) best.set(o.retailer, tot);
     }
-    return [...best.entries()].slice(0, 3);
+    return [...best.entries()].sort((a, b) => a[1] - b[1]).slice(0, 3);
   }, [deal.offers]);
   if (retailers.length === 0) return null;
 
@@ -1009,9 +1011,10 @@ function DealCard({ deal }: { deal: Deal }) {
   // exists: the card names the exact product the retailer named.
   const junkQuery = /^\s*(hello|hi|hey|hallo|test|ok|okay|yo)\b/i.test(deal.query) || deal.query.trim().length <= 3;
   const displayTitle = junkQuery && best?.title ? best.title : dealTitle(deal.query);
+  const bestTotal = best ? (best.totalCents || best.priceCents) : deal.bestPriceCents;
   const saving =
-    deal.budgetCents != null && deal.bestPriceCents != null
-      ? deal.budgetCents - deal.bestPriceCents
+    deal.budgetCents != null && bestTotal != null
+      ? deal.budgetCents - bestTotal
       : null;
   // A refurbished/out-of-stock row below with a LOWER total than the
   // headline makes "Best price" read as a contradiction. Name it:
@@ -1072,6 +1075,7 @@ function DealCard({ deal }: { deal: Deal }) {
     onError: () => setNegMsg(t("deal.negFailed")),
   });
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmGroupBuy, setConfirmGroupBuy] = useState(false);
   const setStatus = useMutation({
     mutationFn: (status: "approved" | "dismissed" | "report") =>
       api.setDealStatus({ dealId: deal.id, status }),
@@ -1092,7 +1096,8 @@ function DealCard({ deal }: { deal: Deal }) {
   const [payMode, setPayMode] = useState<"cash" | "installments">("cash");
   const [payTerm, setPayTerm] = useState<number | null>(12);
   useEffect(() => { const pr = profQ.data?.profile; if (pr) { setPayMode(pr.payMode); setPayTerm(pr.payTermMonths ?? 12); } }, [profQ.data]);
-  const trustedOffers = deal.offers.filter((o) => !o.isRisky);
+  const trustedOffers = deal.offers.filter((o) => !o.isRisky && o.stock !== "out");
+  const oosOffers = deal.offers.filter((o) => !o.isRisky && o.stock === "out");
   const riskyOffers = deal.offers.filter((o) => o.isRisky);
   const displayOffers = [...trustedOffers].sort((a, b) => {
     if (payMode === "installments") {
@@ -1163,7 +1168,7 @@ function DealCard({ deal }: { deal: Deal }) {
           <div>
             <p className="text-xs font-medium text-[var(--dim)]">{t(excludedCheaper && clientIsRefurbOffer(excludedCheaper) ? "deal.bestNew" : "deal.best")}</p>
             <p className="font-display text-3xl font-extrabold text-[var(--text)]">
-              {fmt(deal.bestPriceCents)}
+              {fmt(bestTotal)}
             </p>
             {excludedCheaper && (
               <p className="mt-1 max-w-[340px] text-xs leading-snug text-[var(--dim)]">
@@ -1196,7 +1201,7 @@ function DealCard({ deal }: { deal: Deal }) {
       )}
 
       {!isCarDeal(deal) && deal.offers.length > 0 && (
-        <div className="mt-4"><PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); }} /></div>
+        <div className="mt-4"><PayToggle mode={payMode} term={payTerm} onChange={(m, tm) => { setPayMode(m); setPayTerm(tm); const pr = profQ.data?.profile; if (pr) void api.updateProfile({ ...pr, payMode: m, payTermMonths: tm ?? 12 }).then(() => queryClient.invalidateQueries({ queryKey: ["profile"] })).catch(() => {}); }} /></div>
       )}
       {isCarDeal(deal) ? (
         <CarDealBody deal={deal} />
@@ -1358,6 +1363,20 @@ function DealCard({ deal }: { deal: Deal }) {
         </p>
       )}
 
+      {!isCarDeal(deal) && oosOffers.length > 0 && (
+        <div className="mt-3 rounded-[24px] bg-[var(--surface-2)] p-3 sm:p-4">
+          <p className="text-sm font-extrabold text-[var(--text)]">{t("offer.outStock")} ({oosOffers.length})</p>
+          <ul className="mt-2 grid gap-1.5">
+            {oosOffers.map((o, i) => (
+              <li key={`oos-${o.retailer}-${i}`} className="flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]">
+                <RetailerLogo name={o.retailer} /><span className="font-semibold">{o.retailer}</span>
+                <span className="rounded-full bg-[var(--danger)] px-2 py-0.5 text-[11px] font-extrabold text-white">{t("offer.outStock")}</span>
+                <span className="line-through">{fmt(o.totalCents || o.priceCents)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!isCarDeal(deal) && <CouponFinder deal={deal} />}
 
       {!isCarDeal(deal) && <VerdictCard deal={deal} />}
@@ -1469,15 +1488,17 @@ function DealCard({ deal }: { deal: Deal }) {
             <ChevronDown className="h-4 w-4" aria-hidden />
           </button>
         )}
-        {deal.status !== "bought" && hasOffers && (
-          <button
-            type="button"
-            className={btnGhost}
-            onClick={() => startGroup.mutate()}
-            disabled={startGroup.isPending}
-          >
+        {deal.status !== "bought" && hasOffers && !confirmGroupBuy && (
+          <button type="button" className={btnGhost} onClick={() => setConfirmGroupBuy(true)} disabled={startGroup.isPending}>
             <Users className="h-4 w-4" aria-hidden /> {t("deal.groupBuy")}
           </button>
+        )}
+        {confirmGroupBuy && (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-[var(--text)]">{t("deal.groupBuyConfirm")}</span>
+            <button type="button" className={btnPrimary} disabled={startGroup.isPending} onClick={() => { setConfirmGroupBuy(false); startGroup.mutate(); }}>{startGroup.isPending ? t("common.working") : t("common.yes")}</button>
+            <button type="button" className={btnGhost} onClick={() => setConfirmGroupBuy(false)}>{t("common.cancel")}</button>
+          </span>
         )}
         {deal.status === "report" && (
           <button
@@ -1702,7 +1723,7 @@ function CarSearchForm({ onResult, seed }: { onResult: (deal: Deal) => void; see
   // query ("Make Model", two-word makes stay together).
   const carSeedNonce = seed?.nonce ?? 0;
   useEffect(() => {
-    if (!seed || carSeedNonce === 0) return;
+    if (!seed || carSeedNonce === 0 || !isCarDeal(seed.deal)) return;
     const words = seed.deal.query.replace(/\s*·\s*auctions\s*$/i, "").trim().split(/\s+/).filter(Boolean);
     const twoWordMakes = ["land rover", "mercedes benz", "mercedes-benz", "alfa romeo"];
     if (words.length > 2 && twoWordMakes.includes(words.slice(0, 2).join(" ").toLowerCase())) {
@@ -1945,9 +1966,10 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
   const queryClient = useQueryClient();
   const [showCost, setShowCost] = useState(false);
   const [showLanded, setShowLanded] = useState(false);
-  const [tracked, setTracked] = useState(false);
+  const [trackedId, setTrackedId] = useState<number | null>(null);
   const [negMsg, setNegMsg] = useState<string | null>(null);
   const [imgBroken, setImgBroken] = useState(false);
+  useEffect(() => { setImgBroken(false); }, [offer.imageUrl]);
   const negotiateOffer = useMutation({
     mutationFn: () =>
       api.createNegotiation({
@@ -1972,11 +1994,16 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
         ...(offer.url ? { productUrl: offer.url } : {}),
         targetPriceCents: offer.priceCents,
       }),
-    onSuccess: () => {
-      setTracked(true);
+    onSuccess: (r) => {
+      setTrackedId(r.id);
       queryClient.invalidateQueries({ queryKey: ["wishlist"] });
     },
-    onError: () => setNegMsg(t("deal.negFailed")),
+    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("deal.negFailed")),
+  });
+  const untrack = useMutation({
+    mutationFn: () => api.deleteWishlistItem({ id: trackedId ?? 0 }),
+    onSuccess: () => { setTrackedId(null); queryClient.invalidateQueries({ queryKey: ["wishlist"] }); },
+    onError: (e) => setNegMsg(e instanceof Error ? e.message : t("deal.negFailed")),
   });
   const href = safeHref(offer.url);
   const specs: string[] = [
@@ -1990,8 +2017,9 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
       {offer.imageUrl && !imgBroken ? (
         <img src={offer.imageUrl} alt={offer.title ?? offer.retailer} loading="lazy" referrerPolicy="no-referrer" onError={() => setImgBroken(true)} className="h-44 w-full object-cover" />
       ) : (
-        <div className="flex h-24 items-center justify-center bg-[var(--surface)]" aria-hidden>
-          <Car className="h-10 w-10 text-[var(--dim)]" />
+        <div className="flex h-24 flex-col items-center justify-center gap-1 bg-[var(--surface)]">
+          <Car className="h-10 w-10 text-[var(--dim)]" aria-hidden />
+          <span className="text-xs font-semibold text-[var(--dim)]">{t("car.noPhoto")}</span>
         </div>
       )}
       <div className="p-3.5">
@@ -2052,8 +2080,8 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
               <MessagesSquare className="h-3.5 w-3.5" aria-hidden /> {t("deals.negotiate")}
             </button>
           )}
-          <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" disabled={track.isPending || tracked} onClick={() => track.mutate()}>
-            <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {tracked ? t("car.tracked") : t("car.track")}
+          <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" disabled={track.isPending || untrack.isPending} onClick={() => (trackedId != null ? untrack.mutate() : track.mutate())}>
+            <TrendingDown className="h-3.5 w-3.5" aria-hidden /> {trackedId != null ? t("car.untrack") : t("car.track")}
           </button>
           <button type="button" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3.5 text-[13px] font-bold text-[var(--text)]" aria-expanded={showCost} onClick={() => setShowCost((s) => !s)}>
             <Calculator className="h-3.5 w-3.5" aria-hidden /> {t("car.trueCost")}
@@ -3178,14 +3206,59 @@ function LibraryView({ ask }: { ask: (text: string) => void }) {
             { id: "reminders", label: t("rem.title"), icon: <BellRing className="h-4 w-4" aria-hidden />, color: "var(--sec-chat)" },
             { id: "gift", label: t("gift.cards"), icon: <Gift className="h-4 w-4" aria-hidden />, color: "var(--sec-together)" },
             { id: "coupons", label: t("gift.couponsShort"), icon: <Ticket className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
+            { id: "plans", label: t("plans.title"), icon: <CreditCard className="h-4 w-4" aria-hidden />, color: "var(--sec-deals)" },
           ]}
         />
         {tool === "receipt" && <ReceiptInbox />}
         {tool === "reminders" && <RemindersSection />}
         {tool === "gift" && <GiftWallet part="cards" />}
         {tool === "coupons" && <GiftWallet part="coupons" />}
+        {tool === "plans" && <InstallmentPlans />}
       </div>
     </div>
+  );
+}
+
+function InstallmentPlans() {
+  useLang();
+  const queryClient = useQueryClient();
+  const data = useQuery({ queryKey: ["money-extras"], queryFn: () => api.listMoneyExtras({}) });
+  const [name, setName] = useState(""); const [monthly, setMonthly] = useState(""); const [term, setTerm] = useState("12"); const [paid, setPaid] = useState("0"); const [start, setStart] = useState(todayStr());
+  const [err, setErr] = useState<string | null>(null);
+  const save = useMutation({
+    mutationFn: async () => api.saveInstallmentPlan({ name: name.trim(), monthlyCents: parseEurToCents(monthly)!, termMonths: Number(term), paidMonths: Number(paid) || 0, startDate: start }),
+    onSuccess: () => { setName(""); setMonthly(""); setErr(null); queryClient.invalidateQueries({ queryKey: ["money-extras"] }); },
+    onError: (e) => setErr(e instanceof Error ? e.message : t("common.error")),
+  });
+  const del = useMutation({ mutationFn: async (id: number) => api.deleteInstallmentPlan({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["money-extras"] }) });
+  const plans = data.data?.plans ?? [];
+  return (
+    <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]" aria-label={t("plans.title")}>
+      <h3 className="font-display text-lg font-extrabold text-[var(--text)]">{t("plans.title")}</h3>
+      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("plans.intro")}</p>
+      {plans.length === 0 && !data.isPending && <p className="mt-3 text-sm text-[var(--dim)]">{t("plans.empty")}</p>}
+      <div className="mt-3 grid gap-2">
+        {plans.map((pl) => (
+          <div key={pl.id} className="flex flex-wrap items-center gap-3 rounded-[20px] bg-[var(--surface-2)] p-3.5">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-bold text-[var(--text)]">{pl.name}{pl.retailer ? ` · ${pl.retailer}` : ""}</span>
+              <span className="block text-xs text-[var(--dim)]">{t("plans.line", { monthly: fmt(pl.monthlyCents), paid: String(pl.paidMonths), term: String(pl.termMonths), remaining: fmt(pl.remainingCents), payoff: fmtDate(pl.payoffDate) })}</span>
+            </span>
+            <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(pl.id)} aria-label={`${t("common.delete")}: ${pl.name}`}>{t("common.delete")}</button>
+          </div>
+        ))}
+      </div>
+      {(data.data?.monthlyTotalCents ?? 0) > 0 && <p className="mt-2 text-sm font-bold text-[var(--text)]">{t("plans.monthlyTotal", { amount: fmt(data.data!.monthlyTotalCents) })}</p>}
+      <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!name.trim() || parseEurToCents(monthly) == null || !(Number(term) >= 1 && Number(term) <= 60)) { setErr(t("plans.err")); return; } setErr(null); save.mutate(); }}>
+        <Field label={t("form.productName")}><input aria-label={t("form.productName")} {...FIELDS.saveInstallmentPlan.name} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={t("plans.monthly")}><input aria-label={t("plans.monthly")} inputMode="decimal" className={inputCls} value={monthly} onChange={(e) => setMonthly(e.target.value)} /></Field>
+        <Field label={t("plans.term")}><input aria-label={t("plans.term")} {...FIELDS.saveInstallmentPlan.termMonths} inputMode="numeric" className={inputCls} value={term} onChange={(e) => setTerm(e.target.value.replace(/[^0-9]/g, ""))} /></Field>
+        <Field label={t("plans.paid")}><input aria-label={t("plans.paid")} {...FIELDS.saveInstallmentPlan.paidMonths} inputMode="numeric" className={inputCls} value={paid} onChange={(e) => setPaid(e.target.value.replace(/[^0-9]/g, ""))} /></Field>
+        <Field label={t("plans.start")}><input aria-label={t("plans.start")} type="date" className={inputCls} value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <FormError message={err} />
+        <div className="flex items-end"><button type="submit" className={btnPrimary} disabled={save.isPending}>{t("plans.save")}</button></div>
+      </form>
+    </section>
   );
 }
 
@@ -3834,7 +3907,7 @@ function ResalePanel({ item }: { item: OwnedItem }) {
           {item.resaleStatus === "sold" && item.resalePriceCents != null && (
             <p className="text-sm font-bold text-[var(--text)]">{t("resale.soldLine", { amount: fmt(item.resalePriceCents) })}</p>
           )}
-          {msg && <p role="status" className="text-sm text-[var(--dim)]">{msg}</p>}
+          {msg && <p role="alert" className="text-sm font-semibold text-[var(--danger)]">{msg}</p>}
         </div>
       )}
     </div>
@@ -4527,6 +4600,13 @@ function ListsView() {
     queryFn: () => api.listSharedLists({}),
   });
   const [listName, setListName] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [joinMsg, setJoinMsg] = useState<string | null>(null);
+  const join = useMutation({
+    mutationFn: () => api.joinSharedList({ code: joinCode.trim() }),
+    onSuccess: (r) => { if (r.ok) { setJoinCode(""); setJoinMsg(t("lists.joined")); queryClient.invalidateQueries(); } else setJoinMsg(t("lists.joinFail")); },
+    onError: (e) => setJoinMsg(e instanceof Error ? e.message : t("common.error")),
+  });
   const create = useMutation({
     mutationFn: () => api.createSharedList({ name: listName.trim() }),
     onSuccess: () => {
@@ -4569,6 +4649,12 @@ function ListsView() {
         </button>
       </form>
 
+      <form className="owl-card flex flex-wrap items-center gap-2 p-3" onSubmit={(e) => { e.preventDefault(); if (joinCode.trim().length >= 4) join.mutate(); else setJoinMsg(t("lists.joinFail")); }}>
+        <label htmlFor="join-list-code" className="text-sm font-bold text-[var(--text)]">{t("lists.joinTitle")}</label>
+        <input id="join-list-code" {...FIELDS.joinSharedList.code} className={`${inputCls} min-w-32 flex-1 uppercase`} placeholder={t("lists.joinPh")} value={joinCode} onChange={(e) => setJoinCode(e.target.value.toUpperCase())} autoComplete="off" />
+        <button type="submit" className={btnGhost} disabled={join.isPending}>{t("lists.joinBtn")}</button>
+        {joinMsg && <p role="status" className="w-full text-sm font-semibold text-[var(--text)]">{joinMsg}</p>}
+      </form>
       {lists.isPending && <p className="text-sm text-[var(--dim)]">{t("lists.loading")}</p>}
       {lists.data && data.length === 0 && (
         <EmptyState
@@ -4645,6 +4731,15 @@ function SharedListCard({
           </button>
         </div>
       </div>
+      {list.shareCode && (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--dim)]">
+          <span>{t("lists.shareCode")}: <strong className="font-mono tracking-widest text-[var(--text)]">{list.shareCode}</strong></span>
+          <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface-2)] px-3 text-[13px] font-bold text-[var(--text)]" onClick={async () => { await shareText(list.name, t("lists.shareText", { name: list.name, code: list.shareCode! })); }}>
+            <Copy className="h-3.5 w-3.5" aria-hidden /> {t("lists.shareCopy")}
+          </button>
+          {list.members.length > 0 && <span>{t("lists.members", { names: list.members.join(", ") })}</span>}
+        </p>
+      )}
       {list.items.length > 0 && (
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
           <div
@@ -4676,10 +4771,10 @@ function SharedListCard({
                 {item.quantity ? ` · ${item.quantity}` : ""}
               </span>
             </label>
-            <span className="text-xs text-[var(--dim)]">
-              {item.addedBy ? t("lists.addedBy", { name: item.addedBy }) : ""}
-              {item.claimedBy ? ` · ${t("lists.gettingIt", { name: item.claimedBy })}` : ""}
-              {item.priceCents != null ? ` · ${fmt(item.priceCents)}` : ""}
+            <span className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--dim)]">
+              {item.addedBy && <span>{t("lists.addedBy", { name: item.addedBy })}</span>}
+              {item.claimedBy && <span className="rounded-full bg-[#cdf463] px-2 py-0.5 font-extrabold text-black">{t("lists.gettingIt", { name: item.claimedBy })}</span>}
+              {item.priceCents != null && <span>{fmt(item.priceCents)}</span>}
             </span>
             {!item.bought && (
               <ClaimControl
@@ -6525,7 +6620,7 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
 void SwipeDeck;
 void OwlgetEffect;
 
-function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void }) {
+function ReferenceHome({ go, ask, info, openRetailer }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void; openRetailer: (name: string) => void }) {
   useLang();
   const [tourOpen, setTourOpen] = useState(false);
 
@@ -6665,7 +6760,7 @@ function ReferenceHome({ go, ask, info }: { go: (t: Tab) => void; ask: (text: st
           Never a default product: a previous version hardcoded the
           wireless-headphones savings prompt for every brand, so any
           logo tap auto-searched headphones. */}
-      <RetailerMarquee onRetailer={(name) => ask(t("retailers.at", { name }))} />
+      <RetailerMarquee onRetailer={openRetailer} />
 
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
@@ -7847,9 +7942,9 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
               </span>
             )}
             <span className="mt-3 grid gap-1.5">
-              {deal.offers.slice(0, 3).map((o, i) => (
+              {chatDisplayOffers(deal).offers.map((o, i) => (
                 <span key={`${o.retailer}-${i}`} className="flex min-w-0 max-w-full items-center justify-between gap-2 overflow-hidden rounded-2xl bg-[var(--surface)] px-3 py-1.5">
-                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1 text-sm font-bold text-[var(--text)]"><RetailerLogo name={o.retailer} /><span className="min-w-0 truncate">{o.retailer}</span>{o.isBestPrice && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}{(!o.stock || o.stock === "unknown") && <span className="ml-2 shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}</span>
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1 text-sm font-bold text-[var(--text)]">{o.imageUrl ? <img src={o.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="mr-2 h-10 w-10 shrink-0 rounded-xl object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : null}<RetailerLogo name={o.retailer} /><span className="min-w-0 truncate">{o.retailer}</span>{o.deliveryCents != null && <span className="ml-2 shrink-0 text-[11px] font-semibold text-[var(--dim)]">{o.deliveryCents === 0 ? t("deals.freeDelivery") : `+ ${fmt(o.deliveryCents)}`}</span>}{o.isBestPrice && <span className="ml-2 shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("chat.cheapest")}</span>}{o.stock === "out" && <span className="ml-2 shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[10px] font-extrabold text-black">{t("offer.outStock")}</span>}{(!o.stock || o.stock === "unknown") && <span className="ml-2 shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}</span>
                   <span className="shrink-0 font-display text-sm font-extrabold text-[var(--text)]">{fmt(o.totalCents || o.priceCents)}</span>
                 </span>
               ))}
@@ -7893,7 +7988,6 @@ function ChatView({ seed, go, openDeals, prefs, onPrefs, displayName, avatar, av
     // the chat even when optional storage is declined. Reload
     // persistence below stays consent-gated localStorage.
     if (chatMemory && chatMemory.length > 0) return chatMemory;
-    if (!optionalStorageAllowed()) return [{ id: 0, role: "assistant", text: greeting }];
     try {
       const raw = window.localStorage.getItem("modo-chat-v1");
       if (raw) {
@@ -8065,7 +8159,7 @@ function ChatView({ seed, go, openDeals, prefs, onPrefs, displayName, avatar, av
     try {
       const slim = messages.slice(-50).map((m) => ({ ...m, deal: m.deal ? { ...m.deal, offers: m.deal.offers.slice(0, 8) } : undefined }));
       const json = JSON.stringify(slim);
-      if (json.length < 700_000 && optionalStorageAllowed()) window.localStorage.setItem("modo-chat-v1", json);
+      if (json.length < 700_000) window.localStorage.setItem("modo-chat-v1", json);
     } catch { /* storage full/blocked — chat still works in memory */ }
     if (!restoredScroll.current && listRef.current) {
       restoredScroll.current = true;
@@ -8987,7 +9081,7 @@ function NegotiationCard({ n, bestCounter }: { n: Negotiation; bestCounter: bool
   const queryClient = useQueryClient();
   const [replyText, setReplyText] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
-  const drafts = n.log.filter((l) => l.kind.startsWith("draft"));
+  const drafts = n.log.filter((l, i, arr) => l.kind.startsWith("draft") && arr.findIndex((x) => x.kind === l.kind && x.text.trim().toLowerCase() === l.text.trim().toLowerCase()) === i);
   const replies = n.log.filter((l) => l.kind === "reply");
   const logReply = useMutation({
     mutationFn: async () => api.logSellerReply({ id: n.id, text: replyText.trim() }),
@@ -9076,7 +9170,9 @@ function NegotiationCard({ n, bestCounter }: { n: Negotiation; bestCounter: bool
                 <Check className="h-4 w-4" aria-hidden /> {t("neg.accept")}
               </button>
             )}
-            <button type="button" className={btnGhost} onClick={() => setStatus.mutate("rejected")} disabled={setStatus.isPending}>{t("neg.reject")}</button>
+            {(n.sellerOfferCents != null || n.status === "sent" || n.status === "replied" || n.status === "countered") && (
+              <button type="button" className={btnGhost} onClick={() => setStatus.mutate("rejected")} disabled={setStatus.isPending}>{t("neg.reject")}</button>
+            )}
           </div>
         </div>
       )}
@@ -9817,12 +9913,10 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
           {(
             <>
               <div className="mt-4 grid gap-2.5">
-                {oauthCfg.data?.googleClientId && (
                 <button type="button" className={socialBtn} onClick={() => startOAuth("google")}>
                   <GoogleIcon className="h-5 w-5" /> {t("auth.google")}
                 </button>
-                )}
-                {oauthCfg.data?.facebookAppId && (oauthCfg.data.facebookLoginApproved ? (
+                {(oauthCfg.data?.facebookLoginApproved ? (
                 <button type="button" className={socialBtn} onClick={() => startOAuth("facebook")}>
                   <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebook")}
                 </button>
@@ -10280,7 +10374,7 @@ function ProfileView({ profile, onSaved, go, ask, onLanguage, apiNonce = 0 }: { 
             </p>
             <AvatarDisplay avatar={form.avatar} avatarColor={form.avatarColor} name={form.name} customUrl={null} sizeCls="h-9 w-9" textCls="text-sm" />
           </div>
-          <p className="font-display mt-4 text-[19px] font-extrabold leading-tight">{greet}, {firstName}</p>
+          <h2 className="font-display mt-4 text-[19px] font-extrabold leading-tight">{greet}, {firstName}</h2>
 
           <div className="mt-2.5 rounded-[18px] bg-[#cdf463] p-3.5">
             <p className="text-xs font-semibold">{t("hero.youSaved")}</p>
@@ -10900,7 +10994,7 @@ export function SubTabs({ tabs, value, onChange, activeCls }: { tabs: { id: stri
       {tabs.map((tb) => (
         <button key={tb.id} type="button" role="tab" aria-selected={value === tb.id} onClick={() => onChange(tb.id)} className={`flex min-h-11 items-center justify-center gap-1.5 rounded-full px-1 py-1 text-[11.5px] font-bold transition-transform active:scale-95 sm:gap-2 sm:px-3 sm:text-[13px] ${value === tb.id ? `${activeCls ?? "bg-[var(--text)] text-[var(--bg)]"} ring-1 ring-black/10` : "text-[var(--dim)]"}`}>
           {tb.icon && <span aria-hidden className={`icon-disc h-6 w-6 shrink-0 text-[var(--on-sec)] ${value === tb.id ? "bg-white/70" : "ring-1 ring-black/10"}`} style={value === tb.id ? undefined : { backgroundColor: tb.color ?? "var(--sec-home)" }}>{tb.icon}</span>}
-          <span className="min-w-0 truncate">{tb.label}</span>
+          <span className="min-w-0 text-center leading-[1.1] [overflow-wrap:anywhere]">{tb.label}</span>
         </button>
       ))}
     </div>
@@ -10917,21 +11011,26 @@ export function PriceHistoryCard({ query }: { query: string }) {
   // one row per offer, so counting rows claimed "4 checks recorded"
   // for one search while the verdict card next to it honestly said
   // there was no earlier history.
-  const checkCount = new Set(pts.map((x) => x.at.slice(0, 16))).size;
-  const prices = pts.map((x) => x.priceCents);
+  const byCheck = new Map<string, number>();
+  for (const x of pts) { const k = x.at.slice(0, 16); const cur = byCheck.get(k); if (cur == null || x.priceCents < cur) byCheck.set(k, x.priceCents); }
+  const checks = [...byCheck.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([at, priceCents]) => ({ at, priceCents }));
+  const checkCount = checks.length;
+  const prices = checks.map((x) => x.priceCents);
   const min = Math.min(...prices); const max = Math.max(...prices); const range = Math.max(1, max - min);
   const y = (c: number) => 44 - ((c - min) / range) * 34 + 4;
-  const coords = pts.map((x, i) => `${(i / Math.max(1, pts.length - 1)) * 260 + 10},${y(x.priceCents)}`).join(" ");
+  const coords = checks.map((x, i) => `${(i / Math.max(1, checks.length - 1)) * 260 + 10},${y(x.priceCents)}`).join(" ");
   return (
     <div className="mt-3 rounded-[20px] bg-[var(--surface-2)] p-3">
       <p className="flex items-center gap-1.5 text-sm font-bold text-[var(--text)]"><TrendingDown className="h-4 w-4" aria-hidden /> {t("hist.title")} · {t("hist.points", { n: String(checkCount) })}</p>
-      {pts.length >= 2 && (
+      {checks.length >= 2 ? (
         <div className="relative mt-1.5 h-16" aria-hidden>
           <svg viewBox="0 0 280 52" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
             <polyline points={coords} fill="none" stroke="#7cb518" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            {pts.map((x, i) => { const cx = (i / Math.max(1, pts.length - 1)) * 260 + 10; const cy = y(x.priceCents); return <line key={i} x1={cx} y1={cy - 3} x2={cx} y2={cy + 3} stroke="#7cb518" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />; })}
+            {checks.map((x, i) => { const cx = (i / Math.max(1, checks.length - 1)) * 260 + 10; const cy = y(x.priceCents); return <line key={i} x1={cx} y1={cy - 3} x2={cx} y2={cy + 3} stroke="#7cb518" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />; })}
           </svg>
         </div>
+      ) : (
+        <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">{t("hist.oneCheck")}</p>
       )}
       <p className="mt-1.5 text-xs text-[var(--dim)]">
         {hist.data?.averageCents != null ? `${t("hist.avg", { amount: fmt(hist.data.averageCents) })} · ` : ""}{hist.data?.bestCents != null ? `${t("hist.best", { amount: fmt(hist.data.bestCents) })} · ` : ""}<span className="font-bold text-[var(--text)]">{t(`hist.good.${hist.data?.verdict ?? "unknown"}`)}</span>
@@ -10967,7 +11066,7 @@ function ScanPanel({ go }: { go: (t: Tab) => void }) {
       <h3 className="font-display flex items-center gap-2 text-lg font-extrabold text-[var(--text)]"><span aria-hidden className="icon-disc h-9 w-9 bg-[var(--sec-scan)] text-[var(--on-sec)] ring-1 ring-black/10"><ScanBarcode className="h-5 w-5" /></span> {t("shop.scanTitle")}</h3>
       <p className="mt-1 text-sm text-[var(--dim)]">{t("shop.scanBody")}</p>
       <div className="mt-4 grid gap-3">
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (barcode.trim().length >= 6) search.mutate({ q: barcode.trim() }); }}>
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); const code = barcode.replace(/[\s-]/g, ""); const valid = /^\d{8}$|^\d{12}$|^\d{13}$/.test(code) && (() => { const d = code.split("").map(Number); const check = d[d.length - 1]!; const sum = d.slice(0, -1).reverse().reduce((a, n, i) => a + n * (i % 2 === 0 ? 3 : 1), 0); return (10 - (sum % 10)) % 10 === check; })(); if (!valid) { setMsg(t("shop.barcodeInvalid")); return; } setMsg(null); search.mutate({ q: code }); }}>
           <label className="sr-only" htmlFor="scan-barcode">{t("shop.barcode")}</label>
           <input id="scan-barcode" {...FIELDS.runDealSearch.query} inputMode="numeric" className={`${inputCls} min-w-0 flex-1`} placeholder={t("shop.barcodePh")} value={barcode} onChange={(e) => setBarcode(e.target.value)} />
           <button type="submit" className={btnPrimary} disabled={search.isPending}><Search className="h-4 w-4" aria-hidden /> {t("shop.barcodeGo")}</button>
@@ -11385,9 +11484,9 @@ function NegotiateHub({ go }: { go: (t: Tab) => void }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-bold">{n.retailer} · {dealTitle(n.productName)}</span>
                   {negLogo && <span className="mt-1 block"><CompanyChipLogo logo={negLogo} /></span>}
-                  <span className={`mt-0.5 block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{n.status}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
+                  <span className={`mt-0.5 block truncate text-xs ${active ? "text-black/65" : "text-[var(--dim)]"}`}>{t(`neg.state.${n.status}`)}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}{count > 1 ? ` · ×${count}` : ""}</span>
                 </span>
-                <span className={`max-w-[34%] shrink truncate rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{n.status}</span>
+                <span className={`max-w-[34%] shrink truncate rounded-full px-2 py-0.5 text-[11px] font-bold ${active ? "bg-black/85 text-white" : n.status === "accepted" || n.status === "bought" ? "bg-[#cdf463] text-black" : n.status === "rejected" ? "bg-[#fecaca] text-black" : "bg-[var(--surface-2)] text-[var(--dim)] ring-1 ring-[var(--border)]"}`}>{t(`neg.state.${n.status}`)}</span>
               </button>
             );
           })}
@@ -11500,7 +11599,7 @@ function NegotiationPane({ negId, onBack, go }: { negId: number; onBack: () => v
             </div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--dim)]"><span className="h-2 w-2 rounded-full bg-[#f5b04c]" aria-hidden /> {t("msg.external")}</span>
           </div>
-          <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: n.status })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
+          <p className="text-sm text-[var(--dim)]">{t("hub.status", { status: t(`neg.state.${n.status}`) })}{n.sellerOfferCents != null ? ` · ${fmt(n.sellerOfferCents)}` : ""}</p>
           <p className="rounded-2xl bg-[#fde68a]/40 px-3 py-2 text-sm text-[var(--text)]">{t("hub.externalNote")}</p>
           <div className="grid gap-1.5" aria-live="polite">
             {n.log.map((l, i) => (
@@ -11693,7 +11792,7 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="font-display truncate text-lg font-extrabold leading-tight text-[var(--text)]">{thread?.title ?? ""}</h3>
-          <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--dim)]"><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${thread?.kind === "seller" ? "bg-[#9a8fa3]" : "bg-[#7cb518]"}`} aria-hidden />{thread?.kind === "seller" ? t("msg.external") : thread ? `${t(`hub.kind.${thread.kind}`)} · ${t("msg.online")}` : ""}</p>
+          <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--dim)]"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#9a8fa3]" aria-hidden />{thread?.kind === "seller" ? t("msg.external") : thread ? t(`hub.kind.${thread.kind}`) : ""}</p>
           {threadPlatforms.length > 0 && (
             <span className="mt-1.5 flex flex-wrap gap-1.5">
               {threadPlatforms.map((p) => <CompanyChip key={p} name={p} />)}
@@ -11938,7 +12037,7 @@ function SellCarSection() {
   const [km, setKm] = useState("");
   const [condition, setCondition] = useState("good");
   const [asking, setAsking] = useState("");
-  const [channels, setChannels] = useState<("mobilede" | "autoscout24" | "kleinanzeigen" | "ebaymotors")[]>(["mobilede", "autoscout24"]);
+  const [channels] = useState<("mobilede" | "autoscout24" | "kleinanzeigen" | "ebaymotors")[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [listed, setListed] = useState(false);
   const value = useMutation({
@@ -11959,6 +12058,7 @@ function SellCarSection() {
   const kmFactor = !kmN ? 1 : kmN <= 80000 ? 1 : kmN <= 150000 ? 0.95 : 0.88;
   const condFactor = condition === "good" ? 1 : condition === "fair" ? 0.92 : 0.8;
   const estC = median != null ? Math.round(median * kmFactor * condFactor) : null;
+  useEffect(() => { if (estC != null && !asking) setAsking(String(Math.round(estC / 100))); }, [estC]); // eslint-disable-line react-hooks/exhaustive-deps
   const create = useMutation({
     mutationFn: () =>
       api.createListing({
@@ -11981,7 +12081,6 @@ function SellCarSection() {
   const submitList = () => {
     setErr(null);
     if (!make.trim()) { setErr(t("car.errMake")); document.getElementById("car-make-sell")?.focus(); return; }
-    if (channels.length === 0) { setErr(t("sell.errPlatform")); return; }
     if ((parseEurToCents(asking) ?? estC ?? 0) <= 0) { setErr(t("sell.errPrice")); return; }
     create.mutate();
   };
@@ -12036,7 +12135,6 @@ function SellCarSection() {
       )}
       <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
         {CAR_SELL_CHANNELS.map((p) => {
-          const on = channels.includes(p.id);
           return (
             <div key={p.id} className="rounded-[20px] bg-[var(--surface-2)] p-3.5">
               <div className="flex items-center gap-2.5">
@@ -12047,14 +12145,8 @@ function SellCarSection() {
               <p className="mt-2 text-[13px] leading-relaxed text-[var(--dim)]">{t(p.bodyKey)}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <label className="flex min-h-9 items-center gap-2 text-sm font-medium text-[var(--text)]">
-                  <input
-                    type="checkbox"
-                    className="h-5 w-5 accent-[#7cb518]"
-                    checked={on}
-                    aria-label={p.name}
-                    onChange={() => setChannels((prev) => (on ? prev.filter((c) => c !== p.id) : [...prev, p.id]))}
-                  />
-                  {t("car.sell.listOn")}
+                  <input type="checkbox" className="h-5 w-5 accent-[#7cb518]" checked={false} disabled aria-label={`${p.name} — ${t("sell.comingSoon")}`} />
+                  {t("sell.comingSoon")}
                 </label>
                 <a href={p.home} target="_blank" rel="noreferrer" className="ms-auto inline-flex min-h-9 items-center gap-1 rounded-full bg-[var(--surface)] px-3 text-[13px] font-bold text-[var(--text)]">
                   {t("sell.openPlatform")} <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden />
@@ -12090,6 +12182,11 @@ function SellView({ go }: { go: (t: Tab) => void; ask: (text: string) => void })
   const [title, setTitle] = useState("");
   const [price, setPrice] = useState("");
   const [platforms, setPlatforms] = useState<SellPlatformId[]>(["ebay"]);
+  const [description, setDescription] = useState("");
+  const [condition, setCondition] = useState("");
+  const [shipping, setShipping] = useState("");
+  const [photo, setPhoto] = useState<{ dataBase64: string; mimeType: string } | null>(null);
+  const [photoName, setPhotoName] = useState("");
   const [formErr, setFormErr] = useState<string | null>(null);
   const create = useMutation({
     mutationFn: async () => {
@@ -12099,9 +12196,13 @@ function SellView({ go }: { go: (t: Tab) => void; ask: (text: string) => void })
         askingPriceCents: parseEurToCents(price) ?? 0,
         ...(ownedId != null && Number.isFinite(ownedId) ? { ownedItemId: ownedId } : {}),
         platforms,
+        ...(description.trim() ? { description: description.trim() } : {}),
+        ...(condition ? { condition } : {}),
+        ...(shipping.trim() ? { shipping: shipping.trim() } : {}),
+        ...(photo ? { photo } : {}),
       });
     },
-    onSuccess: () => { setTitle(""); setPrice(""); setOwnedPick(""); queryClient.invalidateQueries({ queryKey: ["listings"] }); },
+    onSuccess: () => { setTitle(""); setPrice(""); setOwnedPick(""); setDescription(""); setCondition(""); setShipping(""); setPhoto(null); setPhotoName(""); queryClient.invalidateQueries({ queryKey: ["listings"] }); },
     onError: (e) => setFormErr(e instanceof Error ? e.message : t("common.error")),
   });
   const openInbox = useMutation({
@@ -12198,6 +12299,31 @@ function SellView({ go }: { go: (t: Tab) => void; ask: (text: string) => void })
             <Field label={t("sell.askingPrice")}>
               <input aria-label={t("sell.askingPrice")} inputMode="decimal" className={inputCls} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" />
             </Field>
+            <Field label={t("sell.condition")}>
+              <select aria-label={t("sell.condition")} className={inputCls} value={condition} onChange={(e) => setCondition(e.target.value)}>
+                <option value="">{t("sell.conditionPick")}</option>
+                <option value="new">{t("sell.cond.new")}</option>
+                <option value="like_new">{t("sell.cond.like_new")}</option>
+                <option value="good">{t("sell.cond.good")}</option>
+                <option value="fair">{t("sell.cond.fair")}</option>
+                <option value="for_parts">{t("sell.cond.for_parts")}</option>
+              </select>
+            </Field>
+            <Field label={t("sell.shipping")}>
+              <input aria-label={t("sell.shipping")} className={inputCls} value={shipping} onChange={(e) => setShipping(e.target.value)} placeholder={t("sell.shippingPh")} />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label={t("sell.description")}>
+                <textarea aria-label={t("sell.description")} className={inputCls} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("sell.descriptionPh")} />
+              </Field>
+            </div>
+            <div className="sm:col-span-2">
+              <span className={labelCls}>{t("sell.photo")}</span>
+              <label className="mt-1 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)]">
+                <Camera className="h-4 w-4" aria-hidden /> {photoName || t("sell.photoPick")}
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label={t("sell.photo")} onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const r = await fileToBase64(f); setPhoto({ dataBase64: r.dataBase64, mimeType: r.mimeType }); setPhotoName(f.name); }} />
+              </label>
+            </div>
             <div className="sm:col-span-2">
               <span className={labelCls}>{t("sell.platforms")}</span>
               <div className="mt-1 grid grid-cols-2 gap-1.5 lg:grid-cols-4">
@@ -12205,11 +12331,11 @@ function SellView({ go }: { go: (t: Tab) => void; ask: (text: string) => void })
                   const on = platforms.includes(p.id);
                   const kindLabel = p.id === "ebay" ? ebayKindLabel(ebayConnected) : t(channelKindKey(p.kind));
                   return (
-                    <button key={p.id} type="button" aria-pressed={on} aria-label={`${p.name} — ${kindLabel}`} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`flex min-h-12 items-center gap-2 rounded-2xl px-2.5 py-1.5 text-left ring-2 transition-transform active:scale-95 ${on ? "bg-[var(--surface-2)] ring-[var(--lime)]" : "bg-[var(--surface-2)] ring-transparent opacity-75"}`}>
+                    <button key={p.id} type="button" aria-pressed={on} disabled={p.kind !== "live"} aria-label={`${p.name} — ${p.kind !== "live" ? t("sell.comingSoon") : kindLabel}`} onClick={() => setPlatforms(on ? platforms.filter((x) => x !== p.id) : [...platforms, p.id])} className={`flex min-h-12 items-center gap-2 rounded-2xl px-2.5 py-1.5 text-left ring-2 transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-55 ${on ? "bg-[var(--surface-2)] ring-[var(--lime)]" : "bg-[var(--surface-2)] ring-transparent opacity-75"}`}>
                       <ChannelLogo name={p.name} tile="h-7 w-10" />
                       <span className="min-w-0">
                         <span className="block text-[12px] font-bold leading-tight text-[var(--text)] [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">{p.name}</span>
-                        <span className="block text-[11px] font-bold leading-tight text-[var(--dim)]">{kindLabel}</span>
+                        <span className="block text-[11px] font-bold leading-tight text-[var(--dim)]">{p.kind !== "live" ? t("sell.comingSoon") : kindLabel}</span>
                       </span>
                       {on && <Check className="ms-auto h-4 w-4 shrink-0 text-[var(--text)]" aria-hidden />}
                     </button>
@@ -12279,6 +12405,16 @@ function ListingCard({ listing, onOpenInbox }: { listing: Listing; onOpenInbox: 
         <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${statusChip}`}>{t(`sell.status.${listing.status}`)}</span>
       </div>
 
+      {(listing.photoUrl || listing.description || listing.condition || listing.shipping) && (
+        <div className="mt-3 flex gap-3">
+          {listing.photoUrl && <img src={listing.photoUrl} alt={listing.title} className="h-20 w-20 shrink-0 rounded-2xl object-cover" loading="lazy" />}
+          <div className="min-w-0 text-sm leading-relaxed text-[var(--dim)]">
+            {listing.condition && <p><span className="font-bold text-[var(--text)]">{t("sell.condition")}:</span> {t(`sell.cond.${listing.condition}`)}</p>}
+            {listing.shipping && <p><span className="font-bold text-[var(--text)]">{t("sell.shipping")}:</span> {listing.shipping}</p>}
+            {listing.description && <p className="whitespace-pre-wrap">{listing.description}</p>}
+          </div>
+        </div>
+      )}
       <div className="mt-4 grid gap-2">
         {listing.channels.map((c) => <ChannelRow key={c.id} channel={c} />)}
       </div>
@@ -12576,7 +12712,7 @@ function GiftPlanner({ ask }: { ask: (text: string) => void }) {
   const [person, setPerson] = useState(""); const [occasion, setOccasion] = useState(""); const [date, setDate] = useState("");
   const [budget, setBudget] = useState(""); const [idea, setIdea] = useState("");
   const [pErr, setPErr] = useState<string | null>(null);
-  const save = useMutation({ mutationFn: async () => api.saveGiftPlan({ person: person.trim(), occasion: occasion.trim(), date, ...(budget.trim() && parseEurToCents(budget) != null ? { budgetCents: parseEurToCents(budget)! } : {}), ...(idea.trim() ? { idea: idea.trim() } : {}) }), onSuccess: () => { setPerson(""); setOccasion(""); queryClient.invalidateQueries({ queryKey: ["gift-plans"] }); } });
+  const save = useMutation({ mutationFn: async () => api.saveGiftPlan({ person: person.trim(), occasion: occasion.trim(), date, ...(budget.trim() ? { budgetCents: parseEurToCents(budget)! } : {}), ...(idea.trim() ? { idea: idea.trim() } : {}) }), onSuccess: () => { setPerson(""); setOccasion(""); setDate(""); setBudget(""); setIdea(""); setPErr(null); queryClient.invalidateQueries({ queryKey: ["gift-plans"] }); }, onError: (e) => setPErr(e instanceof Error ? e.message : t("common.error")) });
   const del = useMutation({ mutationFn: async (id: number) => api.deleteGiftPlan({ id }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["gift-plans"] }) });
   return (
     <section className="rounded-[22px] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]">
@@ -12588,13 +12724,13 @@ function GiftPlanner({ ask }: { ask: (text: string) => void }) {
               <span className="block truncate text-sm font-bold text-[var(--text)]">{g.person} · {g.occasion} · {fmtDate(g.date)}</span>
               <span className="block text-xs text-[var(--dim)]">{g.budgetCents != null ? fmt(g.budgetCents) : ""}{g.idea ? ` · ${g.idea}` : ""}</span>
             </span>
-            <button type="button" className={btnGhost} onClick={() => ask(`${g.idea || g.occasion} gift for ${g.person}${g.budgetCents != null ? ` under ${Math.round(g.budgetCents / 100)}` : ""}`)}><Search className="h-4 w-4" aria-hidden /> {t("gifts.find")}</button>
+            <button type="button" className={btnGhost} onClick={() => ask(t("gifts.askPrompt", { idea: g.idea || g.occasion, person: g.person, occasion: g.occasion }) + (g.budgetCents != null ? ` ${t("gifts.askBudget", { amount: fmt(g.budgetCents) })}` : ""))}><Search className="h-4 w-4" aria-hidden /> {t("gifts.find")}</button>
             <button type="button" className="inline-flex min-h-9 items-center text-xs font-bold text-[var(--danger)]" onClick={() => del.mutate(g.id)} aria-label={`${t("gifts.delete")}: ${g.person}`}>{t("gifts.delete")}</button>
           </div>
         ))}
         {(data.data?.plans ?? []).length === 0 && !data.isPending && <p className="text-sm text-[var(--dim)]">{t("gifts.empty")}</p>}
       </div>
-      <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!person.trim() || !occasion.trim() || !date) { setPErr(t("gifts.empty")); return; } setPErr(null); save.mutate(); }}>
+      <form className="mt-3 grid gap-2 rounded-[20px] bg-[var(--surface-2)] p-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!person.trim() || !occasion.trim() || !date) { setPErr(t("gifts.errRequired")); return; } if (date < todayStr()) { setPErr(t("gifts.errPast")); return; } if (budget.trim() && (parseEurToCents(budget) == null || parseEurToCents(budget)! <= 0)) { setPErr(t("gifts.errBudget")); return; } setPErr(null); save.mutate(); }}>
         <Field label={t("gifts.person")}><input aria-label={t("gifts.person")} {...FIELDS.saveGiftPlan.person} className={inputCls} value={person} onChange={(e) => setPerson(e.target.value)} /></Field>
         <Field label={t("gifts.occasion")}><input aria-label={t("gifts.occasion")} {...FIELDS.saveGiftPlan.occasion} className={inputCls} value={occasion} onChange={(e) => setOccasion(e.target.value)} /></Field>
         <Field label={t("gifts.date")}><input aria-label={t("gifts.date")} type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -13134,7 +13270,7 @@ export function App() {
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-6xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:px-8 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
-          {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
+          {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} openRetailer={(name) => { openDeals({ id: 0, query: name, inputUrl: null, budgetCents: null, status: "report", offers: [], verdict: "", negotiationDraft: null, bestPriceCents: null, createdAt: new Date().toISOString(), lastCheckedAt: null } as Deal); }} />}
           {tab === "deals" && <ShopView go={go} seed={dealsSeed} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
           {tab === "messages" && <MessagesView go={go} />}
@@ -13221,7 +13357,7 @@ export function App() {
                 {b.id === "chat"
                   ? <span className={`flex h-8 w-11 items-center justify-center rounded-full ring-1 ${(tab as Tab) === b.id ? "bg-[var(--sec-chat)] text-[var(--on-sec)] ring-black/20" : "bg-[var(--surface-2)] text-[var(--dim)] ring-[var(--border)]"}`}><MessageCircle className="h-5 w-5" aria-hidden /></span>
                   : <span className={tab === b.id ? "rounded-full ring-2 ring-[var(--text)]/25" : "opacity-55"}><SectionDisc tab={b.id} sizeCls="h-8 w-8" iconCls="h-[18px] w-[18px]" /></span>}
-                <span className="max-w-full truncate px-0.5">{b.label}</span>
+                <span className="max-w-full px-0.5 text-center leading-[1.1] [overflow-wrap:anywhere]">{b.label}</span>
               </button>
             ))}
           </div>
