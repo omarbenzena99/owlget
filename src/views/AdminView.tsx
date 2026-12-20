@@ -131,6 +131,14 @@ function OAuthSetupSection() {
     },
     onError: () => setCfgMsg(t("auth.errGeneric")),
   });
+  const saveFbApproved = useMutation({
+    mutationFn: async (approved: boolean) => await api.saveOAuthConfig({ provider: "facebook", clientId: "", facebookApproved: approved }),
+    onSuccess: () => {
+      setCfgMsg(t("auth.savedCfg"));
+      queryClient.invalidateQueries({ queryKey: ["oauth-config"] });
+    },
+    onError: () => setCfgMsg(t("auth.errGeneric")),
+  });
   const providers: { id: OAuthProvider; label: string; steps: string; idLabel: string; saved: string | null | undefined }[] = [
     { id: "google", label: "Google", steps: t("auth.googleSteps"), idLabel: t("auth.googleId"), saved: oauthCfg.data?.googleClientId },
     { id: "facebook", label: "Facebook", steps: t("auth.facebookSteps"), idLabel: t("auth.facebookId"), saved: oauthCfg.data?.facebookAppId },
@@ -162,6 +170,19 @@ function OAuthSetupSection() {
                 {t("common.save")}
               </button>
             </div>
+            {p.id === "facebook" && (
+              <label className="mt-3 flex min-h-11 items-start gap-2.5 text-sm font-medium text-[var(--text)]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-[#7cb518]"
+                  checked={oauthCfg.data?.facebookLoginApproved === true}
+                  disabled={saveFbApproved.isPending || oauthCfg.isPending}
+                  onChange={(e) => saveFbApproved.mutate(e.target.checked)}
+                  aria-label={t("admin.fbApproved")}
+                />
+                <span>{t("admin.fbApproved")}<span className="block text-xs font-normal leading-relaxed text-[var(--dim)]">{t("admin.fbApprovedHint")}</span></span>
+              </label>
+            )}
           </div>
         ))}
       </div>
