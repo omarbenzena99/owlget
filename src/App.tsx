@@ -41,9 +41,7 @@ PiggyBank,
 Play,
 Plus,
 RefreshCw,
-RotateCcw,
-ClipboardCheck,
-Search,
+RotateCcw, Search,
 Send,
 Settings,
 ShieldCheck,
@@ -199,6 +197,10 @@ const AdminView = lazy(() => import("./views/AdminView"));
 
 
 type Deal = ApiResponse<typeof api, "listDealRequests">["deals"][number];
+// Chat → Find deals carry-over: the exact report the chat just ran,
+// so "Open in Find deals" lands on that report with the form filled
+// (query + budget), never a blank form (live retest 2026-12-18).
+export type DealsSeed = { deal: Deal; nonce: number };
 type WishItem = ApiResponse<typeof api, "listWishlist">["items"][number];
 type OwnedItem = ApiResponse<typeof api, "listOwned">["items"][number];
 type SharedLists = ApiResponse<typeof api, "listSharedLists">["lists"];
@@ -330,6 +332,29 @@ export function chatDisplayOffers(deal: Deal): { offers: ClientOffer[]; overBudg
     return { offers: eligible.slice(0, 1), overBudget: eligible.length > 0 };
   }
   return { offers: eligible.slice(0, 4), overBudget: false };
+}
+// One over-budget rule for every offer surface (Find-deals table,
+// risky list, car cards, chat): an offer whose true total beats the
+// stated budget is labelled, never silently mixed in with the
+// within-budget rows (live retest 2026-12-18: €253.95/€420 cards
+// over a €250 budget carried no label in Find deals).
+export function offerOverBudget(deal: Deal, o: ClientOffer): boolean {
+  return deal.budgetCents != null && (o.totalCents || o.priceCents) > deal.budgetCents;
+}
+export function OverBudgetChip() {
+  useLang();
+  return <span className="inline-block shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 align-middle text-[11px] font-bold text-black">{t("chat.overBudget")}</span>;
+}
+// Chat searches get a hard client deadline: a slow pipeline must
+// never leave "Searching…" spinning forever (live retest 2026-12-18,
+// hero car chip stuck 60s+). On timeout the chat says so plainly and
+// frees the composer; the server may still finish and save the
+// report, so a retry is instant from its cache.
+export function withClientDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_resolve, reject) => window.setTimeout(() => reject(new Error("owlget-timeout")), ms)),
+  ]);
 }
 function chatDealSummary(deal: Deal): string {
   const { offers, overBudget } = chatDisplayOffers(deal);
@@ -517,7 +542,7 @@ function CategorySelect({
 }
 
 // ---------------------------------------------------------------- Deal Agent
-function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal: Deal) => void; category?: string | null; onClearCategory?: () => void }) {
+function AskOwlget({ onDone, category = null, onClearCategory, seed }: { onDone: (deal: Deal) => void; category?: string | null; onClearCategory?: () => void; seed?: DealsSeed | null }) {
   useLang();
   const queryClient = useQueryClient();
   const [lastDeal, setLastDeal] = useState<Deal | null>(null);
@@ -531,6 +556,17 @@ function AskOwlget({ onDone, category = null, onClearCategory }: { onDone: (deal
   const [payMode, setPayMode] = useState<"cash" | "installments">("cash");
   const [payTerm, setPayTerm] = useState<number | null>(12);
   useEffect(() => { const pr = profQ.data?.profile; if (pr) { setPayMode(pr.payMode); setPayTerm(pr.payTermMonths ?? 12); } }, [profQ.data]);
+  // Chat carry-over: fill query + budget from the chat report so the
+  // user sees (and can tweak/re-run) exactly what chat searched.
+  const seedNonce = seed?.nonce ?? 0;
+  useEffect(() => {
+    if (!seed || seedNonce === 0) return;
+    setQuery(seed.deal.query);
+    setUrl(seed.deal.inputUrl ?? "");
+    setBudget(seed.deal.budgetCents != null ? String(seed.deal.budgetCents / 100) : "");
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedNonce]);
 
   const run = useMutation({
     mutationFn: async (vars: { q?: string; link?: string; budgetCents?: number | null; forceFresh?: boolean }) => {
@@ -1204,6 +1240,7 @@ function DealCard({ deal }: { deal: Deal }) {
                         {t("deal.cheapest")}
                       </span>
                     )}
+                    {offerOverBudget(deal, o) && <span className="ml-1.5"><OverBudgetChip /></span>}
                     {/* The offer's EXACT product title, visible in the
                         row itself — the retailer's own name for the
                         product, not just the shop's name. */}
@@ -1337,6 +1374,7 @@ function DealCard({ deal }: { deal: Deal }) {
                     {t("deal.cheapest")}
                   </span>
                 )}
+                {offerOverBudget(deal, o) && <span className="ml-1.5"><OverBudgetChip /></span>}
                 {o.title && o.title.trim() && o.title.trim() !== o.retailer && (
                   <span className="block text-xs font-semibold leading-snug">{o.title}</span>
                 )}
@@ -1639,7 +1677,7 @@ function isCarDeal(deal: Deal): boolean {
 const CAR_MAKES = ["Volkswagen", "BMW", "Mercedes-Benz", "Audi", "Opel", "Ford", "Toyota", "Honda", "Nissan", "Renault", "Peugeot", "Citroën", "Fiat", "Skoda", "Seat", "Cupra", "Hyundai", "Kia", "Mazda", "Volvo", "Tesla", "Porsche", "Ferrari", "Lamborghini", "Land Rover", "Jaguar", "Mini", "Smart", "Dacia", "Suzuki", "Mitsubishi", "Subaru", "Lexus", "Alfa Romeo", "Jeep", "Chevrolet", "Dodge", "Cadillac", "Polestar", "MG", "BYD"];
 const CAR_MARKET_CODES = ["DE", "AT", "CH", "GB", "US", "FR", "IT", "ES", "NL", "PL", "AE", "IN", "AU"];
 
-function CarSearchForm({ onResult }: { onResult: (deal: Deal) => void }) {
+function CarSearchForm({ onResult, seed }: { onResult: (deal: Deal) => void; seed?: DealsSeed | null }) {
   useLang();
   const queryClient = useQueryClient();
   const profQ = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
@@ -1660,6 +1698,24 @@ function CarSearchForm({ onResult }: { onResult: (deal: Deal) => void }) {
     const c = profQ.data?.profile?.country;
     if (c && !market && CAR_MARKET_CODES.includes(c.toUpperCase())) setMarket(c.toUpperCase());
   }, [profQ.data, market]);
+  // Chat carry-over for cars: make/model/budget from the chat report
+  // query ("Make Model", two-word makes stay together).
+  const carSeedNonce = seed?.nonce ?? 0;
+  useEffect(() => {
+    if (!seed || carSeedNonce === 0) return;
+    const words = seed.deal.query.replace(/\s*·\s*auctions\s*$/i, "").trim().split(/\s+/).filter(Boolean);
+    const twoWordMakes = ["land rover", "mercedes benz", "mercedes-benz", "alfa romeo"];
+    if (words.length > 2 && twoWordMakes.includes(words.slice(0, 2).join(" ").toLowerCase())) {
+      setMake(words.slice(0, 2).join(" "));
+      setModel(words.slice(2).join(" "));
+    } else {
+      setMake(words[0] ?? "");
+      setModel(words.slice(1).join(" "));
+    }
+    setBudget(seed.deal.budgetCents != null ? String(seed.deal.budgetCents / 100) : "");
+    setErr(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carSeedNonce]);
   const search = useMutation({
     mutationFn: () =>
       api.runCarSearch({
@@ -1944,6 +2000,7 @@ function CarOfferCard({ offer, deal }: { offer: ClientOffer; deal: Deal }) {
           {offer.isBestPrice && (
             <span className="rounded-full bg-[var(--lime)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-lime)]">{t("deal.cheapest")}</span>
           )}
+          {offerOverBudget(deal, offer) && <OverBudgetChip />}
           {offer.carAuction && (
             <span className="rounded-full bg-[#fde68a] px-2 py-0.5 text-[11px] font-bold text-black">{t("car.auction")}</span>
           )}
@@ -2398,7 +2455,7 @@ function OnePromptAgent() {
   );
 }
 
-function DealsView() {
+function DealsView({ seed }: { seed?: DealsSeed | null }) {
   useLang();
   const queryClient = useQueryClient();
   const deals = useQuery({
@@ -2434,6 +2491,18 @@ function DealsView() {
     setConfirmClear(false);
     try { window.localStorage.removeItem("owlget-deals-mode"); } catch { /* private mode */ }
   };
+  // Chat carry-over lands here: show that exact report as Latest and
+  // open the matching form (Motors for a car report, product hunt
+  // otherwise) with query/budget filled by the form's own seed effect.
+  const dealsSeedNonce = seed?.nonce ?? 0;
+  useEffect(() => {
+    if (!seed || dealsSeedNonce === 0) return;
+    setCategory(isCarDeal(seed.deal) ? "Motors" : null);
+    setFreshDeal(seed.deal.id > 0 ? seed.deal : null);
+    setShowHistory(false);
+    setConfirmClear(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dealsSeedNonce]);
   const onFresh = (d: Deal) => {
     // Render the response itself instantly — waiting for the deals
     // list refetch to find it by id added a round trip (and showed
@@ -2489,7 +2558,7 @@ function DealsView() {
           );
         })}
       </div>
-      {isMotors ? <CarSearchForm onResult={onFresh} /> : <><AskOwlget onDone={onFresh} category={category} onClearCategory={() => pickCategory(null)} />
+      {isMotors ? <CarSearchForm onResult={onFresh} seed={seed} /> : <><AskOwlget onDone={onFresh} category={category} onClearCategory={() => pickCategory(null)} seed={seed} />
       <details className="owl-disclosure owl-card overflow-hidden">
         <summary className="flex min-h-[52px] items-center gap-2.5 px-4 font-display text-[15px] font-extrabold text-[var(--text)]">
           <span aria-hidden className="icon-disc h-8 w-8 bg-[var(--sec-deals)] text-[var(--on-sec)] ring-1 ring-black/10"><Bot className="h-4 w-4" /></span>
@@ -5286,7 +5355,7 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
 
 // ---------------------------------------------------------------------- Home
 export type Tab = "home" | "chat" | "deals" | "wishlist" | "messages" | "library" | "sell" | "lists" | "profile" | "admin" | "premium" | "info";
-type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint" | "deploy" | "status";
+type InfoPage = "features" | "about" | "careers" | "contact" | "help" | "trust" | "privacy" | "terms" | "app" | "affiliate" | "imprint";
 
 const SAVINGS = [
   { nameKey: "prod.espresso", discount: "-18%", promptKey: "save.promptEspresso" },
@@ -7815,7 +7884,7 @@ function LiveVoiceOrb({ onClose, onUtterance, speaking, busy, latestReply, onInt
 
 let chatMemory: ChatMsg[] | null = null;
 let chatSeedHandledNonce = 0;
-function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, customUrl }: { seed: { text: string; nonce: number }; go: (t: Tab) => void; prefs: VoicePrefs; onPrefs: (p: VoicePrefs) => void; displayName: string; avatar: string; avatarColor: string; customUrl: string | null }) {
+function ChatView({ seed, go, openDeals, prefs, onPrefs, displayName, avatar, avatarColor, customUrl }: { seed: { text: string; nonce: number }; go: (t: Tab) => void; openDeals: (deal: Deal) => void; prefs: VoicePrefs; onPrefs: (p: VoicePrefs) => void; displayName: string; avatar: string; avatarColor: string; customUrl: string | null }) {
   const queryClient = useQueryClient();
   useLang();
   const greeting = t("chat.greeting", { name: displayName });
@@ -8151,7 +8220,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
     setBusy(true);
     try {
       const history = messages.slice(-8).map((m) => ({ role: m.role, content: m.text }));
-      const plan = await api.modoChat({ message: text, history, language: localeOf(getLang()) });
+      const plan = await withClientDeadline(api.modoChat({ message: text, history, language: localeOf(getLang()) }), 30_000);
       if (plan.intent === "car_search" && plan.product) {
         push("assistant", plan.reply || t("car.chat.searching", { product: plan.product }));
         // "Make Model" → the car search's structured fields. Two-word
@@ -8164,22 +8233,22 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
           make = words.slice(0, 2).join(" ");
           model = words.slice(2).join(" ");
         }
-        const { deal } = await api.runCarSearch({
+        const { deal } = await withClientDeadline(api.runCarSearch({
           make,
           model,
           language: localeOf(getLang()),
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
-        });
+        }), 45_000);
         queryClient.invalidateQueries();
         push("assistant", chatDealSummary(deal), { deal });
       } else if (plan.intent === "deal_search" && plan.product) {
         push("assistant", plan.reply || t("chat.ans.searching", { product: plan.product }));
-        const { deal } = await api.runDealSearch({
+        const { deal } = await withClientDeadline(api.runDealSearch({
           query: plan.product,
           language: localeOf(getLang()),
           ...(plan.paymentMode ? { paymentMode: plan.paymentMode } : {}),
           ...(plan.budgetCents != null ? { budgetCents: plan.budgetCents } : {}),
-        });
+        }), 45_000);
         queryClient.invalidateQueries();
         push("assistant", chatDealSummary(deal), { deal });
       } else if (plan.intent === "wishlist_add" && plan.product) {
@@ -8313,8 +8382,8 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
       } else {
         push("assistant", plan.reply || t("chat.ans.fallback"));
       }
-    } catch {
-      push("assistant", t("chat.error"));
+    } catch (e) {
+      push("assistant", e instanceof Error && e.message === "owlget-timeout" ? t("chat.timeout") : t("chat.error"));
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -8430,7 +8499,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
                           <span className="min-w-0 truncate font-bold"><RetailerLogo name={o.retailer} />{o.retailer}</span>
                         )}
                         {i === 0 && <span className="shrink-0 rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.cheapest")}</span>}
-                        {m.deal?.budgetCents != null && (o.totalCents || o.priceCents) > m.deal.budgetCents && <span className="shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("chat.overBudget")}</span>}
+                        {m.deal && offerOverBudget(m.deal, o) && <OverBudgetChip />}
                         {o.stock === "out" && <span className="shrink-0 rounded-full bg-[#fecaca] px-2 py-0.5 text-[11px] font-bold text-black">{t("offer.outStock")}</span>}
                         {(!o.stock || o.stock === "unknown") && <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dim)]">{t("offer.stockUnknown")}</span>}
                         </span>
@@ -8458,7 +8527,7 @@ function ChatView({ seed, go, prefs, onPrefs, displayName, avatar, avatarColor, 
               )}
               {m.deal && m.deal.id > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-deals)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => go("deals")}><BadgePercent className="h-4 w-4" aria-hidden /> {t("chat.openDeals")}</button>
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-deals)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => openDeals(m.deal!)}><BadgePercent className="h-4 w-4" aria-hidden /> {t("chat.openDeals")}</button>
                   <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-negotiate)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => void send(t("chat.chip4"))}><Handshake className="h-4 w-4" aria-hidden /> {t("chat.negotiate")}</button>
                   <ChatDealActions deal={m.deal} />
                   <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-chat)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98]" onClick={() => {
@@ -9691,9 +9760,10 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
     const cfg = oauthCfg.data;
     const clientId = provider === "google" ? cfg?.googleClientId : provider === "facebook" ? cfg?.facebookAppId : cfg?.appleClientId;
     const label = provider === "google" ? "Google" : provider === "facebook" ? "Facebook" : "Apple";
-    if (!clientId) {
+    if (!clientId || (provider === "facebook" && !cfg?.facebookLoginApproved)) {
       // Honest state: social sign-in activates only once the owner adds
-      // their own developer app ID below. Nothing is faked.
+      // their own developer app ID below (and, for Facebook, Meta
+      // Login Review approves). Nothing is faked, no dialog opens.
       setSetupMsg(t("auth.setupNeeded", { provider: label }));
       return;
     }
@@ -9752,11 +9822,19 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
                   <GoogleIcon className="h-5 w-5" /> {t("auth.google")}
                 </button>
                 )}
-                {oauthCfg.data?.facebookAppId && (
+                {oauthCfg.data?.facebookAppId && (oauthCfg.data.facebookLoginApproved ? (
                 <button type="button" className={socialBtn} onClick={() => startOAuth("facebook")}>
                   <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebook")}
                 </button>
-                )}
+                ) : (
+                // Meta Login Review not approved yet: the live dialog
+                // warns visitors permissions are unapproved, so the
+                // button stays honestly disabled — no broken dialog.
+                // Owner flips it on in Admin once Meta approves.
+                <button type="button" className={socialBtn} disabled aria-disabled="true">
+                  <span className="text-[#1877F2]"><FacebookIcon className="h-5 w-5" /></span> {t("auth.facebookSoon")}
+                </button>
+                ))}
                 {oauthCfg.data?.appleClientId && (
                   <button type="button" className={socialBtn} onClick={() => startOAuth("apple")}>
                     <AppleIcon className="h-5 w-5" /> {t("auth.apple")}
@@ -9776,7 +9854,11 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
           {(mode === "forgot" || mode === "reset") && (
             <div className="mt-3">
               <p className="font-display text-base font-extrabold text-[var(--text)]">{mode === "forgot" ? t("auth.resetTitle") : t("auth.resetNew")}</p>
-              {mode === "forgot" && <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("auth.resetBody")}</p>}
+              {mode === "forgot" && (oauthCfg.data && !oauthCfg.data.passwordResetEmailConfigured ? (
+                <p role="status" className="mt-2 rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{t("auth.resetNotConfigured")}</p>
+              ) : (
+                <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">{t("auth.resetBody")}</p>
+              ))}
             </div>
           )}
           <form className="mt-3 grid gap-3" onSubmit={submitEmail}>
@@ -9798,7 +9880,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
             {(mode === "signup" || mode === "reset") && <p className="-mt-1 text-xs text-[var(--dim)]">{t("auth.passwordHint")}</p>}
             {err && <p role="alert" className="text-sm font-semibold text-[var(--danger)]">{err}</p>}
             {resetMsg && <p role="status" className="rounded-2xl bg-[var(--surface-2)] px-4 py-3 text-sm leading-relaxed text-[var(--text)]">{resetMsg}</p>}
-            <button type="submit" className={btnPrimary} disabled={emailAuth.isPending || forgotMut.isPending || resetMut.isPending}>
+            <button type="submit" className={btnPrimary} disabled={emailAuth.isPending || forgotMut.isPending || resetMut.isPending || (mode === "forgot" && !!oauthCfg.data && !oauthCfg.data.passwordResetEmailConfigured)}>
               {(emailAuth.isPending || forgotMut.isPending || resetMut.isPending) ? t("auth.working") : mode === "signup" ? t("auth.signUp") : mode === "forgot" ? t("auth.resetSend") : mode === "reset" ? t("auth.resetSave") : t("auth.signIn")}
             </button>
           </form>
@@ -10438,72 +10520,39 @@ const INFO_ART: Record<InfoPage, { accent: string; icon: ReactNode }> = {
   app: { accent: "#cdf463", icon: <Download className="h-5 w-5" aria-hidden /> },
   affiliate: { accent: "#f5b04c", icon: <HandCoins className="h-5 w-5" aria-hidden /> },
   imprint: { accent: "#e3d7ff", icon: <Mail className="h-5 w-5" aria-hidden /> },
-  deploy: { accent: "#cdf463", icon: <Sparkles className="h-5 w-5" aria-hidden /> },
-  status: { accent: "#cdf463", icon: <ClipboardCheck className="h-5 w-5" aria-hidden /> },
 };
-
-// Public launch status (items 26–31): what is live today, what is
-// waiting on owner setup, and the exact step that unblocks each one.
-// Badges are honest by construction: "Live now" only where the feature
-// genuinely works for every visitor today (email accounts, in-app
-// alerts are described inside their rows); payments, push/email
-// delivery, retailer-API pricing, trademark filing, the native app
-// and tester invites are "Setup needed" until they truly ship.
-function StatusRows() {
-  useLang();
-  const rows: { title: string; body: string; live: boolean }[] = [
-    { title: t("status.accounts"), body: t("status.accountsBody"), live: true },
-    { title: t("status.payments"), body: t("status.paymentsBody"), live: false },
-    { title: t("status.alerts"), body: t("status.alertsBody"), live: false },
-    { title: t("status.apis"), body: t("status.apisBody"), live: false },
-    { title: t("status.legal"), body: t("status.legalBody"), live: false },
-    { title: t("status.app"), body: t("status.appBody"), live: false },
-    { title: t("status.testers"), body: t("status.testersBody"), live: false },
-  ];
-  return (
-    <div className="grid gap-3">
-      <p className="text-[15px] leading-relaxed text-[var(--text)]">{t("status.intro")}</p>
-      {rows.map((r) => (
-        <section key={r.title} className="rounded-2xl bg-[var(--surface-2)] px-4 py-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-display min-w-0 flex-1 text-base font-extrabold tracking-tight text-[var(--text)]">{r.title}</h3>
-            {r.live ? (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#cdf463] px-2.5 py-1 text-xs font-extrabold text-black"><Check className="h-3.5 w-3.5" aria-hidden /> {t("status.live")}</span>
-            ) : (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-extrabold text-[var(--dim)] ring-1 ring-[var(--border)]"><CircleAlert className="h-3.5 w-3.5" aria-hidden /> {t("status.setup")}</span>
-            )}
-          </div>
-          <p className="mt-1.5 text-sm leading-relaxed text-[var(--dim)]">{r.body}</p>
-        </section>
-      ))}
-    </div>
-  );
-}
 
 function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask: (text: string) => void }) {
   useLang();
   const title = t(`info.${page}.title`);
   // Imprint: when the owner has saved real legal details (Admin →
-  // Legal details), render those; every field still empty keeps the
-  // honest placeholder body from the dictionary — never invented.
+  // Legal details), render those; until then the dictionary body is
+  // the honest minimal page — never invented details.
   const legalQ = useQuery({ queryKey: ["legal-details"], queryFn: () => api.getLegalDetails({}), enabled: page === "imprint" });
   const legal = page === "imprint" ? legalQ.data : undefined;
   const legalFilled = legal && (legal.operatorName || legal.street || legal.cityLine || legal.country || legal.email || legal.phone || legal.responsible || legal.vatId || legal.disputeNote);
+  // Only details the owner actually saved render — a missing field
+  // is omitted, never shown as a bracket/placeholder line. With
+  // nothing saved yet, the dictionary body is the honest minimal
+  // page (what Owlget is + how to reach it); completing the legal
+  // details is owner-only, flagged in Admin → Legal details.
   const legalBody: string[] | null = legal && legalFilled
     ? [
-        `## ${t("imp.operator")}`,
-        legal.operatorName || "[—]",
-        ...(legal.street ? [legal.street] : []),
-        ...(legal.cityLine ? [legal.cityLine] : []),
-        ...(legal.country ? [legal.country] : []),
-        `## ${t("imp.contact")}`,
-        ...(legal.email ? [`${t("imp.email")}: ${legal.email}`] : []),
-        ...(legal.phone ? [`${t("imp.phone")}: ${legal.phone}`] : []),
-        `## ${t("imp.responsible")}`,
-        legal.responsible || "[—]",
+        ...(legal.operatorName || legal.street || legal.cityLine || legal.country
+          ? [`## ${t("imp.operator")}`,
+             ...(legal.operatorName ? [legal.operatorName] : []),
+             ...(legal.street ? [legal.street] : []),
+             ...(legal.cityLine ? [legal.cityLine] : []),
+             ...(legal.country ? [legal.country] : [])]
+          : []),
+        ...(legal.email || legal.phone
+          ? [`## ${t("imp.contact")}`,
+             ...(legal.email ? [`${t("imp.email")}: ${legal.email}`] : []),
+             ...(legal.phone ? [`${t("imp.phone")}: ${legal.phone}`] : [])]
+          : []),
+        ...(legal.responsible ? [`## ${t("imp.responsible")}`, legal.responsible] : []),
         ...(legal.vatId ? [`## ${t("imp.vat")}`, `VAT ID: ${legal.vatId}`] : []),
-        `## ${t("imp.disputes")}`,
-        legal.disputeNote || t("legal.disputePh"),
+        ...(legal.disputeNote ? [`## ${t("imp.disputes")}`, legal.disputeNote] : []),
       ]
     : null;
   const body = legalBody ?? t(`info.${page}.body`).split("\n");
@@ -10520,15 +10569,11 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
         </div>
       </div>
       <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
-        {page === "status" ? (
-          <div className="mt-1"><StatusRows /></div>
-        ) : (
         <div className="mt-4 grid gap-3">
           {body.map((p, i) => p.startsWith("## ")
             ? (<h3 key={`${i}-${p.slice(3, 24)}`} className="font-display mt-2 text-lg font-extrabold tracking-tight text-[var(--text)]">{p.slice(3)}</h3>)
             : (<p key={`${i}-${p.slice(0, 32)}`} className="text-[15px] leading-relaxed text-[var(--text)]">{p}</p>))}
         </div>
-        )}
         {page === "features" && (
           <div className="mt-5 flex flex-wrap gap-2">
             <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-[var(--sec-deals)] px-4 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10" onClick={() => go("deals")}><BadgePercent className="h-4 w-4" aria-hidden /> {t("sec.shop")}</button>
@@ -11715,9 +11760,11 @@ function HubRoom({ threadId, onBack }: { threadId: number; onBack: () => void })
   );
 }
 
-function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: string }) {
+function ShopView({ go, start = "deals", seed }: { go: (t: Tab) => void; start?: string; seed?: DealsSeed | null }) {
   useLang();
   const [sub, setSub] = useState(start);
+  const shopSeedNonce = seed?.nonce ?? 0;
+  useEffect(() => { if (shopSeedNonce > 0) setSub("deals"); }, [shopSeedNonce]);
   const shopTabs = [
     { id: "deals", label: t("shop.tab.deals"), icon: <BadgePercent className="h-4 w-4" aria-hidden />, color: "var(--sec-deals)" },
     { id: "wishlist", label: t("shop.tab.wishlist"), icon: <Heart className="h-4 w-4" aria-hidden />, color: "var(--sec-wishlist)" },
@@ -11729,7 +11776,7 @@ function ShopView({ go, start = "deals" }: { go: (t: Tab) => void; start?: strin
           search) is the section top — a second banner above it was
           the duplicate header pushing real content below the fold. */}
       <SubTabs value={sub} onChange={setSub} activeCls="bg-[var(--sec-deals)] text-[var(--on-sec)]" tabs={shopTabs} />
-      {sub === "deals" && <DealsView />}
+      {sub === "deals" && <DealsView seed={seed} />}
       {sub === "wishlist" && <WishlistView />}
       {sub === "scan" && <ScanPanel go={go} />}
     </div>
@@ -12636,7 +12683,11 @@ function NotificationsBell({ go }: { go: (t: Tab) => void }) {
 // ---------------------------------------------------------- Roadmap (private, owner only)
 
 const ROUTE_TABS = ["home", "chat", "deals", "wishlist", "messages", "library", "sell", "lists", "profile", "admin", "premium", "info"] as const;
-const ROUTE_INFO = ["features", "about", "careers", "contact", "help", "trust", "privacy", "terms", "app", "affiliate", "imprint", "deploy", "status"] as const;
+// "status" (internal launch checklist) and "deploy" (internal
+// packaging notes) are deliberately NOT public routes: deep links to
+// them fall through to home instead of rendering internal setup text
+// (live retest 2026-12-18). The owner reads launch state in Admin.
+const ROUTE_INFO = ["features", "about", "careers", "contact", "help", "trust", "privacy", "terms", "app", "affiliate", "imprint"] as const;
 function parseRoute(): { tab: Tab; infoPage: InfoPage } | null {
   try {
     const h = window.location.hash;
@@ -12657,6 +12708,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoPage, setInfoPage] = useState<InfoPage>(() => parseRoute()?.infoPage ?? "about");
   const [seed, setSeed] = useState<{ text: string; nonce: number }>({ text: "", nonce: 0 });
+  const [dealsSeed, setDealsSeed] = useState<DealsSeed | null>(null);
   // Consent & storage choice: shown on first visit, reopenable any
   // time from the footer's "Privacy choices" link. `consentHidden`
   // only covers the detour to read the Privacy policy first.
@@ -12883,6 +12935,12 @@ export function App() {
     if (text.trim()) setSeed((s) => ({ text, nonce: s.nonce + 1 }));
     go("chat");
   }
+  // Chat "Open in Find deals": carry the exact report (query, budget,
+  // offers) into Find deals instead of landing on a blank form.
+  function openDeals(deal: Deal) {
+    setDealsSeed((s) => ({ deal, nonce: (s?.nonce ?? 0) + 1 }));
+    go("deals");
+  }
 
   const footerCols: { title: string; links: { label: string; action: () => void; tab?: Tab }[] }[] = [
     {
@@ -12921,7 +12979,6 @@ export function App() {
         { label: t("footer.terms"), action: () => goInfo("terms") },
         { label: t("footer.affiliate"), action: () => goInfo("affiliate") },
         { label: t("footer.imprint"), action: () => goInfo("imprint") },
-        { label: t("footer.status"), action: () => goInfo("status") },
       ],
     },
   ];
@@ -13071,14 +13128,14 @@ export function App() {
 
       {tab === "chat" ? (
         <main ref={mainRef} className="h-[calc(100dvh-68px)] scroll-mt-[76px] lg:h-[calc(100dvh-121px)] lg:scroll-mt-[129px]">
-          <ChatBoundary><ChatView seed={seed} go={(t) => (t === "admin" ? openApi() : go(t))} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
+          <ChatBoundary><ChatView seed={seed} go={(t) => (t === "admin" ? openApi() : go(t))} openDeals={openDeals} prefs={voicePrefs} onPrefs={(p) => persistProfile({ ...profile, voiceOn: p.voiceOn, voiceRate: p.voiceRate })} displayName={profile.name.trim() || "there"} avatar={profile.avatar} avatarColor={profile.avatarColor} customUrl={null} /></ChatBoundary>
         </main>
       ) : (
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-6xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:px-8 lg:scroll-mt-[129px]"}>
         <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} />}
-          {tab === "deals" && <ShopView go={go} />}
+          {tab === "deals" && <ShopView go={go} seed={dealsSeed} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
           {tab === "messages" && <MessagesView go={go} />}
           {tab === "library" && <LibraryView ask={ask} />}
