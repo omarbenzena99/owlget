@@ -130,12 +130,11 @@ describe("per-user isolation", () => {
     const res = await call("resetAllData", { sessionToken: tokenB, confirm: true });
     expect(res.ok).toBe(true);
     // B's account is deleted by the reset, so B's stale token now
-    // resolves to the anonymous owner scope (the Muse app's documented
-    // model): it must see A's item and NEVER B's deleted item.
+    // resolves to the signed-out empty scope (2026-12-20 fix: anonymous
+    // is never the owner): it must see NOTHING — not A's item, not B's.
     const bAfter = await call("listWishlist", { sessionToken: tokenB });
     const names = (bAfter.items as { name: string }[]).map((i) => i.name);
-    expect(names).toContain("Sony WH-1000XM5");
-    expect(names).not.toContain("B's item");
+    expect(names).toEqual([]);
     const aAfter = await call("listWishlist", { sessionToken: tokenA });
     expect((aAfter.items as unknown[]).length).toBe(1);
   });
@@ -237,7 +236,7 @@ describe("HTTP dispatcher (api/actions.ts)", () => {
     expect(res.code).toBe(200);
     const body = res.body as { ok: boolean; actions: number; database: boolean };
     expect(body.ok).toBe(true);
-    expect(body.actions).toBe(151);
+    expect(body.actions).toBe(152);
     expect(body.database).toBe(false);
   });
 
