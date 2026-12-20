@@ -207,6 +207,15 @@ export const sharedLists = pgTable("shared_lists", {
   id: serial("id").primaryKey(),
   userId: integer("user_id").notNull().default(0),
   name: text("name").notNull(),
+  shareCode: text("share_code"),
+  createdAt: createdAt(),
+});
+
+export const sharedListMembers = pgTable("shared_list_members", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().default(0),
+  listId: integer("list_id").notNull(),
+  name: text("name").notNull().default(""),
   createdAt: createdAt(),
 });
 
@@ -384,6 +393,10 @@ export const listings = pgTable("listings", {
   status: text("status").notNull().default("draft"),
   soldPriceCents: integer("sold_price_cents"),
   soldPlatform: text("sold_platform"),
+  description: text("description"),
+  condition: text("condition"),
+  shipping: text("shipping"),
+  photoBlobKey: text("photo_blob_key"),
   createdAt: createdAt(),
 });
 

@@ -72,5 +72,13 @@ export const DDL_STATEMENTS: string[] = [
   "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS search_cache_key text;",
   "ALTER TABLE deal_requests ADD COLUMN IF NOT EXISTS last_checked_at text;",
   "CREATE TABLE IF NOT EXISTS password_reset_tokens ( id serial PRIMARY KEY, user_id integer NOT NULL, token_hash text NOT NULL, expires_at bigint NOT NULL, used_at bigint, created_at timestamptz NOT NULL DEFAULT now() );",
-  "CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_hash ON password_reset_tokens (token_hash);"
+  "CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_hash ON password_reset_tokens (token_hash);",
+  "ALTER TABLE shared_lists ADD COLUMN IF NOT EXISTS share_code text;",
+  "CREATE TABLE IF NOT EXISTS shared_list_members ( id serial PRIMARY KEY, user_id integer NOT NULL DEFAULT 0, list_id integer NOT NULL, name text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now() );",
+  "CREATE INDEX IF NOT EXISTS idx_shared_list_members_list ON shared_list_members (list_id);",
+  "CREATE INDEX IF NOT EXISTS idx_shared_list_members_user ON shared_list_members (user_id);",
+  "ALTER TABLE listings ADD COLUMN IF NOT EXISTS description text;",
+  "ALTER TABLE listings ADD COLUMN IF NOT EXISTS condition text;",
+  "ALTER TABLE listings ADD COLUMN IF NOT EXISTS shipping text;",
+  "ALTER TABLE listings ADD COLUMN IF NOT EXISTS photo_blob_key text;"
 ];

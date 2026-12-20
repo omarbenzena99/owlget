@@ -45,6 +45,12 @@ export interface Ctx {
    *  Vercel the client refetches after its own mutations, so this is a
    *  deliberate no-op kept for source parity. */
   invalidateQueries(..._keys: unknown[]): void;
+  /** Listing photos: stored as data URLs in the settings table on
+   *  Vercel (no blob store configured); getUrl returns the data URL. */
+  blobs: {
+    put(key: string, bytes: Uint8Array, opts?: { contentType?: string }): Promise<void>;
+    getUrl(key: string): Promise<string | null>;
+  };
   inference: {
     complete<T>(prompt: string, options: InferenceOptions<T>): Promise<T>;
   };

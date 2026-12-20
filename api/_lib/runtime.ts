@@ -22,6 +22,8 @@
 
 import { z } from "zod";
 import { getDb } from "./db.js";
+import * as schema from "./schema.js";
+import { eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Ctx, InferenceOptions } from "./sdk.js";
 
@@ -197,6 +199,16 @@ export function createCtx(): Ctx {
   return {
     db: <TSchema extends Record<string, unknown>>() => getDb() as unknown as NodePgDatabase<TSchema>,
     invalidateQueries: () => { /* client refetches after its own mutations */ },
+    blobs: {
+      put: async (key, bytes, opts) => {
+        const value = `data:${opts?.contentType ?? "application/octet-stream"};base64,${Buffer.from(bytes).toString("base64")}`;
+        await getDb().insert(schema.settings).values({ key: `blob:${key}`, value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+      },
+      getUrl: async (key) => {
+        const rows = await getDb().select().from(schema.settings).where(eq(schema.settings.key, `blob:${key}`));
+        return rows[0]?.value ?? null;
+      },
+    },
     inference: { complete: inferenceComplete },
     tool: { web_search: webSearch },
     executePrivileged: async (_contract, args) => {
