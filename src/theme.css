@@ -29,11 +29,31 @@
   --text-5xl: 48px;
   --text-5xl--line-height: 52px;
   --font-display: "Outfit", "Sora", system-ui, sans-serif;
+  --color-brand-plum: #24102e;
+  --color-brand-coral: #ff7a59;
+  --color-brand-lime: #cdf463;
+  --radius-control: 14px;
+  --radius-card: 22px;
+  --radius-feature: 28px;
+  --radius-pill: 9999px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 40px;
+  --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-fast: 160ms;
+  --motion-normal: 240ms;
+  --shadow-raised: 0 8px 24px rgba(0,0,0,0.12);
+  --shadow-float: 0 18px 48px rgba(0,0,0,0.22);
 }
 
 /* ---------- DARK (default) ---------- */
 :root, [data-theme="dark"] {
   color-scheme: dark;
+  --brand-plum: #24102e;
+  --brand-coral: #ff7a59;
+  --brand-lime: #cdf463;
   --bg: #150e18;
   --surface: #251a2d;
   --surface-2: #32233d;
@@ -47,7 +67,7 @@
   --on-lime: #171321;
   --amber: #f5b04c;
   --danger: #ff8a9a;
-  --radius: 28px;
+  --radius: var(--radius-feature);
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface-2);
   --space-muted: var(--dim);
@@ -160,8 +180,16 @@
   table { border-collapse: separate; border-spacing: 0 8px; }
   thead { display: none; }
   :focus-visible {
-    outline: 3px solid #7cb518;
-    outline-offset: 2px;
+    outline: 3px solid #a9d943;
+    outline-offset: 3px;
+  }
+  /* Route changes move keyboard focus to the new view heading. Keep
+     that focus visible without boxing in the full width of a hero title. */
+  main > .animate-page h1:focus-visible,
+  main > .animate-page h2:focus-visible {
+    outline: none;
+    box-shadow: inset 3px 0 #a9d943;
+    padding-inline-start: 0.22em;
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -196,7 +224,8 @@
   animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {
-  .marquee-track { animation: none; flex-wrap: wrap; width: auto; }
+  .marquee-track { animation: none; width: 100%; }
+  .marquee-track > :last-child { display: none; }
 }
 
 /* ---------- Motion: ONE system everywhere ----------
@@ -786,9 +815,9 @@ input, textarea { caret-color: #ff7a59; }
    grouped list cards, secondary forms behind disclosure, less copy.
    Homepage hero/bottom untouched. */
 .owl-card {
-  border-radius: 24px;
+  border-radius: var(--radius-card);
   background: var(--surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-raised);
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }

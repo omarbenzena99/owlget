@@ -48,6 +48,7 @@ ShieldCheck,
 Smile,
 Sparkles,
 Square,
+Smartphone,
 Sun,
 Tag,
 Trash2,
@@ -87,17 +88,17 @@ BellRing
 // controlling the app page wherever Owlget is deployed.
 import * as pushWorkerAsset from "./assets/owlget-sw.worker.cjs" with { type: "file" };
 const pushWorkerUrl = pushWorkerAsset as unknown as string;
-// Section graphics depict each section's title; the hero floats
-// real product cut-outs around the phone and the Cars band shows a
-// real car — all re-cut clean (no white fringe, no baked shadow).
-import { SectionGraphic, type SectionGraphicKind } from "./SectionGraphic";
+// Section graphics are custom product-flow SVGs. Product cut-outs and
+// verified retailer marks use local assets; no sample prices or metrics
+// are rendered in the homepage hero.
+import { SectionGlyph, SectionGraphic, type SectionGraphicKind } from "./SectionGraphic";
+import heroCar from "./assets/car-cut-clean.webp";
 import heroHeadphones from "./assets/headphones-cut-clean.webp";
+import heroWatch from "./assets/watch-cut-clean.webp";
 import heroController from "./assets/controller-cut-clean.webp";
 import heroSneakers from "./assets/sneakers-cut-clean.webp";
-import heroWatch from "./assets/watch-cut-clean.webp";
-import heroEarbuds from "./assets/airpods-cut-clean.webp";
 import heroEspresso from "./assets/espresso-cut-clean.webp";
-import heroCar from "./assets/car-cut-clean.webp";
+import heroEarbuds from "./assets/airpods-cut-clean.webp";
 import amazonLogo from "./assets/logos/amazon.svg";
 import mediamarktLogo from "./assets/logos/mediamarkt.svg";
 import saturnLogo from "./assets/logos/saturn.svg";
@@ -179,8 +180,6 @@ import jumiaLogo from "./assets/logos/jumia.png";
 import shpockLogo from "./assets/logos/shpock.svg";
 import backmarketLogo from "./assets/logos/backmarket.png";
 import refurbedLogo from "./assets/logos/refurbed.png";
-import appStoreBadge from "./assets/app-store-badge.svg";
-import googlePlayBadge from "./assets/google-play-badge.png";
 import { SafeAreaTopScrim, fileToBase64 } from "./lib/compat";
 import { api, type ApiResponse } from "./api";
 import { LANGS, displayMajorToEurCents, eurCentsToDisplayMajor, fmtDateLoc, fmtEurOriginal, getCurrency, getLang, initLang, isRtl, langFromLocale, localeOf, setCurrency, setFxRates, setLang, t, useLang, type Lang } from "./i18n";
@@ -5442,9 +5441,11 @@ function RetailerMarquee({ onRetailer }: { onRetailer?: (name: string) => void }
       dir="ltr"
       aria-label={t("retailers.aria")}
     >
-      <div className="marquee-track">
-        {row(true)}
-        {row(false)}
+      <div className="mx-auto w-full max-w-7xl overflow-hidden px-4 sm:px-6 lg:px-10">
+        <div className="marquee-track">
+          {row(true)}
+          {row(false)}
+        </div>
       </div>
     </div>
   );
@@ -5535,10 +5536,7 @@ function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; 
 
 // Animated money counter: counts up when it scrolls into view.
 function CountUpMoney({ cents }: { cents: number | null }) {
-  // No example fallback (Phase 2 trust fix): a missing/zero total
-  // counts to a real 0.00, never to a dressed-up example figure.
-  // The homepage phone artwork passes its example amount explicitly
-  // (EXAMPLE_SAVED_CENTS) with the EXAMPLE tag inside the same card.
+  // A missing account total counts from zero, never from sample data.
   const target = cents != null && cents > 0 ? cents : 0;
   const ref = useRef<HTMLSpanElement>(null);
   const started = useRef(false);
@@ -5632,17 +5630,14 @@ const SOCIALS: { name: string; site: string; href: string; Icon: ComponentType<{
 // (sourced from their official badge services; see DATA-PLAN.md), shown at
 // one consistent height. Clicking explains honestly that the apps are
 // coming soon.
-function StoreBadges({ onClick, heightCls }: { onClick: () => void; heightCls: string }) {
+function AppComingSoon({ onClick }: { onClick: () => void }) {
   useLang();
   return (
-    <>
-      <button type="button" onClick={onClick} aria-label={t("store.appStore")} className="transition-transform active:scale-[0.98]">
-        <img src={appStoreBadge} alt="" width={120} height={40} className={`${heightCls} w-auto`} loading="lazy" />
-      </button>
-      <button type="button" onClick={onClick} aria-label={t("store.googlePlay")} className="transition-transform active:scale-[0.98]">
-        <img src={googlePlayBadge} alt="" width={564} height={168} className={`${heightCls} w-auto`} loading="lazy" />
-      </button>
-    </>
+    <button type="button" onClick={onClick} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[var(--surface-2)] px-4 text-sm font-bold text-[var(--text)] ring-1 ring-[var(--border)] transition-colors hover:bg-[var(--surface)]">
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sec-premium)] text-[var(--on-sec)]"><Smartphone className="h-4 w-4" aria-hidden /></span>
+      {t("app.status")}
+      <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
+    </button>
   );
 }
 
@@ -5705,134 +5700,6 @@ function IPhoneFrame({ children }: { children: ReactNode }) {
   );
 }
 
-// The hero phone: a true iPhone Pro Max silhouette, standing fully
-// upright inside its lime panel — no tilt, no crop. The panel is a
-// padded box that completely contains the handset (frame, side
-// buttons and shadow included), the screen carries the real
-// 1320×2868 Pro Max aspect ratio, and every element of the screen
-// UI is sized in cqw (percent of the phone's own width), so the
-// whole device scales like one rigid object at any size instead of
-// a squat box of fixed-pixel content.
-// The hero phone is illustrative artwork, so its savings figure is
-// a fixed EXAMPLE amount — never the visitor's real total (which
-// lives in Profile/Header and reads a real 0 until Owlget actually
-// saves them money). The EXAMPLE tag sits inside the lime card,
-// directly beside the amount, so the two can never be read apart.
-const EXAMPLE_SAVED_CENTS = 28640;
-function PhoneMockup() {
-  return (
-    <figure className="relative mx-auto w-[232px] max-w-[72vw] shrink-0 sm:w-[268px] lg:w-[288px]">
-        <IPhoneFrame>
-          {/* Complete app screenshot: header, greeting, ask bar, saved
-              card, price drop, tracked items, negotiation, alerts and
-              the full bottom tab bar with labels + home indicator —
-              nothing cropped, nothing covered by the floating items. */}
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-[5.5cqw] pb-[3cqw] pt-[2.5cqw]">
-            <div className="flex items-center justify-between">
-              <p className="owlget-logo font-display flex items-center gap-[1.8cqw] text-[6.2cqw] tracking-tight">
-                <span className="block h-[7cqw] w-[7cqw] shrink-0 [&>svg]:h-full [&>svg]:w-full"><OwlMark size={24} beak="#b8e62e" /></span>
-                <span>OWLGET<span className="text-[#ff7a59]">.</span></span>
-              </p>
-              <span className="flex items-center gap-[2.4cqw]">
-                <span aria-hidden className="relative flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--text)]">
-                  <BellRing className="h-[4.6cqw] w-[4.6cqw]" />
-                  <span className="absolute right-[1.2cqw] top-[1.2cqw] h-[2cqw] w-[2cqw] rounded-full bg-[#ff7a59]" />
-                </span>
-                <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] items-center justify-center rounded-full bg-[#ff9d87] font-display text-[4.2cqw] font-black text-black">O</span>
-              </span>
-            </div>
-            <p className="font-display mt-[3cqw] text-[5.8cqw] font-extrabold leading-[1.12]">{t("home.greeting")}</p>
-            <div aria-hidden className="mt-[2.6cqw] flex items-center gap-[2.4cqw] rounded-full bg-[var(--surface-2)] px-[3.8cqw] py-[2.2cqw] text-[var(--dim)] ring-1 ring-[var(--border)]">
-              <Search className="h-[4.4cqw] w-[4.4cqw] shrink-0" />
-              <span className="min-w-0 flex-1 truncate text-[3.6cqw] font-medium">{t("hero.ask")}</span>
-              <span className="flex h-[7cqw] w-[7cqw] shrink-0 items-center justify-center rounded-full bg-[var(--sec-chat)] text-[#171321]"><MessageCircle className="h-[4cqw] w-[4cqw]" /></span>
-            </div>
-            <div className="mt-[3cqw] rounded-[5.5cqw] bg-[#cdf463] p-[3.6cqw] text-[#171321]">
-              <p className="flex items-center justify-between gap-[2cqw]">
-                <span className="text-[3.9cqw] font-semibold">{t("hero.youSaved")}</span>
-                <span className="shrink-0 rounded-full bg-[#171321] px-[2.4cqw] py-[0.9cqw] text-[3cqw] font-black uppercase tracking-[0.14em] text-[#cdf463]">{t("show.example")}</span>
-              </p>
-              <p className="font-display mt-[1cqw] text-[8.8cqw] font-black leading-none">
-                <CountUpMoney cents={EXAMPLE_SAVED_CENTS} />
-              </p>
-              <p className="mt-[1.2cqw] text-[3.9cqw]">{t("hero.savedMonth")}</p>
-            </div>
-            <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw]">
-              <span aria-hidden className="flex h-[10cqw] w-[10cqw] shrink-0 items-center justify-center rounded-[3.2cqw] bg-[var(--sec-negotiate)] text-[#171321]"><TrendingDown className="h-[5.5cqw] w-[5.5cqw]" /></span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[4.1cqw] font-bold leading-tight">{t("hero.priceDrop")}</p>
-                <p className="truncate text-[3.5cqw] text-[var(--dim)]">{t("home.coffee")} · {fmt(44900)}</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-[var(--surface-2)] px-[2cqw] py-[0.8cqw] text-[3.8cqw] font-bold text-[var(--danger)]">-18%</span>
-              <ChevronRight className="h-[4.5cqw] w-[4.5cqw] shrink-0 text-[var(--dim)]" aria-hidden />
-            </div>
-            <div className="mt-[3.2cqw] border-t border-[var(--border)] pt-[2.8cqw]">
-              <p className="text-[3.2cqw] font-bold uppercase tracking-[0.12em] text-[var(--dim)]">{t("hero.trackedForYou")}</p>
-              <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
-                <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] shrink-0 items-center justify-center rounded-[3cqw] bg-[var(--sec-deals)] text-[#171321]"><BadgePercent className="h-[4.8cqw] w-[4.8cqw]" /></span>
-                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Sony WH-1000XM5</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(21200)} <span className="text-[var(--danger)]">−15%</span></span>
-              </div>
-              <div className="mt-[2.2cqw] flex items-center gap-[2.2cqw]">
-                <span aria-hidden className="flex h-[8.5cqw] w-[8.5cqw] shrink-0 items-center justify-center rounded-[3cqw] bg-[var(--sec-sell)] text-[#171321]"><Tag className="h-[4.8cqw] w-[4.8cqw]" /></span>
-                <span className="min-w-0 flex-1 truncate text-[3.7cqw] font-semibold">Nike Dunk</span>
-                <span className="shrink-0 text-[3.7cqw] font-bold">{fmt(8999)} <span className="text-[var(--danger)]">−20%</span></span>
-              </div>
-            </div>
-            <div className="mt-[3.2cqw] flex items-center gap-[2.8cqw] rounded-[5cqw] bg-[var(--surface-2)] p-[3.2cqw]">
-              <span className="flex h-[9cqw] w-[9cqw] shrink-0 items-center justify-center rounded-full bg-[var(--sec-negotiate)] text-black" aria-hidden><Handshake className="h-[4.8cqw] w-[4.8cqw]" /></span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[4.1cqw] font-bold leading-tight">{t("pillar.negotiate")}</p>
-                <p className="truncate text-[3.5cqw] leading-snug text-[var(--dim)]">Sony WH-1000XM5</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-black px-[2.6cqw] py-[1.2cqw] text-[3.6cqw] font-bold text-white">{t("chat.approve")}</span>
-            </div>
-            <div className="mt-[3cqw] grid grid-cols-2 gap-[2.6cqw]">
-              {[
-                { icon: <Truck className="h-[4.4cqw] w-[4.4cqw]" aria-hidden />, bg: "bg-[var(--sec-deals)]", text: t("home.notifDelivery") },
-                { icon: <ShieldCheck className="h-[4.4cqw] w-[4.4cqw]" aria-hidden />, bg: "bg-[var(--sec-library)]", text: t("home.notifWarranty") },
-              ].map((n) => (
-                <div key={n.text} className="rounded-[4.5cqw] bg-[var(--surface-2)] p-[2.8cqw]">
-                  <span className={`flex h-[7cqw] w-[7cqw] items-center justify-center rounded-full text-[#171321] ${n.bg}`}>{n.icon}</span>
-                  <span className="mt-[1.6cqw] block text-[3.5cqw] font-bold leading-snug">{n.text}</span>
-                </div>
-              ))}
-            </div>
-            <div className="flex-1" />
-            <div aria-hidden className="mt-[2.6cqw] border-t border-[var(--border)] pt-[2.6cqw]">
-              <div className="flex items-start justify-around text-[var(--dim)]">
-                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw] text-[var(--text)]">
-                  <Home className="h-[5.8cqw] w-[5.8cqw]" />
-                  <span className="whitespace-nowrap text-[2.7cqw] font-bold leading-none">{t("nav.home")}</span>
-                </span>
-                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
-                  <Tag className="h-[5.8cqw] w-[5.8cqw]" />
-                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("sec.shop")}</span>
-                </span>
-                <span className="flex h-[11.5cqw] w-[11.5cqw] shrink-0 -translate-y-[1.4cqw] items-center justify-center rounded-full bg-[#ff7a59] text-white shadow-md">
-                  <Plus className="h-[6cqw] w-[6cqw]" />
-                </span>
-                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
-                  <Wallet className="h-[5.8cqw] w-[5.8cqw]" />
-                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("shop.tab.hub")}</span>
-                </span>
-                <span className="flex w-[16cqw] flex-col items-center gap-[1cqw]">
-                  <Package className="h-[5.8cqw] w-[5.8cqw]" />
-                  <span className="whitespace-nowrap text-[2.7cqw] font-semibold leading-none">{t("sec.own")}</span>
-                </span>
-              </div>
-              <span className="mx-auto mt-[2.4cqw] block h-[1.3cqw] w-[36cqw] rounded-full bg-[var(--text)]" />
-            </div>
-          </div>
-        </IPhoneFrame>
-    </figure>
-  );
-}
-
-// Getting-started checklist: five real first steps, each ticked off
-// from the user's actual data (dashboard counts, connected keys,
-// saved country). Dismissal is remembered on this device; the card
-// also disappears on its own once every step is done.
 function OnboardingChecklist({ go, ask, profile, onApi }: { go: (t: Tab) => void; ask: (text: string) => void; profile: Profile; onApi?: () => void }) {
   useLang();
   const dash = useQuery({ queryKey: ["dashboard"], queryFn: () => api.getDashboard({}) });
@@ -6622,365 +6489,127 @@ function OwlgetEffect({ go }: { go: (t: Tab) => void }) {
 void SwipeDeck;
 void OwlgetEffect;
 
-function ReferenceHome({ go, ask, info, openRetailer }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void; openRetailer: (name: string) => void }) {
+function ReferenceHome({ go, ask, info, openRetailer, savedCents }: { go: (t: Tab) => void; ask: (text: string) => void; info: (p: InfoPage) => void; openRetailer: (name: string) => void; savedCents: number | null }) {
   useLang();
   const [tourOpen, setTourOpen] = useState(false);
+  const [query, setQuery] = useState("");
 
-  // "Everything for smarter shopping": exactly the reference's five
-  // compact pastel cards — compare, track, money, products, together.
-  // Each card leads with a self-designed graphic that depicts its
-  // title (SectionGraphic) — never a random item picture.
-  const features: { title: string; copy: string; color: string; icon: ReactNode; tab: Tab; graphic: SectionGraphicKind }[] = [
-    { title: t("sec.shop"), copy: t("feat.compare.c"), color: "var(--sec-deals)", icon: <BadgePercent className="h-5 w-5" aria-hidden />, tab: "deals", graphic: "deals" },
-    { title: t("shop.tab.hub"), copy: t("feat.negotiate.card"), color: "var(--sec-negotiate)", icon: <Handshake className="h-5 w-5" aria-hidden />, tab: "messages", graphic: "negotiate" },
-    { title: t("sec.own"), copy: t("feat.products.c"), color: "var(--sec-library)", icon: <PackageCheck className="h-5 w-5" aria-hidden />, tab: "library", graphic: "products" },
-    { title: t("sec.sell"), copy: t("feat.sell.c"), color: "var(--sec-sell)", icon: <Store className="h-5 w-5" aria-hidden />, tab: "sell", graphic: "sell" },
-    { title: t("sec.together"), copy: t("feat.together.c"), color: "var(--sec-together)", icon: <Users className="h-5 w-5" aria-hidden />, tab: "lists", graphic: "together" },
+  const features: { title: string; copy: string; tab: Tab; graphic: SectionGraphicKind; glyph: "deals" | "negotiate" | "products" | "sell" | "together"; color: string }[] = [
+    { title: t("sec.shop"), copy: t("feat.compare.c"), tab: "deals", graphic: "deals", glyph: "deals", color: "var(--sec-deals)" },
+    { title: t("shop.tab.hub"), copy: t("feat.negotiate.card"), tab: "messages", graphic: "negotiate", glyph: "negotiate", color: "var(--sec-negotiate)" },
+    { title: t("sec.own"), copy: t("feat.products.c"), tab: "library", graphic: "products", glyph: "products", color: "var(--sec-library)" },
+    { title: t("sec.sell"), copy: t("feat.sell.c"), tab: "sell", graphic: "sell", glyph: "sell", color: "var(--sec-sell)" },
+    { title: t("sec.together"), copy: t("feat.together.c"), tab: "lists", graphic: "together", glyph: "together", color: "var(--sec-together)" },
   ];
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    ask(query.trim());
+  }
 
   return (
     <div className="min-w-0 bg-[var(--bg)] text-[var(--text)]">
-      {/* ---------------------------------------------------------- Hero */}
-      {/* Omar's reference template layout, in Owlget's own colours:
-          a full-bleed band in the home section's cream, as a clean
-          gradient of that colour (.sec-top — cream in light mode,
-          deep warm brown-plum in dark mode, so the hero changes with
-          the theme), with a white pill badge,
-          the three-line headline, subcopy, black pill + outlined pill
-          buttons and three trust points on the left; on the right the
-          phone standing on a lime blob, with real product
-          cut-outs floating around it. */}
-      <section aria-label={t("home.heroAria")} className="hero-taste relative overflow-hidden">
-        <div className="mx-auto grid w-full max-w-7xl items-center gap-8 px-4 pb-12 pt-8 sm:px-6 sm:pt-12 lg:min-h-[calc(100svh-9rem)] lg:grid-cols-2 lg:gap-12 lg:px-10 lg:pb-16 lg:pt-14">
-          <div className="min-w-0">
-            <span className="hero-in inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[12px] font-bold text-[#171321] shadow ring-1 ring-black/5 sm:px-3.5 sm:py-1.5 sm:text-[13px]">
-              <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-[#ff7a59] ring-2 ring-[#cdf463]" />
-              {t("hero.badge")}
-            </span>
-            <h1 className="font-display mt-5 text-[42px] font-black leading-[0.98] tracking-[-0.035em] text-[var(--hero-text)] sm:text-[58px] lg:text-[68px]">
-              {t("hero.title").split("\n").map((line, i, lines) => (<span key={i} className={`hero-in block ${i === lines.length - 1 ? "hero-accent" : ""}`} style={{ "--hero-delay": `${60 + i * 60}ms` } as CSSProperties}>{line}</span>))}
-            </h1>
-            <p className="hero-in mt-5 max-w-md text-base font-medium leading-[1.6] text-[var(--hero-sub)] sm:text-[17px]" style={{ "--hero-delay": "260ms" } as CSSProperties}>
-              {t("hero.sub")}
+      <section aria-label={t("home.heroAria")} className="overflow-hidden bg-[#24102e] text-[#fff8f1]">
+        <div className="mx-auto grid w-full max-w-7xl items-center gap-5 px-5 pb-8 pt-10 sm:px-8 sm:pb-12 sm:pt-14 lg:min-h-[590px] lg:grid-cols-[0.95fr_1.05fr] lg:gap-4 lg:px-12 lg:py-12">
+          <div className="relative z-10 min-w-0">
+            <p className="inline-flex items-center gap-2 rounded-full bg-white/10 py-2 pe-4 ps-2 text-sm font-bold text-white/85 ring-1 ring-white/10">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#cdf463] text-[#24102e]"><OwlMark size={19} beak="#24102e" /></span>
+              <span>{t("hero.badge")}</span>
             </p>
-            <div className="hero-in mt-6 flex items-stretch gap-2.5 sm:mt-7 sm:flex-wrap sm:items-center sm:gap-3" style={{ "--hero-delay": "330ms" } as CSSProperties}>
-              <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#cdf463] px-3 text-[14px] font-extrabold text-[#171321] shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10 transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2 sm:px-7 sm:text-[15px]">
-                <MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> {t("hero.start")} <ArrowRight className="hidden h-5 w-5 rtl:rotate-180 sm:block" aria-hidden />
+            <h1 tabIndex={-1} className="font-display mt-6 max-w-[12ch] text-[48px] font-black leading-[0.98] tracking-[-0.055em] sm:text-[64px] lg:mt-8 lg:text-[78px]">
+              {t("brand.promise")}
+            </h1>
+            <p className="mt-5 max-w-md text-base leading-relaxed text-white/75 sm:text-lg">{t("hero.sub")}</p>
+            <form onSubmit={submitSearch} className="mt-7 flex min-h-14 max-w-[560px] items-center gap-2 rounded-[var(--radius-pill)] bg-[#fffaf4] p-1.5 ps-4 text-[#24102e] shadow-[var(--shadow-float)] ring-1 ring-white/20 sm:mt-8">
+              <Search className="h-5 w-5 shrink-0 text-[#5b4b60]" aria-hidden />
+              <label htmlFor="home-search" className="sr-only">{t("hero.ask")}</label>
+              <input id="home-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("hero.ask")} className="min-h-11 min-w-0 flex-1 border-0 bg-transparent text-base font-medium text-[#24102e] outline-none placeholder:text-[#65596a] focus-visible:ring-0" />
+              <button type="submit" aria-label={t("hero.start")} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#cdf463] text-[#24102e] transition-transform hover:scale-[1.03] active:scale-95">
+                <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
               </button>
-              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[14px] font-extrabold text-[var(--hero-text)] shadow-[inset_0_0_0_1.5px_currentColor] transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2.5 sm:px-6 sm:text-[15px]">
-                <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
-              </button>
-            </div>
-            <ul className="hero-in mt-6 grid grid-cols-3 items-start gap-2 text-[11.5px] font-bold leading-tight text-[var(--hero-sub)] sm:mt-7 sm:flex sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-2 sm:text-sm sm:leading-normal" style={{ "--hero-delay": "400ms" } as CSSProperties}>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-deals)] text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("hero.free")}</li>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-wishlist)] text-[var(--on-sec)] ring-1 ring-black/10"><BellRing className="h-4 w-4" /></span> {t("hero.noCard")}</li>
-              <li className="flex min-w-0 items-center gap-1.5 sm:inline-flex sm:gap-2 sm:whitespace-nowrap"><span aria-hidden className="icon-disc h-6 w-6 sm:h-7 sm:w-7 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("hero.approveNote")}</li>
-            </ul>
-          </div>
-
-          {/* Phone composition: lime blob, upright complete phone,
-              real product cut-outs around it. */}
-          {/* No hero-in on the phone composition: its 560ms delay +
-              fill-both held the whole phone at opacity 0, so on
-              mobile (and in screenshot retests) the hero phone
-              rendered blank. The phone is visible immediately;
-              the text column keeps the staggered entrance. */}
-          <div className="phone-settle relative mx-auto w-full max-w-[440px] px-6 pt-2 sm:max-w-[520px] sm:px-8 lg:max-w-[560px]">
-            <div aria-hidden className="pointer-events-none absolute left-[54%] top-1/2 z-0 h-[104%] w-[50%] -translate-x-1/2 -translate-y-1/2 rotate-[24deg] rounded-full bg-[#cdf463]" />
-            {/* Real items float around the phone — wireless
-                headphones, watch, controller, sneakers, espresso
-                machine, earbuds and (centred under the phone, in
-                its own wide sticker pill because a car is wide)
-                a real car, each re-cut clean (no white fringe, no
-                baked-in shadow). ONE orbit system (Omar,
-                2026-12-17 — the middle and last two rows used to
-                sit far apart): the six discs stay same-size, in
-                three rows whose centres are evenly spaced down
-                the phone (17% / 50% / 83%), left and right
-                aligned — that spacing does not change. Funky
-                (Omar, 2026-12-17) comes from the dressing, not
-                the layout: stronger product tilts, a dashed
-                sticker ring on every disc, a tilted colour-pop
-                sticker badge and confetti dots, and the car pill
-                balancing the six as the seventh item. Every item
-                is a real tap: Owlget hunts that product. */}
-            {([
-              { src: heroHeadphones, alt: t("prod.headphonesAlt"), prompt: t("save.promptHeadphones"), disc: "var(--sec-negotiate)", pos: "-left-2.5 top-[17%] sm:left-0", rot: "-rotate-[7deg]", pad: "p-[12%]", delay: "0s", pop: "#cdf463", sticker: <Sparkles className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-right-1 -top-1 rotate-12", dotPos: "bottom-[9%] left-[13%]" },
-              { src: heroWatch, alt: t("prod.watchAlt"), prompt: t("save.promptWatch"), disc: "var(--sec-library)", pos: "-right-2.5 top-[17%] sm:right-0", rot: "rotate-[7deg]", pad: "p-[13%]", delay: "0.7s", pop: "#ff7a59", sticker: <Flame className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-left-1 -top-1 -rotate-12", dotPos: "bottom-[9%] right-[13%]" },
-              { src: heroController, alt: t("prod.controller"), prompt: t("save.promptController"), disc: "var(--sec-sell)", pos: "-left-2.5 top-1/2 sm:left-0", rot: "-rotate-[6deg]", pad: "p-[6%]", delay: "1.3s", pop: "#8fd3ff", sticker: <Gamepad2 className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-right-1 -top-1 -rotate-6", dotPos: "bottom-[9%] left-[13%]" },
-              { src: heroSneakers, alt: t("prod.sneakersAlt"), prompt: t("save.promptSneakers"), disc: "var(--sec-together)", pos: "-right-2.5 top-1/2 sm:right-0", rot: "rotate-[6deg]", pad: "p-[4%]", delay: "0.4s", pop: "#cdf463", sticker: <Heart className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-left-1 -top-1 rotate-6", dotPos: "bottom-[9%] right-[13%]" },
-              { src: heroEspresso, alt: t("prod.espressoAlt"), prompt: t("save.promptEspresso"), disc: "var(--sec-chat)", pos: "-left-2.5 top-[83%] sm:left-0", rot: "rotate-[5deg]", pad: "p-[12%]", delay: "1s", pop: "#ffb3d1", sticker: <BadgePercent className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-right-1 -top-1 rotate-12", dotPos: "bottom-[9%] left-[13%]" },
-              { src: heroEarbuds, alt: t("prod.earbudsAlt"), prompt: t("save.promptEarbuds"), disc: "var(--sec-profile)", pos: "-right-2.5 top-[83%] sm:right-0", rot: "-rotate-[7deg]", pad: "p-[10%]", delay: "1.6s", pop: "#ff7a59", sticker: <Tag className="h-3.5 w-3.5" aria-hidden />, stickerPos: "-left-1 -top-1 -rotate-12", dotPos: "bottom-[9%] right-[13%]" },
-            ] as const).map((item) => (
-              <button
-                key={item.alt}
-                type="button"
-                onClick={() => ask(item.prompt)}
-                aria-label={item.prompt}
-                className={`absolute z-20 aspect-square w-[88px] -translate-y-1/2 transition-transform duration-150 active:scale-95 sm:w-[134px] lg:w-[150px] ${item.pos}`}
-              >
-                <span className="hero-item-float relative block h-full w-full" style={{ animationDelay: item.delay }}>
-                  <span aria-hidden className="absolute inset-0 rounded-full shadow-[0_18px_36px_rgba(23,19,33,0.18)] ring-1 ring-black/10" style={{ background: `linear-gradient(145deg, color-mix(in srgb, ${item.disc} 55%, #ffffff), ${item.disc} 72%)` }} />
-                  <span aria-hidden className="absolute inset-[6%] rounded-full border-2 border-dashed border-white/70" />
-                  <span aria-hidden className={`absolute h-2 w-2 rounded-full ring-1 ring-black/10 sm:h-2.5 sm:w-2.5 ${item.dotPos}`} style={{ backgroundColor: item.pop }} />
-                  <img src={item.src} alt="" width={720} height={720} loading="eager" decoding="async" className={`absolute inset-0 h-full w-full object-contain ${item.pad} ${item.rot}`} />
-                  <span aria-hidden className={`absolute z-10 flex h-7 w-7 items-center justify-center rounded-full text-[#171321] shadow-md ring-2 ring-white sm:h-8 sm:w-8 ${item.stickerPos}`} style={{ backgroundColor: item.pop }}>{item.sticker}</span>
-                </span>
-              </button>
-            ))}
-            <div className="relative z-10 pb-24 pt-3 sm:pb-28">
-              <PhoneMockup />
-            </div>
-            {/* The seventh hero item: the real car, centred under
-                the phone in a wide lime sticker pill (a car in a
-                round disc would shrink to nothing), tilted a
-                touch, dashed sticker ring and a black label
-                sticker like the discs' colour pops. Tap hunts a
-                car, same as every other hero item. */}
-            <button
-              type="button"
-              onClick={() => ask(t("car.home.find"))}
-              aria-label={t("car.home.find")}
-              className="absolute bottom-0 left-1/2 z-20 aspect-[2.7/1] w-[56%] max-w-[300px] -translate-x-1/2 transition-transform duration-150 active:scale-95"
-            >
-              <span className="hero-item-float relative block h-full w-full" style={{ animationDelay: "0.9s" }}>
-                <span aria-hidden className="absolute inset-0 -rotate-1 rounded-full bg-gradient-to-br from-[#e4ffa8] via-[#cdf463] to-[#a8dd3f] shadow-[0_18px_36px_rgba(23,19,33,0.20)] ring-1 ring-black/10" />
-                <span aria-hidden className="absolute inset-[7%] -rotate-1 rounded-full border-2 border-dashed border-white/70" />
-                <img src={heroCar} alt="" width={1100} height={349} loading="eager" decoding="async" className="absolute inset-0 h-full w-full -rotate-1 object-contain p-[4%]" />
-                <span aria-hidden className="absolute -top-2 left-4 z-10 -rotate-6 rounded-full bg-[#171321] px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-[#cdf463] shadow-md ring-2 ring-white">{t("car.home.find")}</span>
-                <span aria-hidden className="absolute -right-1 -top-1 z-10 flex h-7 w-7 rotate-12 items-center justify-center rounded-full bg-[#ff7a59] text-[#171321] shadow-md ring-2 ring-white sm:h-8 sm:w-8"><Sparkles className="h-3.5 w-3.5" aria-hidden /></span>
-              </span>
+            </form>
+            {savedCents != null && savedCents > 0 && (
+              <div className="mt-4 inline-flex items-center gap-3 rounded-[var(--radius-card)] bg-white/10 px-4 py-3 ring-1 ring-white/10" aria-label={`${t("prof.statSaved")}: ${fmt(savedCents)}`}>
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#cdf463] text-[#24102e]"><TrendingDown className="h-5 w-5" aria-hidden /></span>
+                <span className="text-sm font-bold text-white/80">{t("prof.statSaved")}</span>
+                <span className="font-display text-lg font-extrabold tabular-nums text-[#cdf463]"><CountUpMoney cents={savedCents} /></span>
+              </div>
+            )}
+            <button type="button" onClick={() => setTourOpen(true)} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-bold text-white/75 transition-colors hover:bg-white/10 hover:text-white">
+              <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
             </button>
+          </div>
+          <div className="relative mx-auto mt-1 h-[300px] w-full max-w-[530px] overflow-hidden sm:h-[390px] lg:mt-0 lg:h-[500px] lg:max-w-none" aria-hidden="true">
+            <div aria-hidden className="absolute left-[22%] top-[10%] h-[72%] w-[68%] rotate-[-10deg] rounded-[36%_64%_57%_43%] bg-[#cdf463]" />
+            <div aria-hidden className="absolute left-[8%] top-[35%] h-[35%] w-[34%] rounded-[48%_52%_62%_38%] bg-[#cdb4ff]" />
+            <div aria-hidden className="absolute bottom-[4%] right-[3%] h-[30%] w-[30%] rounded-[38%_62%_48%_52%] bg-[#ff7a59]" />
+            <img src={heroHeadphones} alt="" className="absolute left-[26%] top-[17%] z-10 w-[39%] rotate-[-11deg] object-contain" />
+            <img src={heroWatch} alt="" className="absolute right-[5%] top-[6%] z-20 w-[24%] rotate-[7deg] object-contain" />
+            <img src={heroController} alt="" className="absolute left-[1%] top-[39%] z-20 w-[33%] rotate-[9deg] object-contain" />
+            <img src={heroSneakers} alt="" className="absolute right-[3%] top-[39%] z-30 w-[42%] rotate-[-8deg] object-contain" />
+            <img src={heroEspresso} alt="" className="absolute bottom-[0%] left-[22%] z-30 w-[33%] rotate-[5deg] object-contain" />
+            <img src={heroEarbuds} alt="" className="absolute bottom-[7%] right-[4%] z-40 w-[23%] rotate-[-6deg] object-contain" />
           </div>
         </div>
       </section>
 
-      {/* Retailer strip: one themed band of monochrome brand logos,
-          scrolling right → left, directly under the hero. Each logo
-          tap searches THAT retailer only — the retailer-specific
-          "Compare prices at {name}" prompt for the tapped brand.
-          Never a default product: a previous version hardcoded the
-          wireless-headphones savings prompt for every brand, so any
-          logo tap auto-searched headphones. */}
       <RetailerMarquee onRetailer={openRetailer} />
-
       {tourOpen && <SiteTour onClose={() => setTourOpen(false)} />}
 
-      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
-        <div className="grid min-w-0 gap-12 py-12 sm:gap-16 sm:py-16 [&>*]:min-w-0">
-
-      {/* ------------------------------------------- Everything (5 cards) */}
-      <section id="features" aria-label={t("features.title")} className="scroll-mt-24 lg:scroll-mt-[136px]">
-        <Reveal>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <h2 className="font-display max-w-md text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[34px]">{t("features.title")}</h2>
-            <button type="button" onClick={() => info("features")} className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold text-[var(--text)] ring-2 ring-[var(--border)] transition-transform active:scale-[0.98]">
+      <div className="mx-auto grid w-full max-w-7xl gap-16 px-5 py-14 sm:px-8 sm:py-20 lg:gap-24 lg:px-12">
+        <section id="features" aria-label={t("features.title")} className="scroll-mt-24 lg:scroll-mt-[136px]">
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-4 sm:mb-10">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--dim)]">OWLGET</p>
+              <h2 className="font-display mt-2 max-w-2xl text-[30px] font-black leading-tight tracking-tight sm:text-[42px]">{t("features.title")}</h2>
+            </div>
+            <button type="button" onClick={() => info("features")} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] px-4 text-sm font-bold transition-colors hover:bg-[var(--surface)]">
               {t("features.explore")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
             </button>
           </div>
-        </Reveal>
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
-          {features.map((f, i) => (
-            <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className="lift group flex h-full min-h-[252px] w-full flex-col rounded-[20px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:min-h-[276px] sm:p-5" style={{ backgroundColor: f.color }}>
-                <span aria-hidden className="flex h-[104px] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-white/75 via-white/45 to-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-white/60 sm:h-[120px]">
-                  <SectionGraphic kind={f.graphic} className="h-full w-full" />
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
+            {features.map((feature, index) => (
+              <button key={feature.title} type="button" onClick={() => go(feature.tab)} className={`group flex min-h-[205px] flex-col overflow-hidden rounded-[var(--radius-card)] p-4 text-left text-[#24102e] transition-transform hover:-translate-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cdf463] sm:min-h-[230px] sm:p-5 ${index === 4 ? "col-span-2 xl:col-span-1" : ""}`} style={{ backgroundColor: feature.color }}>
+                <span className="flex items-start justify-between gap-2">
+                  <span className="font-display text-lg font-extrabold leading-tight sm:text-xl">{feature.title}</span>
+                  <SectionGlyph kind={feature.glyph} className="h-8 w-8 shrink-0" />
                 </span>
-                <span className="mt-4 flex items-center gap-2">
-                  <span className="icon-disc h-8 w-8 shrink-0 bg-white/75 text-[#171321] ring-1 ring-black/5 [&>svg]:h-4 [&>svg]:w-4">{f.icon}</span>
-                  <span className="font-display block text-[17px] font-extrabold leading-tight">{f.title}</span>
+                <span aria-hidden="true" className="mt-3 flex min-h-0 flex-1 items-center justify-center">
+                  <SectionGraphic kind={feature.graphic} className="h-auto max-h-[105px] w-full max-w-[250px]" />
                 </span>
-                <span className="mt-1.5 line-clamp-3 block text-[13px] font-medium leading-snug opacity-80">{f.copy}</span>
-                <span className="mt-auto flex pt-4">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white shadow ring-1 ring-black/5" aria-hidden>
-                    <ArrowRight className="h-4 w-4 rtl:rotate-180" />
-                  </span>
+                <span className="mt-3 flex items-end justify-between gap-2 text-sm font-semibold leading-snug">
+                  <span>{feature.copy}</span>
+                  <ArrowRight className="mb-0.5 h-4 w-4 shrink-0 transition-transform group-hover:translate-x-1 rtl:rotate-180" aria-hidden />
                 </span>
               </button>
-            </Reveal>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
 
-      {/* ------------------------------------------------ Companion (lime) */}
-      <Reveal>
-        <section aria-label={t("companion.title")} className="group relative rounded-[24px] bg-[var(--lime)] text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/10">
-          <div className="grid items-stretch md:grid-cols-2">
-            {/* Self-designed graphic depicting the title: receipt,
-                warranty shield and calendar — no stock photo. */}
-            <div aria-hidden className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-t-[24px] bg-[var(--sec-library)] p-6 sm:min-h-[320px] md:min-h-full md:rounded-[24px]">
-              <SectionGraphic kind="products" className="w-full max-w-[460px]" />
-            </div>
-            <div className="flex flex-col justify-center p-6 sm:p-10 lg:p-12">
-<h2 className="font-display text-[28px] font-black leading-[1.08] tracking-tight sm:text-[36px]">{t("companion.title")}</h2>
-              <ul className="mt-6 grid gap-3 text-[15px] font-semibold">
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-white/80 text-[var(--on-sec)] ring-1 ring-black/10"><BadgePercent className="h-4 w-4" /></span> {t("companion.1")}</li>
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-negotiate)] text-[var(--on-sec)] ring-1 ring-black/10"><Handshake className="h-4 w-4" /></span> {t("companion.2")}</li>
-                <li className="flex items-center gap-2.5"><span aria-hidden className="icon-disc h-7 w-7 shrink-0 bg-[var(--sec-library)] text-[var(--on-sec)] ring-1 ring-black/10"><PackageCheck className="h-4 w-4" /></span> {t("companion.3")}</li>
-              </ul>
-              <button type="button" onClick={() => go("profile")} className="mt-7 inline-flex min-h-[52px] w-fit items-center gap-2 rounded-full bg-black px-7 text-[15px] font-bold text-white shadow-lg transition-transform active:scale-[0.98]">
-                {t("companion.cta")} <ArrowRight className="h-5 w-5 rtl:rotate-180" aria-hidden />
+        <section aria-label={t("car.home.t")} className="grid items-center gap-8 rounded-[var(--radius-feature)] bg-[var(--surface)] p-6 sm:p-9 lg:grid-cols-[1fr_0.9fr] lg:gap-12 lg:p-12">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--dim)]">Owlget Motors</p>
+            <h2 className="font-display mt-3 text-[28px] font-black leading-tight tracking-tight sm:text-[38px]">{t("car.home.t")}</h2>
+            <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#24102e] px-5 text-sm font-bold text-white" onClick={() => { try { window.sessionStorage.setItem("owlget-deals-mode-once", "cars"); } catch { /* private mode */ } go("deals"); }}>
+                <Car className="h-4 w-4" aria-hidden /> {t("car.home.find")}
+              </button>
+              <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border)] px-5 text-sm font-bold" onClick={() => go("sell")}>
+                {t("car.home.sell")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
               </button>
             </div>
           </div>
+          <img src={heroCar} alt="" width={1100} height={349} loading="lazy" decoding="async" className="mx-auto max-h-52 w-full object-contain" />
         </section>
-      </Reveal>
 
-      {/* ------------------------------------------------ Real savings */}
-      {/* ONE item, compared properly: a single product picture with
-          the discount badge on it, and the same item's price at
-          several retailers — real brand logo + price per row, the
-          cheapest flagged, old price struck through next to the new
-          one. Prices are a labelled example (the EXAMPLE tag sits on
-          the picture); tapping the card asks Owlget to run the real
-          search for this product. */}
-      <section aria-label={t("savings.title")}>
-        <div className="lg:flex lg:items-center lg:gap-10">
-          <Reveal className="lg:w-72 lg:shrink-0">
-            <div className="min-w-0">
-              <h2 className="font-display max-w-sm text-[26px] font-black leading-[1.12] tracking-tight text-[var(--text)] sm:text-[32px]">{t("savings.title")}</h2>
-              <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[var(--dim)]">{t("savings.sub")}</p>
-            </div>
-          </Reveal>
-          <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
-            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift group block w-full overflow-hidden rounded-[20px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
-              <span className="grid sm:grid-cols-[240px_1fr]">
-                {/* The real wireless headphones this card prices —
-                    the same clean-cut Sony WH-1000XM5 as the hero,
-                    large on the deals lime with a white disc and
-                    dashed sticker ring behind it (Omar, 2026-12-17:
-                    the bottom of the homepage shows the actual
-                    headphones, not a graphic). */}
-                <span className="relative block overflow-hidden bg-[var(--sec-deals)]">
-                  <span aria-hidden className="absolute left-1/2 top-1/2 aspect-square w-[82%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/55 ring-1 ring-black/5" />
-                  <span aria-hidden className="absolute left-1/2 top-1/2 aspect-square w-[70%] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-dashed border-white/80" />
-                  <img src={heroHeadphones} alt="" width={720} height={720} loading="lazy" decoding="async" className="relative block h-52 w-full -rotate-3 object-contain p-5 transition-transform duration-300 group-hover:rotate-0 sm:h-full sm:min-h-[260px] sm:p-6" />
-                  <span aria-hidden className="absolute bottom-3 right-3 flex h-8 w-8 rotate-12 items-center justify-center rounded-full bg-[#ff7a59] text-[#171321] shadow-md ring-2 ring-white"><Sparkles className="h-4 w-4" aria-hidden /></span>
-                  <span className="absolute right-3 top-3 z-10 rounded-full bg-[#ff7a59] px-2.5 py-1 font-display text-sm font-black text-[#171321] shadow ring-1 ring-black/10">-15%</span>
-                  <span className="absolute left-3 top-3 z-10 rounded-full bg-[#171321] px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white shadow">{t("swipe.example")}</span>
-                </span>
-                <span className="block px-4 py-5 sm:px-6">
-                  <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                    <span className="font-display text-lg font-black">{t("prod.headphones")}</span>
-                    <span className="text-sm font-semibold text-[var(--dim)] line-through">{fmt(24900)}</span>
-                    <span className="font-display text-xl font-black text-[var(--accent)]">{fmt(21200)}</span>
-                  </span>
-                  <span className="mt-4 grid gap-1">
-                    {[
-                      { retailer: "MediaMarkt", price: 21200, best: true },
-                      { retailer: "Amazon", price: 22900, best: false },
-                      { retailer: "Saturn", price: 23900, best: false },
-                      { retailer: "OTTO", price: 24900, best: false },
-                    ].map((r) => (
-                      <span key={r.retailer} className="flex min-h-10 items-center gap-2.5 rounded-2xl bg-[var(--surface-2)] px-3 py-1.5">
-                        <CompanyChip name={r.retailer} />
-                        {r.best && <span className="rounded-full bg-[#cdf463] px-2 py-0.5 text-[11px] font-black text-black">{t("deal.cheapest")}</span>}
-                        <span className={`ms-auto font-display text-[15px] ${r.best ? "font-black" : "font-bold text-[var(--dim)]"}`}>{fmt(r.price)}</span>
-                      </span>
-                    ))}
-                  </span>
-                  <span className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--accent)]">
-                    {t("savings.cta")} <ArrowRight className="h-4 w-4 rtl:rotate-180" aria-hidden />
-                  </span>
-                </span>
-              </span>
-            </button>
-          </Reveal>
-        </div>
-      </section>
-
-      {/* Cars entry, bottom of the homepage: a real car, cut clean
-          (no floor shadow), on the deals lime — the whole Motors
-          category (find, true cost, auctions, sell, passport)
-          behind two taps. */}
-      <section aria-label={t("car.home.t")}>
-        <Reveal>
-          <div className="grid overflow-hidden rounded-[24px] bg-[var(--surface)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)] lg:grid-cols-[minmax(0,1fr)_minmax(0,480px)]">
-            <div className="flex min-w-0 flex-col justify-center p-5 sm:p-7">
-              <h2 className="font-display text-[26px] font-black leading-[1.1] tracking-tight text-[var(--text)] sm:text-[32px]">{t("car.home.t")}</h2>
-              <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-[var(--dim)]">{t("car.home.c")}</p>
-              <div className="mt-4 flex flex-wrap items-center gap-1.5" aria-hidden>
-                <ChannelLogo name="mobile.de" tile="h-7 w-12" />
-                <ChannelLogo name="AutoScout24" tile="h-7 w-12" />
-                <ChannelLogo name="Kleinanzeigen" tile="h-7 w-12" />
-                <ChannelLogo name="eBay" tile="h-7 w-12" />
-                <ChannelLogo name="Copart" tile="h-7 w-12" />
-              </div>
-              <div className="mt-5 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[#171321] px-6 py-3 text-sm font-bold text-white ring-1 ring-black/10 transition-transform active:scale-[0.98] sm:flex-none"
-                  onClick={() => { try { window.sessionStorage.setItem("owlget-deals-mode-once", "cars"); } catch { /* private mode */ } go("deals"); }}
-                >
-                  <Car className="h-4 w-4" aria-hidden /> {t("car.home.find")}
-                </button>
-                <button type="button" className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--sec-sell)] px-6 py-3 text-sm font-bold text-[var(--on-sec)] ring-1 ring-black/10 transition-transform active:scale-[0.98] sm:flex-none" onClick={() => go("sell")}>
-                  <Store className="h-4 w-4" aria-hidden /> {t("car.home.sell")}
-                </button>
-              </div>
-            </div>
-            <div aria-hidden className="relative order-first flex items-center overflow-hidden bg-[var(--sec-deals)] px-4 py-6 sm:px-6 lg:order-last lg:py-8">
-              <span className="absolute left-1/2 top-1/2 aspect-square w-[78%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/55 ring-1 ring-black/5" />
-              <img src={heroCar} alt="" width={1100} height={349} loading="lazy" decoding="async" className="relative block h-auto w-full object-contain" />
-            </div>
+        <section aria-label={t("app.title")} className="flex flex-wrap items-center justify-between gap-5 border-b border-[var(--border)] pb-8">
+          <div>
+            <h2 className="font-display text-xl font-extrabold">{t("app.title")}</h2>
+            <p className="mt-1 text-sm text-[var(--dim)]">{t("app.sub")}</p>
           </div>
-        </Reveal>
-      </section>
-
-      {/* ------------------------------------------------ App banner */}
-      {/* Reference layout: a band — headline left, a tilted phone in
-          the middle showing a lock-screen price-drop notification,
-          the store badges on the right — in Owlget's brown app
-          colours (themed tokens, both modes). */}
-      <Reveal>
-        <section aria-label={t("app.title")} className="app-surface relative overflow-hidden rounded-[24px] text-[var(--app-text)] shadow-[var(--shadow-card)] ring-1 ring-black/10">
-          <div className="grid items-center gap-6 px-6 pb-0 pt-9 sm:px-10 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-12">
-            <div className="min-w-0 pb-2 lg:pb-12">
-              <h2 className="font-display text-[28px] font-black leading-[1.1] tracking-tight sm:text-[36px]">
-                {t("app.title").split("\n").map((line, i) => (<span key={i} className="block">{line}</span>))}
-              </h2>
-              <p className="mt-3 max-w-sm text-[15px] leading-relaxed text-[var(--app-sub)]">{t("app.sub")}</p>
-              <div className="mt-6 flex flex-wrap items-center gap-3 lg:hidden">
-                <StoreBadges onClick={() => info("app")} heightCls="h-12" />
-              </div>
-            </div>
-            <div aria-hidden className="relative mx-auto w-[190px] shrink-0 translate-y-10 -rotate-[7deg] sm:w-[210px] lg:translate-y-12">
-              <IPhoneFrame>
-                <div className="flex min-h-0 flex-1 flex-col items-center px-[6cqw] pt-[7cqw] text-center">
-                  <p className="font-display text-[15cqw] font-black leading-none tracking-tight">9:41</p>
-                  <div className="mt-[9cqw] w-full rounded-[5.5cqw] bg-[var(--surface-2)] p-[3.8cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.14)]">
-                    <div className="flex items-center gap-[2.2cqw]">
-                      <span className="flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] bg-[#cdf463]"><OwlMark size={17} beak="#3d2320" /></span>
-                      <span className="text-[3.5cqw] font-bold uppercase tracking-[0.08em] text-[var(--dim)]">Owlget</span>
-                      <span className="ms-auto shrink-0 text-[3.5cqw] text-[var(--dim)]">{t("home.justNow")}</span>
-                    </div>
-                    <p className="mt-[2cqw] text-[4.2cqw] font-bold leading-snug">{t("home.priceDropNotif", { name: t("home.coffee") })}</p>
-                    <p className="mt-[0.6cqw] text-[3.9cqw] text-[var(--dim)]">{fmt(44900)} · −18%</p>
-                  </div>
-                  {/* The rest of the Owlget notification family, same
-                      lock-screen treatment: negotiation reply,
-                      warranty ending, delivery update. */}
-                  {[
-                    { icon: <Handshake className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-negotiate)]", text: t("home.notifNeg"), time: "1h" },
-                    { icon: <ShieldCheck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-library)]", text: t("home.notifWarranty"), time: "3h" },
-                    { icon: <Truck className="h-[4.2cqw] w-[4.2cqw]" aria-hidden />, bg: "bg-[var(--sec-deals)]", text: t("home.notifDelivery"), time: "5h" },
-                  ].map((n) => (
-                    <div key={n.text} className="mt-[3cqw] flex w-full items-center gap-[2.6cqw] rounded-[5.5cqw] bg-[var(--surface-2)] p-[3.2cqw] text-left shadow-[0_10px_30px_rgba(23,19,33,0.12)]">
-                      <span className={`flex h-[8cqw] w-[8cqw] shrink-0 items-center justify-center rounded-[2.4cqw] text-[#171321] ${n.bg}`}>{n.icon}</span>
-                      <span className="min-w-0 flex-1 text-[3.9cqw] font-bold leading-snug text-[var(--text)]">{n.text}</span>
-                      <span className="shrink-0 text-[3.3cqw] text-[var(--dim)]">{n.time}</span>
-                    </div>
-                  ))}
-                </div>
-              </IPhoneFrame>
-            </div>
-            <div className="hidden flex-wrap items-center gap-3 justify-self-end pb-12 lg:flex">
-              <StoreBadges onClick={() => info("app")} heightCls="h-12" />
-            </div>
-          </div>
+          <AppComingSoon onClick={() => info("app")} />
         </section>
-      </Reveal>
-        </div>
       </div>
     </div>
   );
@@ -9632,7 +9261,7 @@ function PremiumPage({ go }: { go: (t: Tab) => void }) {
           <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-[var(--hero-sub)]">{t("premium.intro")}</p>
         </div>
       </section>
-      <section className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
+      <section className="rounded-[var(--radius-feature)] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-[24px] bg-[var(--surface-2)] p-5">
             <p className="font-display text-lg font-extrabold text-[var(--text)]">{t("premium.free")}</p>
@@ -10669,7 +10298,7 @@ function InfoView({ page, go, ask }: { page: InfoPage; go: (t: Tab) => void; ask
           <h2 className="font-display text-[20px] font-black tracking-tight sm:text-[24px]">{title}</h2>
         </div>
       </div>
-      <article className="rounded-[28px] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
+      <article className="rounded-[var(--radius-feature)] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]">
         <div className="mt-4 grid gap-3">
           {body.map((p, i) => p.startsWith("## ")
             ? (<h3 key={`${i}-${p.slice(3, 24)}`} className="font-display mt-2 text-lg font-extrabold tracking-tight text-[var(--text)]">{p.slice(3)}</h3>)
@@ -13306,7 +12935,7 @@ export function App() {
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-6xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:px-8 lg:scroll-mt-[129px]"}>
          {isUnknownPath() ? <UnknownPath /> : <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
-          {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} openRetailer={(name) => { openDeals({ id: 0, query: name, inputUrl: null, budgetCents: null, status: "report", offers: [], verdict: "", negotiationDraft: null, bestPriceCents: null, createdAt: new Date().toISOString(), lastCheckedAt: null } as Deal); }} />}
+          {tab === "home" && <ReferenceHome savedCents={dash.data?.totalSavedCents ?? null} go={go} ask={ask} info={goInfo} openRetailer={(name) => { openDeals({ id: 0, query: name, inputUrl: null, budgetCents: null, status: "report", offers: [], verdict: "", negotiationDraft: null, bestPriceCents: null, createdAt: new Date().toISOString(), lastCheckedAt: null } as Deal); }} />}
           {tab === "deals" && <ShopView go={go} seed={dealsSeed} />}
           {tab === "wishlist" && <ShopView go={go} start="wishlist" />}
           {tab === "messages" && <MessagesView go={go} />}
@@ -13356,7 +12985,7 @@ export function App() {
             <div>
               <h2 className="font-display text-base font-extrabold">{t("app.get")}</h2>
               <div className="mt-2 flex flex-wrap items-center gap-3">
-                <StoreBadges onClick={() => goInfo("app")} heightCls="h-11" />
+                <AppComingSoon onClick={() => goInfo("app")} />
               </div>
             </div>
           <div className="flex flex-wrap gap-3" role="group" aria-label={t("social.follow")}>

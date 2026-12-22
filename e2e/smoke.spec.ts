@@ -5,7 +5,11 @@ const sections = ["Find deals", "Negotiate", "My products", "Sell my stuff", "Sh
 
 test("signed-out homepage renders in both themes without horizontal overflow", async ({ page }, testInfo) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Compare prices before you buy anything." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Owl get it for you." })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Ask Owlget anything…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mobile apps coming soon" }).first()).toBeVisible();
+  await expect(page.getByText("EXAMPLE")).toHaveCount(0);
+  await expect(page.getByText("€286.40")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
   const width = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth }));
   expect(width.page).toBeLessThanOrEqual(width.viewport + 1);
@@ -44,5 +48,5 @@ for (const section of sections) {
 test("unknown pathname shows a localized not-found page", async ({ page }) => {
   await page.goto("/not-a-real-owlget-page");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Compare prices before you buy anything." })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Owl get it for you." })).toHaveCount(0);
 });

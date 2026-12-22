@@ -2737,6 +2737,8 @@ for (const l of Object.keys(EXTRA33) as Lang[]) { const d = EXTRA33[l]; if (d) O
 // Omar's locked brand/section names win over Taste where they clash.
 const EXTRA34: Partial<Record<Lang, Dict>> = {
   en: {
+    "app.status": "Mobile apps coming soon",
+    "brand.promise": "Owl get it for you.",
     "hero.badge": "Price comparison, negotiation and tracking",
     "hero.title": "Compare prices\nbefore you buy\nanything.",
     "hero.sub": "Same product, every shop price. Negotiate, then track delivery and warranty.",
@@ -2756,6 +2758,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Price-drop alerts, warranties and lists, wherever you shop.",
   },
   de: {
+    "app.status": "Mobile Apps kommen bald",
+    "brand.promise": "Owl erledigt das für dich.",
     "hero.badge": "Preisvergleich, Verhandeln und Tracking",
     "hero.title": "Preise vergleichen,\nbevor du etwas\nkaufst.",
     "hero.sub": "Dasselbe Produkt, alle Shop-Preise. Verhandeln, Lieferung und Garantie verfolgen.",
@@ -2775,6 +2779,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Preisalarme, Garantien und Listen, wo immer du einkaufst.",
   },
   es: {
+    "app.status": "App móvil próximamente",
+    "brand.promise": "Owl lo hace por ti.",
     "hero.badge": "Comparación de precios, negociación y seguimiento",
     "hero.title": "Compara precios\nantes de comprar\nnada.",
     "hero.sub": "El mismo producto, precios de todas las tiendas. Negocia y sigue entrega y garantía.",
@@ -2794,6 +2800,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Alertas de precio, garantías y listas, compres donde compres.",
   },
   fr: {
+    "app.status": "Applications mobiles bientôt disponibles",
+    "brand.promise": "Owl s’en charge pour vous.",
     "hero.badge": "Comparaison de prix, négociation et suivi",
     "hero.title": "Comparez les prix\navant tout\nachat.",
     "hero.sub": "Le même produit, tous les prix. Négociez, suivez livraison et garantie.",
@@ -2813,6 +2821,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Alertes de prix, garanties et listes, où que vous achetiez.",
   },
   it: {
+    "app.status": "App mobile in arrivo",
+    "brand.promise": "Owl ci pensa per te.",
     "hero.badge": "Confronto prezzi, trattativa e tracciamento",
     "hero.title": "Confronta i prezzi\nprima di comprare\nqualsiasi cosa.",
     "hero.sub": "Stesso prodotto, tutti i prezzi. Tratta e segui consegna e garanzia.",
@@ -2832,6 +2842,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Avvisi di prezzo, garanzie e liste, ovunque tu compri.",
   },
   nl: {
+    "app.status": "Mobiele apps binnenkort beschikbaar",
+    "brand.promise": "Owl regelt het voor je.",
     "hero.badge": "Prijsvergelijking, onderhandelen en volgen",
     "hero.title": "Vergelijk prijzen\nvoordat je iets\nkoopt.",
     "hero.sub": "Hetzelfde product, alle winkelprijzen. Onderhandel en volg levering en garantie.",
@@ -2851,6 +2863,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Prijsalarmen, garantie en lijsten, waar je ook winkelt.",
   },
   pl: {
+    "app.status": "Aplikacja mobilna wkrótce",
+    "brand.promise": "Owl zrobi to za Ciebie.",
     "hero.badge": "Porównywanie cen, negocjacje i śledzenie",
     "hero.title": "Porównuj ceny,\nzanim cokolwiek\nkupisz.",
     "hero.sub": "Ten sam produkt, ceny ze wszystkich sklepów. Negocjuj, śledź dostawę i gwarancję.",
@@ -2870,6 +2884,8 @@ const EXTRA34: Partial<Record<Lang, Dict>> = {
     "app.sub": "Alerty cenowe, gwarancje i listy, gdziekolwiek kupujesz.",
   },
   tr: {
+    "app.status": "Mobil uygulamalar yakında",
+    "brand.promise": "Owl senin için halleder.",
     "hero.badge": "Fiyat karşılaştırma, pazarlık ve takip",
     "hero.title": "Bir şey almadan\nönce fiyatları\nkarşılaştır.",
     "hero.sub": "Aynı ürün, tüm mağaza fiyatları. Pazarlık yap, teslimat ve garantiyi takip et.",
