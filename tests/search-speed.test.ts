@@ -6,7 +6,7 @@
 // searches 2.1–16.3s, identical repeat 1.28s.
 // Mocked providers each take 300ms; sequential would be >1.8s of
 // Tavily alone before LLM/link checks.
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -16,8 +16,9 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions, __clearSearchCachesForTests, __resetEnvCacheForTests, withDeadline } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<any>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<any> =>
-  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), args as never);
+  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 
 const realFetch = globalThis.fetch;
 let tavilySearchCalls = 0;
@@ -49,6 +50,7 @@ beforeAll(async () => {
   const client = new PGlite();
   __setDbForTests(drizzle(client, { schema }) as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "search-owner@example.com", password: "password-owner-1" })).token as string;
   globalThis.fetch = (async (input: unknown, init?: { body?: string }) => {
     const url = String(input);
     if (url.includes("api.tavily.com/search")) {

@@ -4,7 +4,7 @@
 // both branches (non-owner scoped, owner full).
 // Run: bun test tests/reset-export.test.ts
 
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { asc, eq } from "drizzle-orm";
@@ -91,10 +91,8 @@ describe("exportMyData includes listings/channels/push metadata", () => {
     expect(data.monthlyBudgetCents).toBe(250000);
   });
 
-  test("anonymous guest export still resolves to owner scope", async () => {
-    const { json } = await call("exportMyData", {});
-    const data = JSON.parse(json);
-    expect(data.listings.map((l: any) => l.title)).toContain("Listing A");
+  test("signed-out export is refused", async () => {
+    await expect(call("exportMyData", {})).rejects.toThrow("sign in");
   });
 
   test("non-owner export has only own listing/channel/push + own settings", async () => {
@@ -131,7 +129,8 @@ describe("resetAllData deletes listings/channels/push", () => {
     expect((await db.select().from(schema.listings)).length).toBe(0);
     expect((await db.select().from(schema.listingChannels)).length).toBe(0);
     expect((await db.select().from(schema.pushSubscriptions)).length).toBe(0);
-    const listed = await call("listListings", {});
-    expect(listed.listings.length).toBe(0);
+    // The owner account itself is removed by a full reset, so its old
+    // session can no longer read any personal action.
+    await expect(call("listListings", { sessionToken: tokenA })).rejects.toThrow("sign in");
   });
 });

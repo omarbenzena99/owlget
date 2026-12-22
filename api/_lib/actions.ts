@@ -237,7 +237,7 @@ const offerSchema = z.object({
   carAuction: z.boolean().optional(),
   carPriceNote: z.string().nullable().optional(),
 });
-type Offer = z.infer<typeof offerSchema>;
+export type Offer = z.infer<typeof offerSchema>;
 
 const dealRow = z.object({
   id: z.number(),
@@ -1579,10 +1579,8 @@ async function userForToken(ctx: Ctx, token: string): Promise<AccountUser | null
 // 0009; 0 = the legacy owner data created before accounts existed).
 // Actions accept an optional sessionToken (the client attaches the
 // signed-in session automatically). Scope rules:
-//   • no/invalid token → the legacy owner scope [0, ownerId]: inside
-//     Muse this artifact is private to its owner, so anonymous calls
-//     are the owner. A public deployment must require a session (see
-//     the Vercel package README) — the scope logic is identical there.
+//   • no/invalid token → an empty visible scope, and data actions are
+//     rejected unless this is an explicitly enabled local guest build.
 //   • the owner account (first registered user) → [0, ownerId], so
 //     Omar's existing rows stay his whether he is signed in or not.
 //   • any other signed-in account → [ownId] only: it can never read,
@@ -1611,16 +1609,13 @@ async function firstUserId(ctx: Ctx): Promise<number | null> {
   return rows[0]?.id ?? null;
 }
 
-// Env-gated hard auth: OWLGET_REQUIRE_AUTH=1 (Vercel env) makes
-// anonymous != owner — every scoped action then needs a valid session
-// (register/sign-in/OAuth/legal/waitlist-count actions stay open; the
-// first registered account is the owner). Default off preserves the
-// live guest/private-artifact behaviour exactly, so flipping it is an
-// explicit deployment decision, never a surprise lockout. Only
-// getAccessInfo/getAlertSetup pass allowAnonymous, and they then see
-// an empty scope (signedIn/isOwner false, zero subscriptions).
+// Account data and actions require a real session by default. An
+// explicit OWLGET_REQUIRE_AUTH=0 is available for isolated local
+// development only; public deployments must not map anonymous writes
+// to a shared guest/owner scope. Only getAccessInfo/getAlertSetup pass
+// allowAnonymous, and they then see an empty scope.
 async function requireAuthEnabled(ctx: Ctx): Promise<boolean> {
-  return (await envValue(ctx, "OWLGET_REQUIRE_AUTH")) === "1";
+  return (await envValue(ctx, "OWLGET_REQUIRE_AUTH")) !== "0";
 }
 async function resolveScope(ctx: Ctx, token?: string | null, opts?: { allowAnonymous?: boolean }): Promise<Scope> {
   const ownerId = await firstUserId(ctx);
@@ -5898,7 +5893,7 @@ const BUY_BLOCK_MESSAGES: Record<ReturnType<typeof buyBlockReason>, string> = {
 // across origins, past its login or CAPTCHA, and Owlget never
 // pretends otherwise; the user confirms payment there, with their
 // own saved card or wallet, and nowhere else.
-function checkoutDeepLink(offer: Offer, quantity = 1): string {
+export function checkoutDeepLink(offer: Offer, quantity = 1): string {
   const url = offer.url ?? "";
   if (/amazon\./i.test(offer.retailer) || /amazon\./i.test(url)) {
     const asin = /\/dp\/([A-Z0-9]{10})/i.exec(url)?.[1] ?? /\/gp\/product\/([A-Z0-9]{10})/i.exec(url)?.[1];
@@ -7144,9 +7139,9 @@ export const Actions = {
       // Fuel/gearbox are strict when asked: unknown or wrong fuel
       // never passes a Petrol filter (was: "Not stated" rows shown).
       let offers = searched.offers.filter((o) =>
-        (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
-        (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
-        (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
+        (spec.yearFrom == null || (o.carYear != null && o.carYear >= spec.yearFrom)) &&
+        (spec.yearTo == null || (o.carYear != null && o.carYear <= spec.yearTo)) &&
+        (spec.maxKm == null || (o.carKm != null && o.carKm <= spec.maxKm)) &&
         (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
         (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));

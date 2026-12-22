@@ -1,7 +1,7 @@
 // SSRF guard: user/store-supplied URLs fetched server-side (scanned
 // link, offer links, UCP profile + MCP endpoint, checkout
 // continue_url) must be public https only.
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect } from "vitest";
 import { isPublicHttpsUrl } from "../api/_lib/actions.js";
 
 describe("isPublicHttpsUrl", () => {

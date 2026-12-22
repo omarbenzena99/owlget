@@ -1122,10 +1122,12 @@ function DealCard({ deal }: { deal: Deal }) {
             {displayTitle}
           </h3>
           <p className="text-xs text-[var(--dim)]">
-            {new Date(deal.createdAt).toLocaleDateString(localeOf(getLang()), {
+            {t("wish.lastChecked", { when: new Date(deal.lastCheckedAt ?? deal.createdAt).toLocaleString(localeOf(getLang()), {
               day: "numeric",
               month: "short",
-            })}
+              hour: "2-digit",
+              minute: "2-digit",
+            }) })}
             {deal.budgetCents != null && <> · {t("deal.budget", { amount: fmt(deal.budgetCents) })}</>}
             {safeHref(deal.inputUrl) && (
               <>
@@ -1318,9 +1320,9 @@ function DealCard({ deal }: { deal: Deal }) {
                     </span>
                   </td>
                   <td className="px-2 py-2 text-right align-top font-semibold text-[var(--text)] [overflow-wrap:anywhere] sm:px-3">
-                    {payMode === "installments" && o.monthlyCents != null ? (
+                    {payMode === "installments" && o.monthlyCents != null && o.termMonths != null ? (
                       <>
-                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? payTerm ?? 12) })}
+                        {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) })}
                         <span className="block text-[11px] font-medium text-[var(--dim)]">
                           {o.totalPayableCents != null ? t("pay.totalPayable", { total: fmt(o.totalPayableCents) }) : ""}
                           {o.totalPayableCents != null && o.totalPayableCents > o.totalCents ? ` · ${t("pay.extraVsCash", { amount: fmt(o.totalPayableCents - o.totalCents) })}` : ""}
@@ -1338,13 +1340,13 @@ function DealCard({ deal }: { deal: Deal }) {
                             ? t("deals.totalLine", { total: fmt(o.totalCents), delivery: o.deliveryCents === 0 ? t("deals.freeDelivery") : fmt(o.deliveryCents) })
                             : t("deals.totalNoDelivery", { total: fmt(o.totalCents) })}
                         </span>
-                        {o.monthlyCents != null && (
+                        {o.monthlyCents != null && o.termMonths != null && (
                           <span className="block text-[11px] font-medium text-[var(--dim)]">
-                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) })}
                             {o.totalPayableCents != null ? ` · ${t("pay.totalPayable", { total: fmt(o.totalPayableCents) })}` : ""}
                           </span>
                         )}
-                        {payMode === "installments" && o.monthlyCents == null && (
+                        {payMode === "installments" && !(o.monthlyCents != null && o.termMonths != null) && (
                           <span className="block text-[11px] font-medium text-[var(--dim)]">{t("pay.noInst")}</span>
                         )}
                         {getCurrency() !== "EUR" && <span className="block text-[11px] font-medium text-[var(--dim)]">{t("offer.original", { amount: fmtEurOriginal(o.totalCents) })}</span>}
@@ -6665,7 +6667,7 @@ function ReferenceHome({ go, ask, info, openRetailer }: { go: (t: Tab) => void; 
               <button type="button" onClick={() => ask("")} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#cdf463] px-3 text-[14px] font-extrabold text-[#171321] shadow-[0_12px_28px_rgba(205,244,99,0.25)] ring-1 ring-black/10 transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2 sm:px-7 sm:text-[15px]">
                 <MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" aria-hidden /> {t("hero.start")} <ArrowRight className="hidden h-5 w-5 rtl:rotate-180 sm:block" aria-hidden />
               </button>
-              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[14px] font-extrabold text-[var(--hero-text)] shadow-[inset_0_0_0_1.5px_currentColor] transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2.5 sm:px-6 sm:text-[15px]" aria-label={t("tour.open")}>
+              <button type="button" onClick={() => setTourOpen(true)} className="inline-flex min-h-[52px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[14px] font-extrabold text-[var(--hero-text)] shadow-[inset_0_0_0_1.5px_currentColor] transition-transform duration-150 active:scale-[0.97] sm:flex-none sm:gap-2.5 sm:px-6 sm:text-[15px]">
                 <Play className="h-4 w-4 fill-current" aria-hidden /> {t("hero.how")}
               </button>
             </div>
@@ -6780,7 +6782,7 @@ function ReferenceHome({ go, ask, info, openRetailer }: { go: (t: Tab) => void; 
         <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           {features.map((f, i) => (
             <Reveal key={f.title} delay={i * 70} className={i === 4 ? "col-span-2 md:col-span-1" : ""}>
-              <button type="button" onClick={() => go(f.tab)} className="lift group flex h-full min-h-[252px] w-full flex-col rounded-[20px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:min-h-[276px] sm:p-5" style={{ backgroundColor: f.color }} aria-label={f.title}>
+              <button type="button" onClick={() => go(f.tab)} className="lift group flex h-full min-h-[252px] w-full flex-col rounded-[20px] p-4 text-left text-[#171321] shadow-[var(--shadow-card)] ring-1 ring-black/5 sm:min-h-[276px] sm:p-5" style={{ backgroundColor: f.color }}>
                 <span aria-hidden className="flex h-[104px] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-white/75 via-white/45 to-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-white/60 sm:h-[120px]">
                   <SectionGraphic kind={f.graphic} className="h-full w-full" />
                 </span>
@@ -6841,7 +6843,7 @@ function ReferenceHome({ go, ask, info, openRetailer }: { go: (t: Tab) => void; 
             </div>
           </Reveal>
           <Reveal delay={70} className="mt-5 min-w-0 flex-1 lg:mt-0">
-            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift group block w-full overflow-hidden rounded-[20px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]" aria-label={t("save.cardAria", { name: t("prod.headphones"), discount: "-15%" })}>
+            <button type="button" onClick={() => ask(t("save.promptHeadphones"))} className="lift group block w-full overflow-hidden rounded-[20px] bg-[var(--surface)] text-left text-[var(--text)] shadow-[var(--shadow-card)] ring-1 ring-[var(--border)]">
               <span className="grid sm:grid-cols-[240px_1fr]">
                 {/* The real wireless headphones this card prices —
                     the same clean-cut Sony WH-1000XM5 as the hero,
@@ -8605,9 +8607,13 @@ function ChatView({ seed, go, openDeals, prefs, onPrefs, displayName, avatar, av
                         {/* Every price says how it's paid: one-off
                             cash, or the installment plan next to it —
                             never a bare number that could be either. */}
-                        {o.monthlyCents != null ? (
+                        {o.monthlyCents != null && o.termMonths != null ? (
                           <span className="mt-0.5 inline-block rounded-full bg-[#e3d7ff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#171321]">
-                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths ?? 12) })}
+                            {t("pay.inst")} · {t("pay.perMonth", { amount: fmt(o.monthlyCents), n: String(o.termMonths) })}
+                          </span>
+                        ) : o.monthlyCents != null ? (
+                          <span className="mt-0.5 inline-block rounded-full bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-bold text-[var(--dim)]">
+                            {t("pay.noInst")}
                           </span>
                         ) : (
                           <span className="mt-0.5 inline-block rounded-full bg-[#cdf463] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-black">
@@ -9031,7 +9037,7 @@ function LanguagePicker({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={t("header.language")}
+        aria-label={`${t("header.language")}: ${current.native}`}
         onClick={() => setOpen((o) => !o)}
         className={btnCls}
       >
@@ -9776,6 +9782,7 @@ function AccountSection({ profile, onProfileSync }: { profile: Profile; onProfil
     if (res.ok && res.token && res.user) {
       setSessionToken(res.token);
       setToken(res.token);
+      queryClient.invalidateQueries({ queryKey: ["access"] });
       setPassword("");
       setErr(null);
       // Attach the account identity to the editable profile. Nothing else
@@ -12836,6 +12843,23 @@ function parseRoute(): { tab: Tab; infoPage: InfoPage } | null {
   } catch { return null; }
 }
 
+function isUnknownPath(): boolean {
+  try {
+    const path = window.location.pathname;
+    return path !== "/" && path !== "/index.html";
+  } catch { return false; }
+}
+
+function UnknownPath() {
+  return (
+    <section className="mx-auto grid min-h-[50svh] max-w-xl content-center justify-items-center gap-4 px-5 text-center" aria-labelledby="not-found-title">
+      <h1 id="not-found-title" className="font-display text-3xl font-black text-[var(--text)]">{t("notfound.title")}</h1>
+      <p className="max-w-md text-sm leading-relaxed text-[var(--dim)]">{t("notfound.body")}</p>
+      <a href="/" className="inline-flex min-h-11 items-center rounded-full bg-[#cdf463] px-5 font-extrabold text-[#171321]">{t("nav.home")}</a>
+    </section>
+  );
+}
+
 export function App() {
   const queryClient = useQueryClient();
   const lang = useLang();
@@ -12879,21 +12903,23 @@ export function App() {
     setConsentOpen(false);
     setConsentHidden(false);
   };
+  const accessQuery = useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
+  const signedIn = accessQuery.data?.signedIn === true;
   const dash = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => api.getDashboard({}),
+    enabled: signedIn,
   });
-  useQuery({ queryKey: ["access"], queryFn: () => api.getAccessInfo({}) });
   const fxQuery = useQuery({ queryKey: ["fx-rates"], queryFn: () => api.getFxRates({}), staleTime: 12 * 3600 * 1000 });
   useEffect(() => { if (fxQuery.data) setFxRates(fxQuery.data.rates, fxQuery.data.date); }, [fxQuery.data]);
-  const profileQuery = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}) });
+  const profileQuery = useQuery({ queryKey: ["profile"], queryFn: () => api.getProfile({}), enabled: signedIn });
   // Instant hydration: warm every personal-data cache on app open so
   // switching sections never waits on the network, and run one
   // quota-bounded Autopilot refresh per session (stale wishlist
   // prices + price-protection checks) when Autopilot is on.
   const hydratedOnce = useRef(false);
   useEffect(() => {
-    if (hydratedOnce.current) return;
+    if (hydratedOnce.current || !signedIn) return;
     hydratedOnce.current = true;
     void queryClient.prefetchQuery({ queryKey: ["deals"], queryFn: () => api.listDealRequests({ limit: 30 }) });
     void queryClient.prefetchQuery({ queryKey: ["wishlist"], queryFn: () => api.listWishlist({}) });
@@ -12915,7 +12941,7 @@ export function App() {
       .then((r) => { if (r.offersRemoved > 0 || r.wishlistCleared > 0) queryClient.invalidateQueries(); })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [signedIn]);
   const [profile, setProfile] = useState<Profile>(() => {
     try {
       const saved = window.localStorage.getItem("modo-theme");
@@ -13011,16 +13037,27 @@ export function App() {
   }, [tab, infoPage]);
 
   function go(t: Tab, infoOverride?: InfoPage) {
+    const accountOnly: Tab[] = ["deals", "wishlist", "messages", "library", "sell", "lists", "chat", "premium", "admin"];
+    const destination: Tab = accountOnly.includes(t) && !signedIn ? "profile" : t;
+    const destinationInfo = destination === "info" ? infoOverride ?? infoPage : undefined;
     const samePage = t === tab;
-    setTab(t);
+    setTab(destination);
     setMenuOpen(false);
-    try { window.history.pushState(null, "", t === "info" ? `#/info/${infoOverride ?? infoPage}` : `#/${t}`); } catch { /* ignore */ }
-    if (samePage) {
+    try { window.history.pushState(null, "", destination === "info" ? `#/info/${destinationInfo}` : `#/${destination}`); } catch { /* ignore */ }
+    if (samePage && destination === t) {
       // State won't change, so the effect above won't run — scroll now,
       // after this tap's render settles.
       requestAnimationFrame(() => requestAnimationFrame(scrollToPageTop));
     }
   }
+
+  useEffect(() => {
+    const accountOnly: Tab[] = ["deals", "wishlist", "messages", "library", "sell", "lists", "chat", "premium", "admin"];
+    if (accessQuery.data && !signedIn && accountOnly.includes(tab)) {
+      setTab("profile");
+      try { window.history.replaceState(null, "", "#/profile"); } catch { /* ignore */ }
+    }
+  }, [accessQuery.data, signedIn, tab]);
 
   // Social sign-in return: the provider redirects back with the token in
   // the URL fragment (state = "modo-<provider>"). Exchange it for a Owlget
@@ -13043,6 +13080,7 @@ export function App() {
           try { window.localStorage.setItem("modo-session", res.token); } catch { /* private mode */ }
           setTab("profile");
           queryClient.invalidateQueries({ queryKey: ["account"] });
+          queryClient.invalidateQueries({ queryKey: ["access"] });
         }
       })
       .catch(() => {});
@@ -13146,7 +13184,6 @@ export function App() {
           <button
             type="button"
             onClick={() => ask("")}
-            aria-label={t("header.searchAria")}
             title={t("header.search")}
             className="mx-auto flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-[var(--header-chip)] text-[var(--header-text)] ring-1 ring-[var(--border)] transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11 lg:hidden"
           >
@@ -13168,7 +13205,6 @@ export function App() {
           <button
             type="button"
             onClick={() => ask("")}
-            aria-label={t("header.searchAria")}
             className="ml-1 hidden min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--header-chip)] px-4 text-left text-sm font-normal text-[var(--header-dim)] ring-1 ring-[var(--border)] transition-transform active:scale-[0.99] lg:flex lg:max-w-xl"
           >
             <Search className="h-4 w-4 shrink-0" aria-hidden />
@@ -13192,9 +13228,9 @@ export function App() {
               old pill with its coral ring-2 and "Profile" text was
               wider than the space left at 390px and clipped off the
               right edge. From sm up it becomes the labelled pill. */}
-          <button type="button" onClick={() => go("profile")} aria-label={t("header.profileAria")} aria-current={tab === "profile" ? "page" : undefined} className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11 sm:h-auto sm:w-auto sm:gap-2 sm:py-1 sm:pe-3.5 sm:ps-1 ${tab === "profile" ? "bg-[var(--sec-profile)] text-[var(--on-sec)] ring-transparent" : "bg-[var(--header-chip)] ring-[var(--border)]"}`}>
+          <button type="button" onClick={() => go("profile")} aria-current={tab === "profile" ? "page" : undefined} className={`flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full ring-1 transition-transform active:scale-95 min-[360px]:h-10 min-[360px]:w-10 min-[480px]:h-11 min-[480px]:w-11 sm:h-auto sm:w-auto sm:gap-2 sm:py-1 sm:pe-3.5 sm:ps-1 ${tab === "profile" ? "bg-[var(--sec-profile)] text-[var(--on-sec)] ring-transparent" : "bg-[var(--header-chip)] ring-[var(--border)]"}`}>
             <AvatarDisplay avatar={profile.avatar} avatarColor={profile.avatarColor} name={profile.name} customUrl={null} sizeCls="h-8 w-8 min-[480px]:h-9 min-[480px]:w-9 sm:h-10 sm:w-10" textCls="text-sm" />
-            <span className="hidden text-sm font-extrabold sm:inline">{t("header.profile")}</span>
+            <span className="sr-only sm:hidden">{t("header.profile")}</span><span className="hidden text-sm font-extrabold sm:inline">{t("header.profile")}</span>
           </button>
           {/* Hamburger menu: LAST in the bar, at the far end after the
               profile button (Omar's order: logo, search in the middle,
@@ -13268,7 +13304,7 @@ export function App() {
         </main>
       ) : (
       <main ref={mainRef} className={tab === "home" ? "w-full scroll-mt-[76px] pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:scroll-mt-[129px] lg:pb-0" : "mx-auto w-full max-w-6xl scroll-mt-[76px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:px-8 lg:scroll-mt-[129px]"}>
-        <div key={`${tab}-${infoPage}`} className="animate-page">
+         {isUnknownPath() ? <UnknownPath /> : <div key={`${tab}-${infoPage}`} className="animate-page">
           <ViewBoundary key={`${tab}-${infoPage}`}>
           {tab === "home" && <ReferenceHome go={go} ask={ask} info={goInfo} openRetailer={(name) => { openDeals({ id: 0, query: name, inputUrl: null, budgetCents: null, status: "report", offers: [], verdict: "", negotiationDraft: null, bestPriceCents: null, createdAt: new Date().toISOString(), lastCheckedAt: null } as Deal); }} />}
           {tab === "deals" && <ShopView go={go} seed={dealsSeed} />}
@@ -13286,7 +13322,7 @@ export function App() {
           {tab === "premium" && <PremiumPage go={go} />}
           {tab === "info" && <InfoView page={infoPage} go={go} ask={ask} />}
           </ViewBoundary>
-        </div>
+         </div>}
       </main>
       )}
 

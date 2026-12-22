@@ -4,7 +4,7 @@
 // threw RangeError on toISOString(). Quantity was parsed by the agent
 // and then dropped: quote, checkout, handoff and filed total were all
 // for ONE item however many the user asked for.
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -13,8 +13,9 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions, extractQuantity, isValidIsoDate, quantityTotalCents } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<any>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<any> =>
-  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), args as never);
+  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 const parse = (name: string, args: Record<string, unknown>): boolean =>
   (Actions as Record<string, { request: { safeParse: (a: unknown) => { success: boolean } } }>)[name]!.request.safeParse(args).success;
 
@@ -25,6 +26,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema });
   __setDbForTests(db as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "dates-owner@example.com", password: "password-owner-1" })).token as string;
 });
 
 describe("invalid calendar dates are rejected at the request boundary", () => {

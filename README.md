@@ -65,10 +65,10 @@ Events: `checkout.session.completed`, `customer.subscription.updated`,
 returns 503 and logs that the secret is not set. No secret belongs in
 the repo.
 
-Optional hardening: `OWLGET_REQUIRE_AUTH=1` makes all data actions require
-a signed-in session on this public deployment (default off = the Muse app's
-behaviour: anonymous calls use the owner scope, signed-in accounts are fully
-isolated from each other).
+All data actions require a signed-in session by default. Set
+`OWLGET_REQUIRE_AUTH=0` only for isolated local development. Auth entry
+points and the explicitly public legal, status and count-only waitlist
+actions remain available without a session.
 
 ## What works on Vercel now
 

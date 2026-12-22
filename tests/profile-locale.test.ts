@@ -3,7 +3,7 @@
 // caller, so a signed-in non-owner got the owner's language instead of
 // their own u:<id>:profile_json. Run: bun test tests/profile-locale.test.ts
 
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -57,10 +57,9 @@ describe("profileLocale is per-user, not global", () => {
     expect(titles).toContain("Fin de garantie : OtherWidget");
     expect(titles.join(" ")).not.toContain("Garantie endet");
   });
-  test("owner reminders still German; guest still owner profile", async () => {
+  test("owner reminders stay German; signed-out reminders require a session", async () => {
     const o = await call("listReminders", { sessionToken: owner });
     expect(o.reminders.map((x: any) => x.title)).toContain("Garantie endet: OwnerWidget");
-    const g = await call("listReminders", {});
-    expect(g.reminders.map((x: any) => x.title)).toContain("Garantie endet: OwnerWidget");
+    await expect(call("listReminders", {})).rejects.toThrow("sign in");
   });
 });

@@ -2,11 +2,12 @@
 // single-concurrency queue, payment-stop status passthrough, restart
 // recovery (running jobs are never auto-rerun). Uses a fake runner —
 // no browser, no retailer, no network beyond loopback.
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtemp, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 // @ts-ignore plain .mjs worker core, no types
 import { bearerOk, findSensitiveKey, validateSubmission, recoverRecords } from "../worker/hosted/queue-core.mjs";
 // @ts-ignore plain .mjs worker core, no types
@@ -55,7 +56,8 @@ describe("hosted worker server (fake runner)", () => {
       }));`);
     const port = 18787 + Math.floor(Math.random() * 500);
     base = `http://127.0.0.1:${port}`;
-    proc = spawn(process.execPath, [path.join(import.meta.dir, "..", "worker", "hosted", "server.mjs")], {
+    const here = fileURLToPath(new URL(".", import.meta.url));
+    proc = spawn(process.execPath, [path.join(here, "..", "worker", "hosted", "server.mjs")], {
       env: { ...process.env, PORT: String(port), OWLGET_WORKER_TOKEN: TOKEN,
              OWLGET_DATA_DIR: dataDir, OWLGET_WORKER_RUNNER: fake },
       stdio: "ignore",

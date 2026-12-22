@@ -12,11 +12,10 @@
 // GET returns a secret-free health/config summary (booleans only),
 // mirroring the app's own getProductionConfig action.
 //
-// Optional hardening: set OWLGET_REQUIRE_AUTH=1 in Vercel env to
-// require a signed-in session for all data actions on this public
-// deployment (auth actions stay open). Default off = the Muse app's
-// behaviour, where anonymous calls use the owner scope and signed-in
-// accounts are fully isolated from each other.
+// Every data action requires a signed-in session by default. Auth
+// entry points, legal details and explicitly public status/waitlist
+// actions remain available without one. OWLGET_REQUIRE_AUTH=0 is
+// reserved for isolated local development.
 
 import { Actions } from "./_lib/actions.js";
 import { createCtx } from "./_lib/runtime.js";
@@ -24,7 +23,7 @@ import { ensureSchema } from "./_lib/db.js";
 
 export const config = { maxDuration: 60 };
 
-// Actions reachable without a session when OWLGET_REQUIRE_AUTH=1.
+// Actions intentionally reachable without a session.
 // Public = auth entry points, public identifiers (OAuth client IDs,
 // imprint), count-only waitlists and the two allowAnonymous status
 // reads (empty scope when signed out). getProductionConfig is NOT
@@ -92,7 +91,7 @@ function health() {
       elevenlabs: set("ELEVENLABS_API_KEY"),
     },
     authSecretSet: set("AUTH_SECRET"),
-    requireAuth: process.env.OWLGET_REQUIRE_AUTH === "1",
+    requireAuth: process.env.OWLGET_REQUIRE_AUTH !== "0",
   };
 }
 
@@ -129,7 +128,7 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
     await ensureSchema();
     const ctx = createCtx();
 
-    if (process.env.OWLGET_REQUIRE_AUTH === "1" && !PUBLIC_ACTIONS.has(name)) {
+    if (process.env.OWLGET_REQUIRE_AUTH !== "0" && !PUBLIC_ACTIONS.has(name)) {
       // Token from the RAW body: schemas without a sessionToken field
       // strip it during safeParse, which previously 401'd even
       // signed-in users on those actions.

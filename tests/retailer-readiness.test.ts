@@ -7,7 +7,7 @@
 //   • Stripe env vars that are present but malformed / mode-mismatched
 // Run: bun test tests/retailer-readiness.test.ts
 
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -16,10 +16,11 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions, __resetEnvCacheForTests } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<Record<string, unknown>>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
   const def = (Actions as Record<string, { handler: Handler }>)[name];
   if (!def) throw new Error(`missing action ${name}`);
-  return def.handler(createCtx(), args as never);
+  return def.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 };
 
 // ---- mock network ----------------------------------------------------
@@ -45,6 +46,7 @@ beforeAll(async () => {
   const client = new PGlite();
   __setDbForTests(drizzle(client, { schema }) as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "readiness-owner@example.com", password: "password-owner-1" })).token as string;
   globalThis.fetch = (async (input: unknown) => {
     const url = String(input);
     seenUrls.push(url);

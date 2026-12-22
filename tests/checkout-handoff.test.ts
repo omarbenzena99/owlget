@@ -1,8 +1,8 @@
-// Buy-it-for-me handoff: the approve link must be a real basket or
-// checkout URL where the shop publishes one, and the product page
-// everywhere else. Nothing here places an order.
-import { describe, test, expect } from "bun:test";
-import { checkoutHandoff, type CheckoutHandoff } from "../api/_lib/actions.js";
+// Buy-it-for-me opens a basket only where Owlget has a verified
+// product identifier. Otherwise it opens the exact verified product
+// page. Nothing here creates an order or invents a retailer route.
+import { describe, test, expect } from "vitest";
+import { checkoutDeepLink, type Offer } from "../api/_lib/actions.js";
 
 const offer = (over: Record<string, unknown>) => ({
   retailer: "Shop",
@@ -18,66 +18,54 @@ const offer = (over: Record<string, unknown>) => ({
   ...over,
 });
 
-function hand(over: Record<string, unknown>, qty = 1): CheckoutHandoff {
-  return checkoutHandoff(offer(over) as never, qty);
+function hand(over: Record<string, unknown>, qty = 1): string {
+  return checkoutDeepLink(offer(over) as unknown as Offer, qty);
 }
 
 describe("checkout handoff", () => {
-  test("amazon product page becomes a cart-add URL with ASIN and quantity", () => {
+  test("Amazon product page becomes a cart-add URL with ASIN and quantity", () => {
     const h = hand({
       retailer: "Amazon",
       url: "https://www.amazon.de/dp/B0CX23V2ZK?th=1",
     }, 2);
-    expect(h.level).toBe("basket");
-    expect(h.kind).toBe("amazon_cart");
-    expect(h.url).toBe("https://www.amazon.de/gp/aws/cart/add.html?ASIN.1=B0CX23V2ZK&Quantity.1=2");
+    expect(h).toBe("https://www.amazon.de/gp/aws/cart/add.html?ASIN.1=B0CX23V2ZK&Quantity.1=2");
   });
 
-  test("shopify variant becomes a cart permalink", () => {
+  test("Shopify listing without a verified agent checkout stays on the product page", () => {
     const h = hand({
       retailer: "Example Shop",
       shopDomain: "example.myshopify.com",
       shopVariantId: "70881412",
       url: "https://example.myshopify.com/products/headphones",
     }, 3);
-    expect(h.level).toBe("basket");
-    expect(h.kind).toBe("shopify_cart");
-    expect(h.url).toBe("https://example.myshopify.com/cart/70881412:3");
+    expect(h).toBe("https://example.myshopify.com/products/headphones");
   });
 
-  test("ebay item page becomes Buy It Now checkout", () => {
+  test("eBay item page stays on the exact product page", () => {
     const h = hand({
       retailer: "eBay",
       url: "https://www.ebay.de/itm/Sony-WH-1000XM5/256789012345",
     });
-    expect(h.level).toBe("checkout");
-    expect(h.kind).toBe("ebay_bin");
-    expect(h.url).toBe("https://www.ebay.de/bin/purchase?item=256789012345&quantity=1");
+    expect(h).toBe("https://www.ebay.de/itm/Sony-WH-1000XM5/256789012345");
   });
 
   test("ebay auction stays on the item page", () => {
     const url = "https://www.ebay.de/itm/256789012345";
     const h = hand({ retailer: "eBay", url, note: "Auction listing" });
-    expect(h.level).toBe("product");
-    expect(h.url).toBe(url);
+    expect(h).toBe(url);
   });
 
-  test("woocommerce add-to-cart id is preserved with quantity", () => {
+  test("an unverified WooCommerce cart route is not fabricated", () => {
     const h = hand({
       retailer: "Local Shop",
       url: "https://shop.example/product/headphones/?add-to-cart=55",
     }, 2);
-    expect(h.level).toBe("basket");
-    expect(h.kind).toBe("woo_cart");
-    expect(h.url).toContain("add-to-cart=55");
-    expect(h.url).toContain("quantity=2");
+    expect(h).toBe("https://shop.example/product/headphones/?add-to-cart=55");
   });
 
   test("mediamarkt has no basket link — product page, honestly", () => {
     const url = "https://www.mediamarkt.de/de/product/_sony-wh-1000xm5-123.html";
     const h = hand({ retailer: "MediaMarkt", url });
-    expect(h.level).toBe("product");
-    expect(h.kind).toBe("product");
-    expect(h.url).toBe(url);
+    expect(h).toBe(url);
   });
 });

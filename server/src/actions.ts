@@ -7127,9 +7127,9 @@ export const Actions = {
       // Fuel/gearbox are strict when asked: unknown or wrong fuel
       // never passes a Petrol filter (was: "Not stated" rows shown).
       let offers = searched.offers.filter((o) =>
-        (spec.yearFrom == null || o.carYear == null || o.carYear >= spec.yearFrom) &&
-        (spec.yearTo == null || o.carYear == null || o.carYear <= spec.yearTo) &&
-        (spec.maxKm == null || o.carKm == null || o.carKm <= spec.maxKm) &&
+        (spec.yearFrom == null || (o.carYear != null && o.carYear >= spec.yearFrom)) &&
+        (spec.yearTo == null || (o.carYear != null && o.carYear <= spec.yearTo)) &&
+        (spec.maxKm == null || (o.carKm != null && o.carKm <= spec.maxKm)) &&
         (spec.fuel == null || canonCarFuel(o.carFuel) === spec.fuel) &&
         (spec.gearbox == null || canonCarGear(o.carGearbox) === spec.gearbox) &&
         (spec.budgetCents == null || o.priceCents <= spec.budgetCents));

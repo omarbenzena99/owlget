@@ -5,7 +5,7 @@
 // be credited to (and expose) the owner's code. The client already
 // auto-attaches sessionToken; the request schema just dropped it.
 // Run alone: bun test tests/referral-scope.test.ts
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -48,9 +48,7 @@ describe("referral code is personal per account", () => {
     expect((await call("getReferralCode", { sessionToken: owner })).code).toBe(mine.code);
   });
 
-  test("anonymous guest keeps the legacy owner code (guest behaviour preserved)", async () => {
-    const mine = await call("getReferralCode", { sessionToken: owner });
-    const guest = await call("getReferralCode", {});
-    expect(guest.code).toBe(mine.code);
+  test("signed-out visitor cannot read an account referral code", async () => {
+    await expect(call("getReferralCode", {})).rejects.toThrow("sign in");
   });
 });

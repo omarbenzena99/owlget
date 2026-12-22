@@ -3,7 +3,7 @@
 // Run alone: bun test tests/security.test.ts
 // (flips OWLGET_REQUIRE_AUTH mid-file via __resetEnvCacheForTests)
 
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
@@ -33,7 +33,7 @@ beforeAll(async () => {
   other = (await call("registerWithEmail", { name: "Other", email: "other@example.com", password: "password-other-1" })).token;
 });
 
-describe("masked reads are owner-only, guest preserved", () => {
+describe("masked reads are owner-only; signed-out users see no secrets", () => {
   test("owner saves AI key; stored encrypted, not plaintext", async () => {
     await call("saveAiKey", { sessionToken: owner, provider: "groq", apiKey: FAKE_KEY });
     const rows = await db.select().from(schema.settings).where(eq(schema.settings.key, "ai_key_groq"));
@@ -43,8 +43,7 @@ describe("masked reads are owner-only, guest preserved", () => {
   test("owner + anonymous guest see mask; non-owner sees none/zero usage", async () => {
     const o = await call("getAiConnections", { sessionToken: owner });
     expect(o.providers.find((p: any) => p.id === "groq").masked).toBe("••••wxyz");
-    const guest = await call("getAiConnections", {});
-    expect(guest.providers.find((p: any) => p.id === "groq").masked).toBe("••••wxyz");
+    await expect(call("getAiConnections", {})).rejects.toThrow("sign in");
     const n = await call("getAiConnections", { sessionToken: other });
     const g = n.providers.find((p: any) => p.id === "groq");
     expect(g.connected).toBe(true);
@@ -107,8 +106,13 @@ describe("OWLGET_REQUIRE_AUTH=1: anonymous != owner", () => {
       __resetEnvCacheForTests();
     }
   });
-  test("guest mode restored after env off", async () => {
+  test("explicit local guest mode remains data-empty", async () => {
+    process.env.OWLGET_REQUIRE_AUTH = "0";
+    __resetEnvCacheForTests();
     const guest = await call("listWishlist", {});
     expect(Array.isArray(guest.items)).toBe(true);
+    expect(guest.items).toEqual([]);
+    delete process.env.OWLGET_REQUIRE_AUTH;
+    __resetEnvCacheForTests();
   });
 });

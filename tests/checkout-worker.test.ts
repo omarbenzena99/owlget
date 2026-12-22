@@ -1,7 +1,7 @@
 // Checkout worker guardrails: approve-once job validation, blocker
 // classification, domain lock, money parsing, approved-cap total check,
 // final-pay never-click labels, fixed AI instruction (no page text).
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect } from "vitest";
 // @ts-ignore plain .mjs worker core, no types
 import { validateJob, classifyBlocker, isAllowedHost, parseMoneyCents, verifyTotal, approvedCapCents, isFinalPayLabel, stagehandInstruction, jobFromHandoff } from "../worker/checkout-core.mjs";
 

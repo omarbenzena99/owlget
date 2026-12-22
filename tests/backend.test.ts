@@ -15,7 +15,7 @@
 //
 // Run: bun test tests/backend.test.ts   (or npm run test:backend)
 
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -132,9 +132,7 @@ describe("per-user isolation", () => {
     // B's account is deleted by the reset, so B's stale token now
     // resolves to the signed-out empty scope (2026-12-20 fix: anonymous
     // is never the owner): it must see NOTHING — not A's item, not B's.
-    const bAfter = await call("listWishlist", { sessionToken: tokenB });
-    const names = (bAfter.items as { name: string }[]).map((i) => i.name);
-    expect(names).toEqual([]);
+    await expect(call("listWishlist", { sessionToken: tokenB })).rejects.toThrow("sign in");
     const aAfter = await call("listWishlist", { sessionToken: tokenA });
     expect((aAfter.items as unknown[]).length).toBe(1);
   });

@@ -2,7 +2,7 @@
 // confirm must file exactly ONE passport and return the same ownedId,
 // on every purchase-filing path (confirmDealBought,
 // approveDealPurchase, acceptNegotiation).
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
@@ -12,10 +12,11 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<Record<string, unknown>>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
   const def = (Actions as Record<string, { handler: Handler }>)[name];
   if (!def) throw new Error(`missing action ${name}`);
-  return def.handler(createCtx(), args as never);
+  return def.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 };
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -25,6 +26,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema });
   __setDbForTests(db as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "purchase-owner@example.com", password: "password-owner-1" })).token as string;
 });
 
 const offer = {

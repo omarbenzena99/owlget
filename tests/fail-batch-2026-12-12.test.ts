@@ -2,7 +2,7 @@
 // model), stale deal-header date (row createdAt shown after a re-check
 // updated lastCheckedAt), bottom-nav Chat pill clipped + Profile active
 // state indistinguishable.
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -12,8 +12,9 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<any>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<any> =>
-  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), args as never);
+  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 beforeAll(async () => {
@@ -21,6 +22,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema });
   __setDbForTests(db as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "fail-batch-owner@example.com", password: "password-owner-1" })).token as string;
 });
 
 const offer = (model: string, priceCents: number, n: number) => ({
@@ -54,7 +56,8 @@ describe("fail batch 2026-12-12", () => {
     // Chat pill fits inside the 56px nav button with label headroom.
     expect(app).toContain("h-8 w-11");
     expect(app).not.toContain("h-9 w-12 items-center justify-center rounded-full bg-[#cdf463]");
-    // Profile (and every non-chat tab) gets a visible active pill.
-    expect(app).toContain("nav-active-pill");
+    // Every mobile tab, including Profile, exposes its current state.
+    expect(app).toContain('aria-current={tab === b.id ? "page" : undefined}');
+    expect(app).toContain('tab === b.id ? "text-[var(--text)]" : "text-[var(--dim)]"');
   });
 });

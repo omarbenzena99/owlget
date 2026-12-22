@@ -2,7 +2,7 @@
 // not glue a model digit onto the price (XM5 249,00 != 5.249,00),
 // OAuth config must not advertise dead buttons, referral codes are
 // unique per account, and rate limits are per-caller.
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";

@@ -2,7 +2,7 @@
 // must actually see the group afterwards, the creator must see both
 // members, and the gathering -> negotiating transition must persist
 // (not just be claimed in the join response).
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";

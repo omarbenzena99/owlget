@@ -2,7 +2,7 @@
 // silent, wishlist edit/check wipe, refurbished-as-new, cheapest
 // disagreement, instalment maths, negotiate duplicates, "My Store",
 // buy same-tab, header search, language/country coupling.
-import { describe, test, expect, beforeAll } from "bun:test";
+import { describe, test, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -12,8 +12,9 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<any>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<any> =>
-  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), args as never);
+  (Actions as Record<string, { handler: Handler }>)[name]!.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 beforeAll(async () => {
@@ -21,6 +22,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema });
   __setDbForTests(db as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "trust-owner@example.com", password: "password-owner-1" })).token as string;
 }, 30000);
 
 const offer = (over: Record<string, unknown>) => ({
@@ -84,11 +86,12 @@ describe("trust/silent batch1", () => {
   test("client: silent paths now speak; buy anchor; header search input; patch persist", async () => {
     const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
     const srv = await readFile(new URL("../server/src/actions.ts", import.meta.url), "utf8");
-    // Barcode search refuses a short code; offers are only used when present.
+    // Barcode search validates GTIN length/checksum before sending it.
     expect(app).toContain('t("shop.barcode")');
-    expect(app).toContain("barcode.trim().length >= 6");
+    expect(app).toContain('const valid = /^\\d{8}$|^\\d{12}$|^\\d{13}$/');
+    expect(app).toContain('t("shop.barcodeInvalid")');
     expect(app).toContain("deal.offers.length > 0");
-    expect(srv).toContain("EAN ${barcode}");
+    expect(srv).toContain('const searchProduct = barcode ? `EAN ${barcode}` : product');
     // Wishlist edit is a real form, not a silent write.
     expect(app).toContain("setEditing(true)");
     // Instalments: no invented term anywhere.

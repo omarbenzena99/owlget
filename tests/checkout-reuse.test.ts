@@ -2,7 +2,7 @@
 // retry / concurrent calls for the SAME deal+offer+quantity must create
 // exactly ONE Shop/UCP checkout and return the same checkoutUrl.
 // A different quantity is a different approval and may create anew.
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import * as schema from "../api/_lib/schema.js";
@@ -11,10 +11,11 @@ import { createCtx } from "../api/_lib/runtime.js";
 import { Actions } from "../api/_lib/actions.js";
 
 type Handler = (ctx: ReturnType<typeof createCtx>, args: never) => Promise<Record<string, unknown>>;
+let ownerToken = "";
 const call = (name: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
   const def = (Actions as Record<string, { handler: Handler }>)[name];
   if (!def) throw new Error(`missing action ${name}`);
-  return def.handler(createCtx(), args as never);
+  return def.handler(createCtx(), { ...(ownerToken ? { sessionToken: ownerToken } : {}), ...args } as never);
 };
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -26,6 +27,7 @@ beforeAll(async () => {
   db = drizzle(client, { schema });
   __setDbForTests(db as never);
   await ensureSchema();
+  ownerToken = (await call("registerWithEmail", { name: "Owner", email: "checkout-owner@example.com", password: "password-owner-1" })).token as string;
   globalThis.fetch = (async (_input: unknown, init?: { body?: string }) => {
     const body = JSON.parse(init?.body ?? "{}") as { params?: { name?: string } };
     if (body.params?.name === "create_checkout") {
